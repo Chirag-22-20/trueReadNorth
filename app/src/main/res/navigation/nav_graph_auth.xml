@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/nav_graph_auth"
+    app:startDestination="@id/loginFragment">
+
+    <!-- Login Fragment -->
+    <fragment
+        android:id="@+id/loginFragment"
+        android:name="com.sujanix.truereadlink.ui.fragment.LoginFragment"
+        android:label="Login"
+        tools:layout="@layout/fragment_login">
+
+        <!-- Action: Login to SignUp -->
+        <action
+            android:id="@+id/action_loginFragment_to_signUpFragment"
+            app:destination="@id/signUpFragment" />
+
+        <!-- Action: Login to Profile -->
+        <action
+            android:id="@+id/action_loginFragment_to_profileFragment"
+            app:destination="@id/profileFragment" />
+
+        <!-- Action: Login to OcrDownloadFragment -->
+        <action
+            android:id="@+id/action_loginFragment_to_ocrDownloadFragment"
+            app:destination="@id/ocrDownloadFragment" />
+    </fragment>
+
+    <!-- SignUp Fragment -->
+    <fragment
+        android:id="@+id/signUpFragment"
+        android:name="com.sujanix.truereadlink.ui.fragment.SignUpFragment"
+        android:label="SignUp"
+        tools:layout="@layout/fragment_sign_up">
+
+        <!-- Action: SignUp to Login -->
+        <action
+            android:id="@+id/action_signUpFragment_to_loginFragment"
+            app:destination="@id/loginFragment"
+            app:popUpTo="@id/nav_graph_auth" />
+    </fragment>
+
+    <!-- Profile Fragment -->
+    <fragment
+        android:id="@+id/profileFragment"
+        android:name="com.sujanix.truereadlink.ui.fragment.ProfileFragment"
+        android:label="Profile"
+        tools:layout="@layout/fragment_profile">
+
+        <!-- Action: Profile to Notification -->
+        <action
+            android:id="@+id/action_profileFragment_to_notificationFragment"
+            app:destination="@id/notificationFragment" />
+    </fragment>
+
+    <!-- Notification Fragment -->
+    <fragment
+        android:id="@+id/notificationFragment"
+        android:name="com.sujanix.truereadlink.ui.fragment.NotificationFragment"
+        android:label="Notification"
+        tools:layout="@layout/notification_fragment" />
+
+    <!-- OcrDownload Fragment -->
+    <fragment
+        android:id="@+id/ocrDownloadFragment"
+        android:name="com.sujanix.truereadlink.ui.fragment.OcrDownloadFragment"
+        android:label="OcrDownload"
+        tools:layout="@layout/fragment_ocr_downloader">
+
+        <!-- Action: OcrDownload to Login -->
+        <action
+            android:id="@+id/action_ocrDownloadFragment_to_loginFragment"
+            app:destination="@id/loginFragment" />
+
+        <argument
+            android:name="isState"
+            app:argType="string"/>
+
+    </fragment>
+
+</navigation>
