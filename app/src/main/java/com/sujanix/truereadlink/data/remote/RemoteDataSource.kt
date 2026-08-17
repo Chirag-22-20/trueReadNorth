@@ -22,7 +22,7 @@ class RemoteDataSource @Inject constructor() {
          * The base URL for the production server.
          */
         private const val BASE_URL = "https://api.trueread.net/" //  Live One
-//        private const val BASE_URL = "http://192.168.0.110:8000/" //  Local Test
+//        private const val BASE_URL = "http://192.168.0.87:8000/" //  Local Test
 
 //        private const val BASE_URL = "https://prod.true-read.com/" //  Older Server IP
 

@@ -11,6 +11,8 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.location.Location
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -32,6 +34,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.navigation.fragment.findNavController
@@ -134,6 +137,8 @@ class StatusFragment : Fragment(R.layout.fragment_status),
     lateinit var repo: MeterRepository
     private var isOfline : Boolean = false
     private var isClickable : Boolean = true
+    private var isClick : Boolean = true
+    private var isOflineMode : Boolean = false
 
     @Inject
     lateinit var preferences: UserPreferences
@@ -176,7 +181,8 @@ class StatusFragment : Fragment(R.layout.fragment_status),
         super.onViewCreated(view, savedInstanceState)
 
 //        getLocation()
-
+        observeTempData()
+        if(!isInternetAvailable(requireContext())) isOflineMode = true
 
         Log.d("POS_INFO", "Manufacturer: ${Build.MANUFACTURER}")
         Log.d("POS_INFO", "Brand: ${Build.BRAND}")
@@ -184,6 +190,8 @@ class StatusFragment : Fragment(R.layout.fragment_status),
         Log.d("POS_INFO", "Device: ${Build.DEVICE}")
         Log.d("POS_INFO", "Product: ${Build.PRODUCT}")
         Log.d("POS_INFO", "Hardware: ${Build.HARDWARE}")
+
+
 
 //        testPrint()
 
@@ -263,8 +271,6 @@ class StatusFragment : Fragment(R.layout.fragment_status),
         }
         val adapter = ArrayAdapter(requireContext(), R.layout.drop_down_item, abnormalitiesList)
 
-        observeTempData()
-
         val prefs = requireContext()
             .getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
 
@@ -319,6 +325,7 @@ class StatusFragment : Fragment(R.layout.fragment_status),
 //                }
 
 
+
             if (switchOk.isChecked) {
                 tilAbnormalities.visible(false)
             }
@@ -336,6 +343,8 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                         selected.first().isSelected = false
                 }
             }
+
+
 
 
             btnNext.setOnClickListener {
@@ -404,32 +413,155 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                 switchOk.isChecked = true
                 clCamera.visibility = View.GONE
                 llReading.visible(true)
+
             }
             rbLocked.setOnClickListener {
+                clearStatusUI()
                 status = "Door Locked"
                 if (isDataPresent) {
                     showDataLostWarning()
                 }
 //                viewModel.tempDeleteAll()
-//                observeTempData()
+                observeTempData()
                 btnNext.isEnabled = true
                 switchOk.isChecked = false
                 switchOk.isClickable = false
                 clCamera.visibility = View.VISIBLE
                 llReading.visible(false)
+                if(status == "Door Locked" || status == "Meter Defective"){
+                    if(isOflineMode == true){
+                        btnSaveForLater.visibility = View.VISIBLE
+                        btnSaveForLater.isEnabled = true
+                        btnNext.visibility = View.GONE
+                        btnSaveForLater.setOnClickListener {
+                            val evOk = if (switchOk.isChecked) "Everything is Ok" else "No"
+                            val meter = Meter(
+                                meterStatus = status,
+                                abnormalities = if (evOk == "Everything is Ok") evOk else abnormalities,
+                                remark = etremark.text.toString().trim(),
+                                imageKwhOrMd = uri.toString(),
+                                consumerNo = consumerNo!!,
+                                isKwhOrMD = "E",
+                                isOflineMode = true
+                            )
+                            if (status == "Ok") {
+                                viewModel.tempMeterInsert(meter)
+                                val bundle = Bundle().apply {
+                                    putString("LAT" , latitude)
+                                    putString("LONG" , longitude)
+                                }
+                                Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
+                                requireActivity().finishAffinity()
+                            } else {
+                                if (uri != null) {
+                                    if (abnormalities != "") {
+//                            viewModel.insertMeterStatus(
+//                                consumerNo,
+//                                status,
+//                                if(evOk == "Everything is Ok") evOk else abnormalities,
+//                                etremark.text.toString().trim(),
+//                                uri.toString()
+//                            )
+                                        viewModel.tempMeterInsert(meter)
+                                        val bundle = Bundle().apply {
+                                            putString("LAT" , latitude)
+                                            putString("LONG" , longitude)
+                                        }
+                                        Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
+                                        requireActivity().finishAffinity()
+                                    } else {
+//                            showDialog(message = "Please select abnormality to proceed.", context = requireContext())
+                                        switchOk.isChecked = false
+                                        clCamera.visibility = View.VISIBLE
+                                        tilAbnormalities.error = getString(R.string.select_abnormality)
+                                    }
+                                } else showDialog(
+                                    message = getString(R.string.capture_image),
+                                    context = requireContext()
+                                )
+                            }
+                        }
+                    }
+                    else{
+                        btnSaveForLater.visibility = View.GONE
+                        btnSaveForLater.isEnabled = false
+                        btnNext.visibility = View.VISIBLE
+                    }
+                }
             }
             rbDefective.setOnClickListener {
+                clearStatusUI()
                 status = "Meter Defective"
                 if (isDataPresent) {
                     showDataLostWarning()
                 }
 //                viewModel.tempDeleteAll()
-//                observeTempData()
+                observeTempData()
                 switchOk.isClickable = false
                 btnNext.isEnabled = true
                 switchOk.isChecked = false
                 clCamera.visibility = View.VISIBLE
                 llReading.visible(false)
+                if(status == "Door Locked" || status == "Meter Defective"){
+                    if(isOflineMode == true){
+                        btnSaveForLater.visibility = View.VISIBLE
+                        btnSaveForLater.isEnabled = true
+                        btnNext.visibility = View.GONE
+                        btnSaveForLater.setOnClickListener {
+                            val evOk = if (switchOk.isChecked) "Everything is Ok" else "No"
+                            val meter = Meter(
+                                meterStatus = status,
+                                abnormalities = if (evOk == "Everything is Ok") evOk else abnormalities,
+                                remark = etremark.text.toString().trim(),
+                                imageKwhOrMd = uri.toString(),
+                                consumerNo = consumerNo!!,
+                                isKwhOrMD = "E",
+                                isOflineMode = true
+                            )
+                            if (status == "Ok") {
+                                viewModel.tempMeterInsert(meter)
+                                val bundle = Bundle().apply {
+                                    putString("LAT" , latitude)
+                                    putString("LONG" , longitude)
+                                }
+                                Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
+                                requireActivity().finishAffinity()
+                            } else {
+                                if (uri != null) {
+                                    if (abnormalities != "") {
+//                            viewModel.insertMeterStatus(
+//                                consumerNo,
+//                                status,
+//                                if(evOk == "Everything is Ok") evOk else abnormalities,
+//                                etremark.text.toString().trim(),
+//                                uri.toString()
+//                            )
+                                        viewModel.tempMeterInsert(meter)
+                                        val bundle = Bundle().apply {
+                                            putString("LAT" , latitude)
+                                            putString("LONG" , longitude)
+                                        }
+                                        Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
+                                        requireActivity().finishAffinity()
+                                    } else {
+//                            showDialog(message = "Please select abnormality to proceed.", context = requireContext())
+                                        switchOk.isChecked = false
+                                        clCamera.visibility = View.VISIBLE
+                                        tilAbnormalities.error = getString(R.string.select_abnormality)
+                                    }
+                                } else showDialog(
+                                    message = getString(R.string.capture_image),
+                                    context = requireContext()
+                                )
+                            }
+                        }
+                    }
+                    else{
+                        btnSaveForLater.visibility = View.GONE
+                        btnSaveForLater.isEnabled = false
+                        btnNext.visibility = View.VISIBLE
+                    }
+                }
             }
 
             ivImage.setOnClickListener {
@@ -445,33 +577,67 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                 showBottomSheet()
             }
 
-            llKwhReading.setOnClickListener { findNavController().navigate(StatusFragmentDirections.actionStatusFragmentToKwhFragment()) }
-            if(isClickable) {
-                llMdReading.setOnClickListener {
+            Log.i("ISCLICK", isClick.toString())
+                llKwhReading.setOnClickListener {
+                    if (!isClick) {
+                        Toast.makeText(requireContext(), "Editing is not allowed", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
                     findNavController().navigate(
-                        StatusFragmentDirections.actionStatusFragmentToMdFragment()
+                        StatusFragmentDirections.actionStatusFragmentToKwhFragment()
                     )
                 }
-                llPfReading.setOnClickListener {
-                    findNavController().navigate(StatusFragmentDirections.actionStatusFragmentToPowerFactorFragment())
-                }
-                val prefs = requireContext()
-                    .getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-                val edit = prefs.getBoolean("Edit", false)
-                if(!edit) {
-                    llKvahReading.setOnClickListener {
+                if (isClickable) {
+                    llMdReading.setOnClickListener {
+                        if (!isClick) {
+                            Toast.makeText(requireContext(), "Editing is not allowed", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
                         findNavController().navigate(
-                            StatusFragmentDirections.actionStatusFragmentToKvah()
+                            StatusFragmentDirections.actionStatusFragmentToMdFragment()
                         )
                     }
+                    llPfReading.setOnClickListener {
+                        if (!isClick) {
+                            Toast.makeText(requireContext(), "Editing is not allowed", Toast.LENGTH_SHORT).show()
+                            return@setOnClickListener
+                        }
+                        findNavController().navigate(StatusFragmentDirections.actionStatusFragmentToPowerFactorFragment())
+                    }
+                    val prefs = requireContext()
+                        .getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                    val edit = prefs.getBoolean("Edit", false)
+                    if (!edit) {
+                        llKvahReading.setOnClickListener {
+                            if (!isClick) {
+                                Toast.makeText(requireContext(), "Editing is not allowed", Toast.LENGTH_SHORT).show()
+                                return@setOnClickListener
+                            }
+                            findNavController().navigate(
+                                StatusFragmentDirections.actionStatusFragmentToKvah()
+                            )
+                        }
+                    }
                 }
-            }
-            llEKwhReading.setOnClickListener { findNavController().navigate(StatusFragmentDirections.actionStatusFragmentToEKwhFragment()) }
-            llEKvahReading.setOnClickListener {
-                findNavController().navigate(
-                    StatusFragmentDirections.actionStatusFragmentToEKvahFragment()
-                )
-            }
+                llEKwhReading.setOnClickListener {    if (!isClick) {
+                    Toast.makeText(requireContext(), "Editing is not allowed", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+
+                    findNavController().navigate(
+                        StatusFragmentDirections.actionStatusFragmentToEKwhFragment()
+                    )
+                }
+                llEKvahReading.setOnClickListener {
+                    if (!isClick) {
+                        Toast.makeText(requireContext(), "Editing is not allowed", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    findNavController().navigate(
+                        StatusFragmentDirections.actionStatusFragmentToEKvahFragment()
+                    )
+                }
+
         }
     }
 
@@ -491,6 +657,8 @@ class StatusFragment : Fragment(R.layout.fragment_status),
             val eKwhList = currentConsumerData.filter { it.isKwhOrMD == "EKWH" }
             val eKvahList = currentConsumerData.filter { it.isKwhOrMD == "EKVAH" }
             val powerFactorList = currentConsumerData.filter { it.isKwhOrMD == "PF" }
+            val md = currentConsumerData.filter { it.meterStatus == "Meter Defective" }
+            val dl = currentConsumerData.filter { it.meterStatus == "Door Locked" }
             isOfline = data.any {
                 it.consumerNo == consumerNo && it.isOflineMode
             }
@@ -512,6 +680,42 @@ class StatusFragment : Fragment(R.layout.fragment_status),
 //                } else {
 //                    btnNext.isEnabled = false
 //                }
+
+                Log.i("STATU112", status)
+                isClick = md.isEmpty() && dl.isEmpty()
+
+                if (status == "Meter Defective") {
+                    if (md.isNotEmpty()) {
+                        ivImage.setImageURI(md.last().imageKwhOrMd.toUri())
+                        uri = md.last().imageKwhOrMd.toUri()
+                        val abnormality = md.last().abnormalities
+                        Log.i("abnormality", abnormality)
+                        ACTAbnormalities.post {
+                            ACTAbnormalities.setText(abnormality)
+                        }
+                        list.forEach { item ->
+                            item.isSelected = item.content == abnormality
+                        }
+
+                        myAdapter.submitList(list)
+                    }
+                }
+                else if(status == "Door Locked"){
+                    if (dl.isNotEmpty()) {
+                        ivImage.setImageURI(dl.last().imageKwhOrMd.toUri())
+                        uri = dl.last().imageKwhOrMd.toUri()
+                        val abnormality = dl.last().abnormalities
+                        Log.i("abnormality", abnormality)
+                        ACTAbnormalities.post {
+                            ACTAbnormalities.setText(abnormality)
+                        }
+                        list.forEach { item ->
+                            item.isSelected = item.content == abnormality
+                        }
+
+                        myAdapter.submitList(list)
+                    }
+                }
 
 
                 val hasKwh = kwhList.isNotEmpty()
@@ -839,6 +1043,19 @@ class StatusFragment : Fragment(R.layout.fragment_status),
         dialog.show()
     }
 
+    private fun clearStatusUI() {
+        binding.ivImage.setImageResource(R.drawable.addimage)
+//        binding.ivImage.setImageDrawable(null)
+        uri = null
+        binding.ACTAbnormalities.setText("", false)
+
+        val updatedList = list.map {
+            it.copy(isSelected = false)
+        }
+
+        myAdapter.submitList(updatedList)
+    }
+
     override fun onItemClickListener(myAbnormalitiesData: AbnormalitiesData, position: Int) {
         list.clear()
         list.addAll(dataList())
@@ -848,6 +1065,20 @@ class StatusFragment : Fragment(R.layout.fragment_status),
 //        Toast.makeText(requireContext(), myAbnormalitiesData.content, Toast.LENGTH_SHORT).show()
         binding.ACTAbnormalities.setText(myAbnormalitiesData.postContent)
         dialog.dismiss()
+    }
+
+    fun isInternetAvailable(context: Context): Boolean {
+        val connectivityManager =
+            context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+
+        val network = connectivityManager.activeNetwork ?: return false
+
+        val capabilities =
+            connectivityManager.getNetworkCapabilities(network) ?: return false
+
+        return capabilities.hasCapability(
+            NetworkCapabilities.NET_CAPABILITY_VALIDATED
+        )
     }
 
     private fun dataList(): MutableList<AbnormalitiesData> {

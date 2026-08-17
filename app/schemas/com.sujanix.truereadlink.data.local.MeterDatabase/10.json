@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 10,
-    "identityHash": "af26a2014b28a08c897e08a9ffff2af2",
+    "identityHash": "816a4b58e5f579d889506f58ee122309",
     "entities": [
       {
         "tableName": "meter_table",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `isPushed` INTEGER NOT NULL, `descom` TEXT NOT NULL, `zone` TEXT NOT NULL, `circle` TEXT NOT NULL, `division` TEXT NOT NULL, `subdivision_code` TEXT NOT NULL, `subdivision` TEXT NOT NULL, `section` TEXT NOT NULL, `mr_unit` TEXT NOT NULL, `area_code` TEXT NOT NULL, `billing_agency_type` TEXT NOT NULL, `billing_agency_name` TEXT NOT NULL, `mr_id` TEXT NOT NULL, `mr_phone` TEXT NOT NULL, `consumer_ac_no` TEXT NOT NULL, `consumer_name` TEXT NOT NULL, `consumer_address` TEXT NOT NULL, `consumer_phone` TEXT NOT NULL, `village_name` TEXT NOT NULL, `feeder_name` TEXT NOT NULL, `dtc` TEXT NOT NULL, `tariff_category` TEXT NOT NULL, `meter_no` TEXT NOT NULL, `meter_phase` TEXT NOT NULL, `meter_multiplication_factor` TEXT NOT NULL, `include_decimal_reading` TEXT NOT NULL, `pre_reading_unit` TEXT NOT NULL, `pre_reading` TEXT NOT NULL, `pre_md_unit` TEXT NOT NULL, `prev_pf_reading` TEXT NOT NULL, `prev_reading_date` TEXT NOT NULL, `prev_reading_status` TEXT NOT NULL, `billing_month` TEXT NOT NULL, `reading_date` TEXT NOT NULL, `latitude` TEXT NOT NULL, `longitude` TEXT NOT NULL, `present_meter_status` TEXT NOT NULL, `abnormality` TEXT NOT NULL, `mr_remark` TEXT NOT NULL, `ocr_kwh_status` TEXT NOT NULL, `ocr_kwh_reading` TEXT NOT NULL, `ocrEKwhReading` TEXT NOT NULL, `ocrEKvahReading` TEXT NOT NULL, `kwh_manual_reading` TEXT NOT NULL, `ekwhManualReading` TEXT NOT NULL, `eKvahManualReading` TEXT NOT NULL, `kwh_ocr_exception` TEXT NOT NULL, `kwh_image` TEXT NOT NULL, `ocr_md_status` TEXT NOT NULL, `ocr_md_reading` TEXT NOT NULL, `md_manual_reading` TEXT NOT NULL, `md_ocr_exception` TEXT NOT NULL, `md_image` TEXT NOT NULL, `ocr_pf_status` TEXT NOT NULL, `present_pf` TEXT NOT NULL, `pf_manual_reading` TEXT NOT NULL, `pf_ocr_exception` TEXT NOT NULL, `pf_image` TEXT NOT NULL, `model_version` TEXT NOT NULL, `phone_maker` TEXT NOT NULL, `camera_resolution` TEXT NOT NULL, `android_version` TEXT NOT NULL, `data_sync_data` TEXT NOT NULL, `qc_required` TEXT NOT NULL, `BA_ConsumerID` TEXT NOT NULL, `BA_AccountID` TEXT NOT NULL, `BA_PresentReadingStatus` TEXT NOT NULL, `BA_MRC` TEXT NOT NULL, `BA_MRU` TEXT NOT NULL, `BA_SubDiv` TEXT NOT NULL, `BA_Div` TEXT NOT NULL, `BA_Latitude` TEXT NOT NULL, `BA_Longitude` TEXT NOT NULL, `BA_AgencyID` TEXT NOT NULL, `BA_Bill_ID` TEXT NOT NULL, `BA_Bill_DATE` TEXT NOT NULL, `BA_PreviousReadingStatus` TEXT NOT NULL, `Kvah_Reading` TEXT NOT NULL DEFAULT '', `Kvah_Image` TEXT NOT NULL DEFAULT '', `eKvah_Image` TEXT NOT NULL DEFAULT '', `eKwh_Image` TEXT NOT NULL DEFAULT '', `isSpoof` INTEGER NOT NULL DEFAULT 0)",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `isPushed` INTEGER NOT NULL, `descom` TEXT NOT NULL, `zone` TEXT NOT NULL, `circle` TEXT NOT NULL, `division` TEXT NOT NULL, `subdivision_code` TEXT NOT NULL, `subdivision` TEXT NOT NULL, `section` TEXT NOT NULL, `mr_unit` TEXT NOT NULL, `area_code` TEXT NOT NULL, `billing_agency_type` TEXT NOT NULL, `billing_agency_name` TEXT NOT NULL, `mr_id` TEXT NOT NULL, `mr_phone` TEXT NOT NULL, `consumer_ac_no` TEXT NOT NULL, `consumer_name` TEXT NOT NULL, `consumer_address` TEXT NOT NULL, `consumer_phone` TEXT NOT NULL, `village_name` TEXT NOT NULL, `feeder_name` TEXT NOT NULL, `dtc` TEXT NOT NULL, `tariff_category` TEXT NOT NULL, `meter_no` TEXT NOT NULL, `meter_phase` TEXT NOT NULL, `meter_multiplication_factor` TEXT NOT NULL, `include_decimal_reading` TEXT NOT NULL, `pre_reading_unit` TEXT NOT NULL, `pre_reading` TEXT NOT NULL, `pre_md_unit` TEXT NOT NULL, `prev_pf_reading` TEXT NOT NULL, `prev_reading_date` TEXT NOT NULL, `prev_reading_status` TEXT NOT NULL, `billing_month` TEXT NOT NULL, `reading_date` TEXT NOT NULL, `latitude` TEXT NOT NULL, `longitude` TEXT NOT NULL, `present_meter_status` TEXT NOT NULL, `abnormality` TEXT NOT NULL, `mr_remark` TEXT NOT NULL, `ocr_kwh_status` TEXT NOT NULL, `ocr_kwh_reading` TEXT NOT NULL, `ocrEKwhReading` TEXT NOT NULL, `ocrEKvahReading` TEXT NOT NULL, `kwh_manual_reading` TEXT NOT NULL, `ekwhManualReading` TEXT NOT NULL, `eKvahManualReading` TEXT NOT NULL, `kwh_ocr_exception` TEXT NOT NULL, `kwh_image` TEXT NOT NULL, `ocr_md_status` TEXT NOT NULL, `ocr_md_reading` TEXT NOT NULL, `md_manual_reading` TEXT NOT NULL, `md_ocr_exception` TEXT NOT NULL, `md_image` TEXT NOT NULL, `ocr_pf_status` TEXT NOT NULL, `present_pf` TEXT NOT NULL, `pf_manual_reading` TEXT NOT NULL, `pf_ocr_exception` TEXT NOT NULL, `pf_image` TEXT NOT NULL, `model_version` TEXT NOT NULL, `phone_maker` TEXT NOT NULL, `camera_resolution` TEXT NOT NULL, `android_version` TEXT NOT NULL, `data_sync_data` TEXT NOT NULL, `qc_required` TEXT NOT NULL, `BA_ConsumerID` TEXT NOT NULL, `BA_AccountID` TEXT NOT NULL, `BA_PresentReadingStatus` TEXT NOT NULL, `BA_MRC` TEXT NOT NULL, `BA_MRU` TEXT NOT NULL, `BA_SubDiv` TEXT NOT NULL, `BA_Div` TEXT NOT NULL, `BA_Latitude` TEXT NOT NULL, `BA_Longitude` TEXT NOT NULL, `BA_AgencyID` TEXT NOT NULL, `BA_Bill_ID` TEXT NOT NULL, `BA_Bill_DATE` TEXT NOT NULL, `BA_PreviousReadingStatus` TEXT NOT NULL, `Kvah_Reading` TEXT NOT NULL DEFAULT '', `Kvah_Image` TEXT NOT NULL DEFAULT '', `eKvah_Image` TEXT NOT NULL DEFAULT '', `eKwh_Image` TEXT NOT NULL DEFAULT '', `manualKvah` TEXT NOT NULL DEFAULT '', `calculatedKva` TEXT NOT NULL DEFAULT '', `calculatedKvah` TEXT NOT NULL DEFAULT '', `isSpoof` INTEGER NOT NULL DEFAULT 0)",
         "fields": [
           {
             "fieldPath": "id",
@@ -505,6 +505,27 @@
             "defaultValue": "''"
           },
           {
+            "fieldPath": "manualKvah",
+            "columnName": "manualKvah",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "calculatedKva",
+            "columnName": "calculatedKva",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "calculatedKvah",
+            "columnName": "calculatedKvah",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
             "fieldPath": "isSpoof",
             "columnName": "isSpoof",
             "affinity": "INTEGER",
@@ -773,7 +794,7 @@
     "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'af26a2014b28a08c897e08a9ffff2af2')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '816a4b58e5f579d889506f58ee122309')"
     ]
   }
 }

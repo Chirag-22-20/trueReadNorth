@@ -51,68 +51,65 @@ abstract class MeterDatabase: RoomDatabase() {
 
     companion object {
 
-//        val MIGRATION_4_5 = object : Migration(4, 5) {
-//            override fun migrate(db: SupportSQLiteDatabase) {
-//                // keep empty if nothing changed
-//            }
-//        }
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(database: SupportSQLiteDatabase) {
 
-      val MIGRATION_9_10 = object : Migration(9, 10) {
+                database.execSQL("""
+                DELETE FROM temp_meter_table
+                WHERE id NOT IN (
+                    SELECT MAX(id)
+                    FROM temp_meter_table
+                    GROUP BY consumerNo, isKwhOrMD
+                )
+            """.trimIndent())
 
-    override fun migrate(database: SupportSQLiteDatabase) {
-        Log.e("ROOM", "RUNNING MIGRATION 9->10")
+                database.execSQL("""
+                CREATE UNIQUE INDEX IF NOT EXISTS
+                index_temp_meter_table_consumerNo_isKwhOrMD
+                ON temp_meter_table(consumerNo, isKwhOrMD)
+            """.trimIndent())
+            }
+        }
 
-//        database.execSQL(
-//            "ALTER TABLE temp_meter_table ADD COLUMN isOflineMode INTEGER NOT NULL DEFAULT 0"
-//        )
-//
-//        database.execSQL(
-//            "ALTER TABLE temp_meter_table ADD COLUMN consumerNo TEXT NOT NULL DEFAULT ''"
-//        )
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(database: SupportSQLiteDatabase) {
 
-        database.execSQL("""
-            DELETE FROM temp_meter_table
-            WHERE id NOT IN (
-                SELECT MAX(id)
-                FROM temp_meter_table
-                GROUP BY consumerNo, isKwhOrMD
-            )
-        """.trimIndent())
+                database.execSQL("""
+                ALTER TABLE meter_table
+                ADD COLUMN manualKvah TEXT NOT NULL DEFAULT ''
+            """)
 
-        database.execSQL("""
-            CREATE UNIQUE INDEX IF NOT EXISTS
-            index_temp_meter_table_consumerNo_isKwhOrMD
-            ON temp_meter_table(consumerNo, isKwhOrMD)
-        """.trimIndent())
+                database.execSQL("""
+                ALTER TABLE meter_table
+                ADD COLUMN calculatedKva TEXT NOT NULL DEFAULT ''
+            """)
 
-    }
-}
+                database.execSQL("""
+                ALTER TABLE meter_table
+                ADD COLUMN calculatedKvah TEXT NOT NULL DEFAULT ''
+            """)
+            }
+        }
 
         @Volatile
         private var INSTANCE: MeterDatabase? = null
 
-        /**
-         * Returns the singleton instance of the [MeterDatabase].
-         *
-         * If an instance does not exist, it creates a new one using Room's database builder.
-         * This method is thread-safe and ensures that only one instance of the database is created.
-         *
-         * @param context The context to use for creating the database.
-         * @return The singleton instance of the [MeterDatabase].
-         */
         fun getDatabase(context: Context): MeterDatabase {
-            // if the INSTANCE is not null, then return it,
-            // if it is, then create the database
+
             return INSTANCE ?: synchronized(this) {
-                Log.e("ROOM", "Registering MIGRATION_9_10")
+
                 val instance = Room.databaseBuilder(
                     context.applicationContext,
                     MeterDatabase::class.java,
                     "meter_database"
                 )
+                    .addMigrations(
+                        MIGRATION_9_10,
+                        MIGRATION_10_11
+                    )
                     .build()
+
                 INSTANCE = instance
-                 //return instance
                 instance
             }
         }

@@ -342,6 +342,15 @@ data class MeterData(
     @ColumnInfo(name = "eKwh_Image" , defaultValue = "")
     var eKwh_Image: String = "",
 
+    @ColumnInfo(name = "manualKvah" , defaultValue = "")
+    var manualKvah: String = "",
+
+    @ColumnInfo(name = "calculatedKva" , defaultValue = "")
+    var calculatedKva: String = "",
+
+    @ColumnInfo(name = "calculatedKvah" , defaultValue = "")
+    var calculatedKvah: String = "",
+
 
 
     @ColumnInfo(defaultValue = "0")
@@ -472,7 +481,10 @@ fun MeterData.toMeterDataRemote(): MeterDataRemote {
         ekwh_manual_rdng = ekwhManualReading,
         ekvah_img = eKvah_Image,
         ekvah_ocr_rdng = ocrEKvahReading,
-        ekvah_manual_rdng = eKvahManualReading
+        ekvah_manual_rdng = eKvahManualReading,
+        kvah_manual = manualKvah,
+        calculatedkvah = calculatedKvah,
+        calculatedkva = calculatedKva
     )
 }
 

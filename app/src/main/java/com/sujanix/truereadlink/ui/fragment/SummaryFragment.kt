@@ -58,6 +58,7 @@ import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.*
 import javax.inject.Inject
+import kotlin.toString
 
 
 /**
@@ -156,6 +157,10 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
     private var eKwhImage: String? = ""
     private var calKVAH : Boolean = false
     private var calKva : Boolean = false
+    private var kvaManual : String? = ""
+    private var kvahManual : String? = ""
+    private var calculatedKva : String? = ""
+    private var calculatedKvahh : String? = ""
 
     //    private var mdImage: String? = ""
     private var eKwhExceptionTemp: String? = ""
@@ -384,16 +389,20 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                             mdManualReading =
                                 (mdList.last().manual.toFloat() / pfManualReading.toString()
                                     .toFloat()).toString()
+                            kvaManual = mdList.last().manual.toFloat().toString()
                             mdManualReading = BigDecimal(mdManualReading)
                                 .setScale(2, RoundingMode.DOWN)
                                 .toPlainString()
+                            calculatedKva  = mdManualReading
                             calKva = true
                             Log.i("MDMANUAL", "CAL")
 
                         } else {
                             Log.i("MDMANUAL", "NOT CAL")
                             calKva = true
+                            kvaManual = mdList.last().manual.toFloat().toString()
                             mdManualReading = (mdList.last().manual.toFloat() / 0.9).toString()
+                            calculatedKva  = mdManualReading
                         }
 
                         mdException = mdList.last().exceptions
@@ -406,6 +415,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
 
                         mdReading = mdList.last().readingKwh
                         mdManualReading = mdList.last().manual
+                        kvaManual = mdList.last().manual
                         mdException = mdList.last().exceptions
                         mdStatus = mdList.last().kwhStatus
                         mdReadingTypeException = mdList.last().evOk
@@ -415,6 +425,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                     } else if (meterKvah == null) {
                         mdReading = mdList.last().readingKwh
                         mdManualReading = mdList.last().manual
+                        kvaManual = mdList.last().manual
                         mdException = mdList.last().exceptions
                         mdStatus = mdList.last().kwhStatus
                         mdReadingTypeException = mdList.last().evOk
@@ -442,6 +453,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         kvahhReading = kvahList.last().readingKwh
                         mrRemarks = mrRemarks + ",KVAH " + kvahList.last().remark
                         val current = kvahList.last().manual.toFloatOrNull() ?: 0f
+                        kvahManual = current.toString()
                         val previous = prevReading?.toFloatOrNull() ?: 0f
                         val previousKvah = prevKvah?.toFloat()
 
@@ -477,6 +489,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         }
 
                         Log.d("KVAHMANUALREading", kvahhManualReading.toString())
+                        calculatedKvahh = kvahhManualReading
                         kvahhhImage = kvahList.last().imageKwhOrMd
                         calKVAH = true
 
@@ -486,6 +499,8 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         kvahhReading = kvahList.last().readingKwh
                         mrRemarks = mrRemarks + ",KVAH " + kvahList.last().remark
                         kvahhManualReading = kvahList.last().manual
+                        kvahManual = kvahList.last().manual
+                        calculatedKvahh = kvahhManualReading
                         Log.d("KVAHMANUALREading", kvahhManualReading.toString())
                         kvahhhImage = kvahList.last().imageKwhOrMd
                         calKVAH = false
@@ -2484,7 +2499,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         kwhImage = kwhImage ?: "none",
                         ocrMdStatus = mdStatus ?: "none",
                         ocrMdReading = mdReading ?: "none",
-                        mdManualReading = mdManualReading ?: "none",
+                        mdManualReading = kvaManual ?: "none",
                         mdOcrException = mdException ?: "none",
                         mdImage = mdImage ?: "none",
                         ocrPfStatus = pfStatus ?: "none",
@@ -2516,7 +2531,10 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         ocrEKwhReading = eKwhReading ?: "",
                         eKvah_Image = eKvahImage ?: "none",
                         eKvahManualReading = eKvahManualReading ?: "none",
-                        ocrEKvahReading = eKvahReading ?: ""
+                        ocrEKvahReading = eKvahReading ?: "",
+                        manualKvah = kvahManual.toString(),
+                        calculatedKva = calculatedKva.toString(),
+                        calculatedKvah = calculatedKvahh.toString()
 
 
                     )
@@ -2614,7 +2632,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                 kwhImage = kwhImage!!,
                 ocrMdStatus = mdStatus!!,
                 ocrMdReading = mdReading!!,
-                mdManualReading = mdManualReading!!,
+                mdManualReading = kvaManual!!,
                 mdOcrException = mdException!!,
                 mdImage = mdImage!!,
                 ocrPfStatus = pfStatus ?: "none",
@@ -2633,7 +2651,10 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                 ocrEKwhReading = eKwhReading ?: "",
                 eKvah_Image = eKvahImage ?: "none",
                 eKvahManualReading = eKvahManualReading ?: "none",
-                ocrEKvahReading = eKvahReading ?: ""
+                ocrEKvahReading = eKvahReading ?: "",
+                manualKvah = kvahManual.toString(),
+                calculatedKva = calculatedKva.toString(),
+                calculatedKvah = calculatedKvahh.toString()
             )
 
             val json = Gson().toJson(meterData)

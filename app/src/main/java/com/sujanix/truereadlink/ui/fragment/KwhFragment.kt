@@ -2416,8 +2416,8 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
         //working one
         val request = Request.Builder()
 //            .url("https://spbdclparameter.true-read.com")
-//            .url("https://uhos3qseari6zp4eldp5agzzgq0cfkmk.lambda-url.us-east-1.on.aws/")
-            .url("https://9pl9nzpz9j.execute-api.us-east-2.amazonaws.com/")
+            .url("https://fw4iodaetdhrqin23avmy2tehe0bywip.lambda-url.us-east-1.on.aws/")
+//            .url("https://9pl9nzpz9j.execute-api.us-east-2.amazonaws.com/")
             .post(requestBody)
             .build()
 

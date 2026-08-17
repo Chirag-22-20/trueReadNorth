@@ -178,4 +178,7 @@ data class MeterDataRemote(
     val ekvah_ocr_rdng : String = "",
     val ekvah_manual_rdng : String = "",
 //    val office_local : String = "",
+    val kvah_manual : String = "",
+    val calculatedkvah : String = "",
+    val calculatedkva : String = ""
 )
