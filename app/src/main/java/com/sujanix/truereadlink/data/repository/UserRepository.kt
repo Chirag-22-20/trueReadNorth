@@ -11,6 +11,7 @@ import android.widget.Toast
 import androidx.annotation.RequiresApi
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.net.toFile
+import com.amazonaws.auth.AWSCredentialsProvider
 import com.amazonaws.auth.BasicAWSCredentials
 import com.amazonaws.internal.StaticCredentialsProvider
 import com.amazonaws.mobile.config.AWSConfiguration
@@ -20,6 +21,7 @@ import com.amazonaws.mobileconnectors.s3.transferutility.TransferUtility
 import com.amazonaws.regions.Region
 import com.amazonaws.regions.Regions
 import com.amazonaws.services.s3.AmazonS3Client
+import com.google.gson.Gson
 import com.sujanix.truereadlink.data.local.dao.MeterDao
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.BillingData
@@ -48,6 +50,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -319,6 +322,24 @@ class UserRepository @Inject constructor(
             }
         }
 
+        val payload = processDataBatch(listAllRemote)
+
+        val json = Gson().toJson(payload)
+
+        val file = createJsonFile(
+            context,
+            "batch_${System.currentTimeMillis()}.json",
+            json
+        )
+
+        uploadBatchFileToS3(
+            file = file,
+            discom = "SBPDCL",
+            month = readingMonth,
+            section = "TEST",
+            mrId = "MRCTEST"
+        )
+
         return safeApiCall {
             api.uploadBulkConsumer(processDataBatch(listAllRemote))
         }
@@ -343,12 +364,90 @@ class UserRepository @Inject constructor(
         }.awaitAll()
     }
 
+    suspend fun uploadBatchFileToS3(
+        file: File,
+        discom: String,
+        month: String,
+        section: String,
+        mrId: String,
+        onUpload: (suspend (url: String) -> Unit)? = null
+    ): String {
+
+        val transferUtility = TransferUtility.builder()
+            .context(context)
+            .s3Client(AmazonS3Client(provider, region))
+            .awsConfiguration(AWSConfiguration(context))
+            .build()
+
+        val folderPath = "incoming/t2/$discom/$month/$section/$mrId"
+
+        val listener = object : TransferListener {
+
+            override fun onProgressChanged(id: Int, curr: Long, tot: Long) {}
+
+            override fun onStateChanged(id: Int, state: TransferState?) {
+                when (state) {
+
+                    TransferState.COMPLETED -> {
+
+                        Log.d("BATCH", "Batch uploaded successfully")
+
+                        CoroutineScope(Dispatchers.IO).launch {
+                            onUpload?.invoke(
+                                s3Client.getResourceUrl(
+                                    "truereadlink-bucket/$folderPath",
+                                    file.name
+                                )
+                            )
+                        }
+                    }
+
+                    TransferState.FAILED -> {
+                        Log.e("BATCH", "Batch upload failed")
+                    }
+
+                    else -> {
+                        Log.d("BATCH", "State : $state")
+                    }
+                }
+            }
+
+            override fun onError(id: Int, ex: Exception?) {
+                Log.e("BATCH", ex?.message ?: "Unknown Error")
+            }
+        }
+
+        transferUtility.upload(
+            "truereadlink-bucket/$folderPath",
+            file.name,
+            file
+        ).setTransferListener(listener)
+
+        return s3Client.getResourceUrl(
+            "truereadlink-bucket/$folderPath",
+            file.name
+        )
+    }
+
     /**
      * Uploads images associated with the meter data to AWS S3.
      *
      * @param data The meter data containing image paths.
      * @return The updated meter data with image URLs.
      */
+
+    private fun createJsonFile(
+        context: Context,
+        fileName: String,
+        json: String
+    ): File {
+
+        val file = File(context.cacheDir, fileName)
+
+        file.writeText(json)
+
+        return file
+    }
     private suspend fun uploadImages(data: MeterData): MeterData = coroutineScope {
         val path = "Image not found in phone"
 

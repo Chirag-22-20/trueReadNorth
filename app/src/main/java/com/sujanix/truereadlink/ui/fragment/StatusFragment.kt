@@ -280,7 +280,7 @@ class StatusFragment : Fragment(R.layout.fragment_status),
         if (dsd && !hasShownKvahDialog) {
 
 //            showKVAHDialog()
-            hasShownKvahDialog = true
+//            hasShownKvahDialog = true
         } else {
 
         }
