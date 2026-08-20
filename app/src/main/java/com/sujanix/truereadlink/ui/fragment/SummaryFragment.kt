@@ -2471,6 +2471,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         circle = circle ?: "",
                         division = division ?: "",
                         BA_Div = divisionCode ?: "",
+                        BA_AgencyID = agencyId.toString(),
                         subDivision = subDiv ?: "",
                         subDivisionCode = subDivCode ?: "none",
                         section = section ?: "none",

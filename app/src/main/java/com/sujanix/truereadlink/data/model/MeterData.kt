@@ -5,7 +5,14 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.sujanix.truereadlink.data.remote.request.MeterDataRemote
+import com.sujanix.truereadlink.data.remote.request.S3Agency
+import com.sujanix.truereadlink.data.remote.request.S3Office
+import com.sujanix.truereadlink.data.remote.request.S3Reader
+import com.sujanix.truereadlink.data.remote.request.S3Record
 import com.sujanix.truereadlink.utils.toDateExit
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 /**
  * Represents the data related to a meter in the database.
@@ -366,6 +373,13 @@ data class MeterData(
  *
  * @return A `MeterDataRemote` instance populated with data from the current `MeterData` instance.
  */
+
+
+fun String.toIsoDateTime(): String {
+    return Instant.ofEpochMilli(this.toLong())
+        .atZone(ZoneId.of("Asia/Kolkata"))
+        .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+}
 fun MeterData.toMeterDataRemote(): MeterDataRemote {
 
     var parameterDetectedAll = ""
@@ -485,6 +499,138 @@ fun MeterData.toMeterDataRemote(): MeterDataRemote {
         kvah_manual = manualKvah,
         calculatedkvah = calculatedKvah,
         calculatedkva = calculatedKva
+    )
+}
+
+fun MeterData.toS3Record(): S3Record {
+
+    return S3Record(
+
+        consumer_account_no = consumerAcNo,
+
+        section_code = section,
+
+        read_at = readingDate.toIsoDateTime(),
+
+        discom = descom,
+
+        reader_code = mrId,
+
+        agency_id = BA_AgencyID,
+
+        billing_area_code = areaCode,
+
+        consumer_name = consumerName,
+
+        tariff_category = tariffCategory,
+
+        meter_serial_no = meterNo,
+
+        meter_type = "",
+
+        meter_phase_code = meterPhase,
+
+        meter_multiplication_factor = "",
+
+        previous_read_date = prevReadingDate,
+
+        previous_reading = preReading.toIntOrNull(),
+
+        meter_status_code = presentMeterStatus,
+
+        kwh_reading = kwhManualReading.toIntOrNull(),
+
+        kwh_ocr_reading = ocrKwhReading.toIntOrNull(),
+
+        kwh_ocr_status_code = ocrKwhStatus,
+
+        kwh_ocr_exception_code =
+            kwhOcrException,
+
+        kwh_img_key =
+            kwhImage,
+
+        kwh_parameter_type = "",
+
+        kwh_img_has_meter = false,
+
+        reader_remark =
+            mrRemark,
+
+        abnormality_code =
+            abnormality,
+
+        latitude = latitude.toDoubleOrNull(),
+
+        longitude = longitude.toDoubleOrNull(),
+
+        is_spoofed = isSpoof,
+
+        change_type = 0,
+
+        synced_at = dataSyncDate,
+
+        md_reading =
+            mdManualReading.toDoubleOrNull(),
+
+        md_ocr_reading =
+            ocrMdReading.toDoubleOrNull(),
+
+        md_ocr_status =
+            ocrMdStatus,
+
+        md_img_key =
+            mdImage,
+
+        md_parameter_type = "",
+
+        pf_reading =
+            pfManualReading.toDoubleOrNull(),
+
+        pf_ocr_reading =
+            presentPf.toDoubleOrNull(),
+
+        pf_ocr_status =
+            ocrPfStatus,
+
+        pf_img_key =
+            pfImage,
+
+        pf_parameter_type = "",
+
+        kvah_reading =
+            manualKvah.toIntOrNull(),
+
+        kvah_ocr_reading =
+            Kvah_Reading.toIntOrNull(),
+
+        kvah_ocr_status = "",
+
+        kvah_img_key =
+            Kvah_Image,
+
+        kvah_parameter_type = "",
+
+        calculated_kvah = calculatedKvah.toIntOrNull(),
+
+        calculated_kva = calculatedKva.toIntOrNull(),
+
+        office = S3Office(
+            zone_name = zone,
+            circle_name = circle,
+            division_name = division,
+            subdivision_name = subDivision,
+            subdivision_code = subDivisionCode
+        ),
+
+        agency = S3Agency(
+            agency_name = billingAgencyName,
+            agency_type = billingAgencyType
+        ),
+
+        reader = S3Reader(
+            phone_no = mrPhone
+        )
     )
 }
 

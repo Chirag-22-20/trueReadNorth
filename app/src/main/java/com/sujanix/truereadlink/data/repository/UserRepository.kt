@@ -22,17 +22,20 @@ import com.amazonaws.regions.Region
 import com.amazonaws.regions.Regions
 import com.amazonaws.services.s3.AmazonS3Client
 import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.sujanix.truereadlink.data.local.dao.MeterDao
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.BillingData
 import com.sujanix.truereadlink.data.model.LoginData
 import com.sujanix.truereadlink.data.model.MeterData
 import com.sujanix.truereadlink.data.model.toMeterDataRemote
+import com.sujanix.truereadlink.data.model.toS3Record
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.UserApi
 import com.sujanix.truereadlink.data.remote.request.MeterDataRemote
 import com.sujanix.truereadlink.data.remote.request.MrId
 import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
+import com.sujanix.truereadlink.data.remote.request.S3BatchPayload
 import com.sujanix.truereadlink.data.remote.response.AddConsumerResponse
 import com.sujanix.truereadlink.data.remote.response.LogsRequest
 import com.sujanix.truereadlink.data.remote.response.PastStatusResponse
@@ -60,6 +63,7 @@ import java.io.File
 import java.nio.file.Files.exists
 import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
@@ -324,8 +328,40 @@ class UserRepository @Inject constructor(
 
         val payload = processDataBatch(listAllRemote)
 
-        val json = Gson().toJson(payload)
+//        val json = Gson().toJson(payload)
 
+        val processedDataForS3 = processDataForS3(allConsumerData)
+        val gson = GsonBuilder()
+            .serializeNulls()
+            .create()
+        val s3Records = processedDataForS3.map { data ->
+            val record  = data.toS3Record()
+            Log.d("S3_DEBUG", "========== S3 RECORD ==========")
+            Log.d("S3_DEBUG", "agency_id = ${record.agency_id}")
+            Log.d("S3_DEBUG", "pf_reading = ${record.pf_reading}")
+            Log.d("S3_DEBUG", "pf_ocr_reading = ${record.pf_ocr_reading}")
+            Log.d("S3_DEBUG", "kvah_reading = ${record.kvah_reading}")
+            Log.d("S3_DEBUG", "kvah_ocr_reading = ${record.kvah_ocr_reading}")
+            Log.d("S3_DEBUG", "calculated_kvah = ${record.calculated_kvah}")
+            Log.d("S3_DEBUG", "calculated_kva = ${record.calculated_kva}")
+
+
+            Log.d("S3_DEBUG", "JSON = ${gson.toJson(record)}")
+
+            record
+        }
+        val uploadedAt = OffsetDateTime.now()
+            .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+        val s3Payload = S3BatchPayload(
+            batch_id = "1",
+            device_id = "MRC54-a91f",
+            app_version = "7.2.11",
+            uploaded_at = uploadedAt,
+            record_count = s3Records.size,
+            records = s3Records
+        )
+
+        val json = gson.toJson(s3Payload)
         val file = createJsonFile(
             context,
             "batch_${System.currentTimeMillis()}.json",
@@ -337,7 +373,7 @@ class UserRepository @Inject constructor(
             discom = "SBPDCL",
             month = readingMonth,
             section = "TEST",
-            mrId = "MRCTEST"
+            mrId = "MRC1"
         )
 
         return safeApiCall {
@@ -364,6 +400,17 @@ class UserRepository @Inject constructor(
         }.awaitAll()
     }
 
+    private suspend fun processDataForS3(
+        batch: List<MeterData>
+    ): List<MeterData> = coroutineScope {
+
+        batch.map { data ->
+            async {
+                uploadImages(data)
+            }
+        }.awaitAll()
+    }
+
     suspend fun uploadBatchFileToS3(
         file: File,
         discom: String,
@@ -379,7 +426,7 @@ class UserRepository @Inject constructor(
             .awsConfiguration(AWSConfiguration(context))
             .build()
 
-        val folderPath = "incoming/t2/$discom/$month/$section/$mrId"
+        val folderPath = "$discom/incoming/t2/$month/$section/$mrId"
 
         val listener = object : TransferListener {
 
@@ -395,7 +442,7 @@ class UserRepository @Inject constructor(
                         CoroutineScope(Dispatchers.IO).launch {
                             onUpload?.invoke(
                                 s3Client.getResourceUrl(
-                                    "truereadlink-bucket/$folderPath",
+                                    "trueread-t2-flow/$folderPath",
                                     file.name
                                 )
                             )
@@ -418,13 +465,13 @@ class UserRepository @Inject constructor(
         }
 
         transferUtility.upload(
-            "truereadlink-bucket/$folderPath",
+            "trueread-t2-flow/$folderPath",
             file.name,
             file
         ).setTransferListener(listener)
 
         return s3Client.getResourceUrl(
-            "truereadlink-bucket/$folderPath",
+            "trueread-t2-flow/$folderPath",
             file.name
         )
     }
@@ -488,21 +535,21 @@ class UserRepository @Inject constructor(
                 )
                 val mrId = meterDao.getMrID()
 
-                uploadLogsToServer(
-                    "7.2.11_SBFG ${
-                        SimpleDateFormat(
-                            "yyyy-MM-dd-HH-mm-ss",
-                            Locale.getDefault()
-                        ).format(Date())
-                    } : $imagePath, $actualPath, ${originalFile.exists()},  LAST_MODIFIED: ${
-                        Date(
-                            File(imagePath.removePrefix("file:")).lastModified()
-                        )
-                    }\n" +
-                            "        DIR_CONTENTS: ${
-                                File(imagePath.removePrefix("file:")).parentFile?.listFiles()
-                                    ?.map { it.name }
-                            }", mrId)
+//                uploadLogsToServer(
+//                    "7.2.11_SBFG ${
+//                        SimpleDateFormat(
+//                            "yyyy-MM-dd-HH-mm-ss",
+//                            Locale.getDefault()
+//                        ).format(Date())
+//                    } : $imagePath, $actualPath, ${originalFile.exists()},  LAST_MODIFIED: ${
+//                        Date(
+//                            File(imagePath.removePrefix("file:")).lastModified()
+//                        )
+//                    }\n" +
+//                            "        DIR_CONTENTS: ${
+//                                File(imagePath.removePrefix("file:")).parentFile?.listFiles()
+//                                    ?.map { it.name }
+//                            }", mrId)
                 if (originalFile.exists()) {
 
                     uploadImageToS3(originalFile, section, null)
@@ -707,7 +754,7 @@ class UserRepository @Inject constructor(
                             if (onUpload != null) {
                                 onUpload(
                                     s3Client.getResourceUrl(
-                                        "truereadlink-bucket/meter-images/$readingMonth/$section",
+                                        "sujanix/meter-images/$readingMonth/$section",
                         //                                    "truereadlink-bucket/meter-images",
                                         file.name
                                     )
@@ -732,14 +779,14 @@ class UserRepository @Inject constructor(
         }
 
         transferUtility.upload(
-            "truereadlink-bucket/meter-images/$readingMonth/$section",
+            "sujanix/meter-images/$readingMonth/$section",
             file.name,
             file
         )
             .setTransferListener(listener)
 
         return s3Client.getResourceUrl(
-            "truereadlink-bucket/meter-images/$readingMonth/$section",
+            "sujanix/meter-images/$readingMonth/$section",
             file.name
         )
     }

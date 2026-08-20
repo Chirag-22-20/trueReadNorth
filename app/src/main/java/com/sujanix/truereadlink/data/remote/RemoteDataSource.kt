@@ -50,6 +50,7 @@ class RemoteDataSource @Inject constructor() {
             .addConverterFactory(GsonConverterFactory.create(
                 GsonBuilder()
                     .setDateFormat("yyyy-MM-dd HH:mm:ss")
+                    .serializeNulls()
                     .create()
         ))
             .build()
