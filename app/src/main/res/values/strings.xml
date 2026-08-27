@@ -2,7 +2,7 @@
 
     <string name="tfe_ocr_app_name" translatable="false">TrueRead Link</string>
     <string name="default_notification_channel_id">Notification</string>
-    <string name="app_version" translatable="true">version: 7.2.11</string>
+    <string name="app_version" translatable="true">version: 7.2.13</string>
     <string name="title" translatable="false">Sujanix Private Limited</string>
     <string name="upload_photo">Upload photo</string>
     <string name="mr_id">MR ID</string>

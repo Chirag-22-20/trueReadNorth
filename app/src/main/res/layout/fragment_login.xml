@@ -160,7 +160,7 @@
         android:layout_height="wrap_content"
         android:fontFamily="@font/montserrat_light"
         android:paddingBottom="24dp"
-        android:text="7.2.11 (SB-FG)"
+        android:text="7.2.13 (SB-FG)"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintHorizontal_bias="0.498"

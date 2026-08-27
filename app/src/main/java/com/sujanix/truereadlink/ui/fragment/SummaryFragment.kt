@@ -159,6 +159,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
     private var calKva : Boolean = false
     private var kvaManual : String? = ""
     private var kvahManual : String? = ""
+    private var kvahOcrStatus : String? = ""
     private var calculatedKva : String? = ""
     private var calculatedKvahh : String? = ""
 
@@ -175,6 +176,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
     private var eKvahStatus: String? = ""
     private var eKvahReadingTypeException: String? = ""
     private var eKvahImage: String? = ""
+    private var meterType : String? = ""
 
     //    private var mdImage: String? = ""
     private var eKvahExceptionTemp: String? = ""
@@ -218,6 +220,9 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
         if (extras != null) {
             consumerNo = extras.getString("CONSUMER_NO") ?: ""
         }
+
+        val prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        meterType = prefs.getString("meter_type", "") ?: ""
 
         activity.checkDateTimeAutomatic()
 //        val requiredValue = intent.extras?.getStringArray("REQ_READING_VALUES")?.contains("KWH")
@@ -456,6 +461,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         kvahManual = current.toString()
                         val previous = prevReading?.toFloatOrNull() ?: 0f
                         val previousKvah = prevKvah?.toFloat()
+                        kvahOcrStatus = kvahList.last().kwhStatus
 
 // Clean PF value
                         val pfString = try {
@@ -504,6 +510,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         Log.d("KVAHMANUALREading", kvahhManualReading.toString())
                         kvahhhImage = kvahList.last().imageKwhOrMd
                         calKVAH = false
+                        kvahOcrStatus = kvahList.last().kwhStatus
                     }
 
 //                    kvahhReading = kvahList.last().readingKwh
@@ -2470,6 +2477,8 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         zone = zone ?: "",
                         circle = circle ?: "",
                         division = division ?: "",
+                        BA_PreviousReadingStatus = kvahOcrStatus.toString(),
+                        BA_Bill_DATE = meterType.toString(),
                         BA_Div = divisionCode ?: "",
                         BA_AgencyID = agencyId.toString(),
                         subDivision = subDiv ?: "",
@@ -2508,7 +2517,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                         pfManualReading = pfManualReading ?: "none",
                         pfOcrException = pfException ?: "none",
                         pfImage = pfImage ?: "none",
-                        modelVersion = "7.2.11 SFG",
+                        modelVersion = "7.2.13 SB",
                         phone_maker = phone,
                         androidVersion = Build.VERSION.RELEASE.toString(),
                         readingDate = readingDate ?: "none",
@@ -2608,7 +2617,10 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
 
 //        Log.d("fileSize", "${photoFile!!.sizeInKb}")
             val meterData = MeterData(
+                BA_AgencyID = agencyId.toString(),
                 descom = boardCode ?: "",
+                BA_PreviousReadingStatus = kvahOcrStatus.toString(),
+                BA_Bill_DATE = meterType.toString(),
                 subDivision = extras?.getString("SUB_DIVISION_CODE") ?: "",
                 section = extras?.getString("SECTION_CODE") ?: "",
                 mrUnit = extras?.getString("AREA_CODE") ?: "",
@@ -2641,7 +2653,7 @@ class SummaryFragment : Fragment(R.layout.fragment_second), SlideAdapter.OnItemC
                 pfManualReading = pfManualReading ?: "none",
                 pfOcrException = pfException ?: "none",
                 pfImage = pfImage ?: "none",
-                modelVersion = "7.2.11 SFG",
+                modelVersion = "7.2.13 SB",
                 phone_maker = phone,
                 androidVersion = Build.VERSION.RELEASE.toString(),
                 readingDate = readingDate!!,

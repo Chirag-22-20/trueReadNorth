@@ -36,6 +36,7 @@ import java.io.File
 import java.io.InputStream
 import java.util.*
 import javax.inject.Inject
+import kotlin.toString
 
 /**
  * This activity is entry point if the user directly opens the app.
@@ -244,7 +245,36 @@ class StartActivity : AppCompatActivity() {
      */
     override fun onStart() {
         super.onStart()
-        appUpdate(subDiv)
+        viewModel.getMrSubdiv(mrId.toString())
+        viewModel.subdivision.observe(this) { result ->
+
+            when (result) {
+
+                is Resource.Loading -> {
+                    // loading
+                }
+
+                is Resource.Success -> {
+
+                    if (result.value.success) {
+
+                        val subDiv = result.value.ofc_subdivision
+
+                        Log.d("MR_SUBDIV", "Sub Division = $subDiv")
+
+                        appUpdate(subDiv)
+                    }
+                }
+
+                is Resource.Failure -> {
+
+                    Log.e(
+                        "MR_SUBDIV",
+                        "Error = ${result.message}"
+                    )
+                }
+            }
+        }
     }
     fun allPermissionsGranted() = MainActivity.REQUIRED_PERMISSIONS.all {
         ContextCompat.checkSelfPermission(baseContext, it) == PackageManager.PERMISSION_GRANTED

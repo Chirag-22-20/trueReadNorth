@@ -49,7 +49,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="16dp"
                     android:gravity="center"
-                    android:text="7.2.11 (SB-FG)"
+                    android:text="7.2.13 (SB-FG)"
                     android:textColor="@color/white"
                     app:layout_constraintEnd_toEndOf="parent"
                     app:layout_constraintHorizontal_bias="0.545"

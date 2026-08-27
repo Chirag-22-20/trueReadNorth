@@ -11,6 +11,7 @@ import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.data.local.entity.Meter
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
+import com.sujanix.truereadlink.data.model.MrSubdivResponse
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.request.MrId
 import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
@@ -131,6 +132,37 @@ class MLExecutionViewModel @Inject constructor(
     fun tempDeleteAll(cons:String) = viewModelScope.launch {
         Log.d(TAG, "tempDeleteAll: DELETED")
         repository.tempDeleteAll(cons)
+    }
+
+    private val _subdivision =
+        MutableLiveData<Resource<MrSubdivResponse>>()
+
+    val subdivision: LiveData<Resource<MrSubdivResponse>> =
+        _subdivision
+
+    fun getMrSubdiv(mrId: String) {
+
+        viewModelScope.launch {
+
+            _subdivision.postValue(Resource.Loading)
+
+            try {
+                val response =
+                    userRepository.getMrSubdiv(mrId)
+                _subdivision.postValue(response)
+
+            } catch (e: Exception) {
+
+                _subdivision.postValue(
+                    Resource.Failure(
+                        isNetworkError = false,
+                        errorCode = null,
+                        message = e.message,
+                        errorBody = null
+                    )
+                )
+            }
+        }
     }
 
     fun getConsumerId(consumerNo: String) = userRepository.getConsumerId(consumerNo)

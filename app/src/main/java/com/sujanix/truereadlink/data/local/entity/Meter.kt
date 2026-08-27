@@ -73,3 +73,8 @@ data class Meter(
     val id: Int = 0
 )
 
+data class S3UploadResult(
+    var success: Boolean,
+    var reason: String? = null
+)
+

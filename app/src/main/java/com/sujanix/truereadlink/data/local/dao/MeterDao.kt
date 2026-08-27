@@ -111,6 +111,16 @@ interface MeterDao {
     @Query("UPDATE meter_table SET kwh_image = :path WHERE consumer_ac_no = :consumerNo")
     suspend fun updateKwhImagePath(path: String, consumerNo: String)
 
+    @Query("""
+    UPDATE meter_table
+    SET isS3Pushed = :isUploaded
+    WHERE consumer_ac_no = :consumerAcNo
+""")
+    suspend fun dataS3Uploaded(
+        isUploaded: Boolean,
+        consumerAcNo: String
+    )
+
     /**
      * Updates the MD image path for a specific consumer.
      *
@@ -192,6 +202,9 @@ interface MeterDao {
 
     @Query("SELECT mr_id FROM meter_table ")
     suspend fun getMrID(): String
+
+    @Query("SELECT section FROM meter_table ")
+    suspend fun getSection(): String
 
     /**
      * Updates the status and details of a specific meter.

@@ -199,7 +199,7 @@ data class S3Record(
     val discom: String,
 
     val reader_code: String,
-    val agency_id: String?,
+    val agency_code: String?,
     val billing_area_code: String,
 
     val consumer_name: String,
@@ -207,7 +207,7 @@ data class S3Record(
     val meter_serial_no: String,
     val meter_type: String,
     val meter_phase_code : String,
-    val meter_multiplication_factor : String,
+    val meter_multiplication_factor : Int,
 
     val previous_read_date: String?,
     val previous_reading: Int?,
@@ -220,7 +220,7 @@ data class S3Record(
     val kwh_ocr_exception_code: String?,
     val kwh_img_key: String?,
     val kwh_parameter_type: String?,
-    val kwh_img_has_meter: Boolean?,
+    val kwh_img_check_code: String?,
 
     val reader_remark: String?,
     val abnormality_code: String?,
@@ -235,18 +235,21 @@ data class S3Record(
     val md_ocr_status: String?,
     val md_img_key: String?,
     val md_parameter_type: String?,
+    val md_ocr_exception_code : String?,
 
     val pf_reading: Double?,
     val pf_ocr_reading: Double?,
     val pf_ocr_status: String?,
     val pf_img_key: String?,
     val pf_parameter_type: String?,
+    val pf_ocr_exception_code : String?,
 
     val kvah_reading: Int?,
     val kvah_ocr_reading: Int?,
     val kvah_ocr_status: String?,
     val kvah_img_key: String?,
     val kvah_parameter_type : String,
+    val kvah_ocr_exception_code : String?,
     val calculated_kvah: Int?,
     val calculated_kva: Int?,
 

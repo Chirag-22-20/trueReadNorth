@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_version">वर्शन: 7.2.11</string>
+    <string name="app_version">वर्शन: 7.2.13</string>
     <string name="request_failed_message">सर्वर से कनेक्ट करने में असमर्थ, कृपया बाद में पुनः प्रयास करें</string>
     <string name="mr_name_required">एमआर नाम आवश्यक है!</string>
     <string name="image_req">फोटो की आवश्यकता है!</string>

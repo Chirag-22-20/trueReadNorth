@@ -2,12 +2,16 @@ package com.sujanix.truereadlink.data.remote
 
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.LoginData
+import com.sujanix.truereadlink.data.model.MrSubDivRequest
+import com.sujanix.truereadlink.data.model.MrSubdivResponse
 import com.sujanix.truereadlink.data.remote.request.MeterDataRemote
 import com.sujanix.truereadlink.data.remote.request.MrId
 import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
+import com.sujanix.truereadlink.data.remote.request.S3BatchPayload
 import com.sujanix.truereadlink.data.remote.response.*
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
+import retrofit2.Response
 import retrofit2.http.*
 
 /**
@@ -130,6 +134,11 @@ interface UserApi {
     suspend fun uploadBulkConsumer(
         @Body bulkConsumer: List<MeterDataRemote>
     ): AddConsumerResponse
+//
+//    @POST("consumers_batch/")
+//    suspend fun uploadBulkS3Consumer(
+//        @Body bulkConsumer: List<S3BatchPayload>
+//    ): AddConsumerResponse
 
     /**
      * Registers a new user with the provided registration data.
@@ -207,4 +216,9 @@ interface UserApi {
     suspend fun uploadLogs(
         @Body logs: List<LogsRequest>
     ): LogsResponse
+
+    @POST("get_mr_subdiv/")
+    suspend fun getMrSubdiv(
+        @Body request: MrSubDivRequest
+    ): Response<MrSubdivResponse>
 }

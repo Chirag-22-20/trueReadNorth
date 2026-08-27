@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import com.google.firebase.crashlytics.FirebaseCrashlytics
 import android.util.Log
 import android.widget.Toast
 import androidx.annotation.RequiresApi
@@ -24,10 +25,13 @@ import com.amazonaws.services.s3.AmazonS3Client
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.sujanix.truereadlink.data.local.dao.MeterDao
+import com.sujanix.truereadlink.data.local.entity.S3UploadResult
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.BillingData
 import com.sujanix.truereadlink.data.model.LoginData
 import com.sujanix.truereadlink.data.model.MeterData
+import com.sujanix.truereadlink.data.model.MrSubDivRequest
+import com.sujanix.truereadlink.data.model.MrSubdivResponse
 import com.sujanix.truereadlink.data.model.toMeterDataRemote
 import com.sujanix.truereadlink.data.model.toS3Record
 import com.sujanix.truereadlink.data.remote.Resource
@@ -64,10 +68,12 @@ import java.nio.file.Files.exists
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.OffsetDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -188,8 +194,9 @@ class UserRepository @Inject constructor(
     suspend fun syncBulkData(backGroundSync: Boolean = false): Resource<AddConsumerResponse> {
         Log.d("Repo", "background function")
 //        val billingList = getBillingData()
+        retryFailedS3Uploads()
         val listALl = getMeterData().filter { !it.isPushed }
-        if (listALl.isEmpty() || listALl.size < 10 && !backGroundSync) {
+        if (listALl.isEmpty() && !backGroundSync) {
             return Resource.Success(
                 AddConsumerResponse(
                     status = "true",
@@ -200,6 +207,30 @@ class UserRepository @Inject constructor(
         }
 
         val batchSize = getDataUploadBatchSize()
+        val twoHours = 2 * 60 * 60 * 1000L
+        val oneMint =  60 * 1000L
+        val currentTime = System.currentTimeMillis()
+        val hasRecordOlderThanTwoHours = listALl.any { data ->
+
+            val readingDate = data.readingDate
+                .toString()
+                .toLongOrNull()
+
+            readingDate != null &&
+                    currentTime - readingDate >= twoHours
+        }
+        if (listALl.size < batchSize && !hasRecordOlderThanTwoHours) {
+
+            if (!backGroundSync) {
+                return Resource.Success(
+                    AddConsumerResponse(
+                        status = "true",
+                        message = "pushed",
+                        version = ""
+                    )
+                )
+            }
+        }
         val listAllRemote = listALl.take(batchSize)
         val response = uploadBulkConsumer(listAllRemote)
         when (response) {
@@ -272,6 +303,7 @@ class UserRepository @Inject constructor(
      * @param allConsumerData The list of meter data to be uploaded.
      * @return A [Resource] representing the result of the upload operation.
      */
+
     private suspend fun uploadBulkConsumer(allConsumerData: List<MeterData>): Resource<AddConsumerResponse> {
 
         val listAllRemote = allConsumerData.map { data ->
@@ -326,59 +358,18 @@ class UserRepository @Inject constructor(
             }
         }
 
-        val payload = processDataBatch(listAllRemote)
-
-//        val json = Gson().toJson(payload)
-
-        val processedDataForS3 = processDataForS3(allConsumerData)
-        val gson = GsonBuilder()
-            .serializeNulls()
-            .create()
-        val s3Records = processedDataForS3.map { data ->
-            val record  = data.toS3Record()
-            Log.d("S3_DEBUG", "========== S3 RECORD ==========")
-            Log.d("S3_DEBUG", "agency_id = ${record.agency_id}")
-            Log.d("S3_DEBUG", "pf_reading = ${record.pf_reading}")
-            Log.d("S3_DEBUG", "pf_ocr_reading = ${record.pf_ocr_reading}")
-            Log.d("S3_DEBUG", "kvah_reading = ${record.kvah_reading}")
-            Log.d("S3_DEBUG", "kvah_ocr_reading = ${record.kvah_ocr_reading}")
-            Log.d("S3_DEBUG", "calculated_kvah = ${record.calculated_kvah}")
-            Log.d("S3_DEBUG", "calculated_kva = ${record.calculated_kva}")
-
-
-            Log.d("S3_DEBUG", "JSON = ${gson.toJson(record)}")
-
-            record
+        val finalData: List<MeterData>  = processData(listAllRemote)
+        val remoteData = finalData.map { data ->
+            data.toMeterDataRemote()
         }
-        val uploadedAt = OffsetDateTime.now()
-            .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
-        val s3Payload = S3BatchPayload(
-            batch_id = "1",
-            device_id = "MRC54-a91f",
-            app_version = "7.2.11",
-            uploaded_at = uploadedAt,
-            record_count = s3Records.size,
-            records = s3Records
-        )
 
-        val json = gson.toJson(s3Payload)
-        val file = createJsonFile(
-            context,
-            "batch_${System.currentTimeMillis()}.json",
-            json
-        )
+       uploadS3Only(finalData)
 
-        uploadBatchFileToS3(
-            file = file,
-            discom = "SBPDCL",
-            month = readingMonth,
-            section = "TEST",
-            mrId = "MRC1"
-        )
 
         return safeApiCall {
-            api.uploadBulkConsumer(processDataBatch(listAllRemote))
+            api.uploadBulkConsumer(remoteData)
         }
+
     }
 
     /**
@@ -388,28 +379,205 @@ class UserRepository @Inject constructor(
      * @return A list of [MeterDataRemote] representing the processed data.
      */
 
-    private suspend fun processDataBatch(batch: List<MeterData>): List<MeterDataRemote> = coroutineScope {
-        batch.map { data ->
-            async {
-                val updatedData = uploadImages(data)
-//                meterDao.updateMdImagePath(updatedData.mdImage, updatedData.consumerAcNo)
-//                meterDao.updatePfImagePath(updatedData.pfImage, updatedData.consumerAcNo)
-//                meterDao.updateKwhImagePath(updatedData.kwhImage, updatedData.consumerAcNo)
-                updatedData.toMeterDataRemote()
-            }
-        }.awaitAll()
+    fun generateDeviceId(): String {
+        val prefix = "MRC"
+        val number = (10..99).random()
+        val random = UUID.randomUUID().toString()
+            .replace("-", "")
+            .take(4)
+
+        return "$prefix$number-$random"
     }
 
-    private suspend fun processDataForS3(
+    fun generateBatchId(): String {
+        return UUID.randomUUID()
+            .toString()
+            .replace("-", "")
+            .take(8)
+    }
+
+    private suspend fun uploadS3Only(
+        allConsumerData: List<MeterData>
+    ) {
+        val gson = GsonBuilder()
+            .serializeNulls()
+            .create()
+
+        val s3Records = allConsumerData.map { data ->
+            data.toS3Record()
+        }
+
+        val uploadedAt = OffsetDateTime.now(ZoneId.of("Asia/Kolkata"))
+            .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+
+        val syncId = generateBatchId()
+
+        val s3Payload = S3BatchPayload(
+            batch_id = syncId,
+            device_id = generateDeviceId(),
+            app_version = "7.2.13",
+            uploaded_at = uploadedAt,
+            record_count = s3Records.size,
+            records = s3Records
+        )
+
+        val json = gson.toJson(s3Payload)
+
+        val batch = OffsetDateTime.now()
+            .format(DateTimeFormatter.ofPattern("yyyy-MM-dd-HH-mm"))
+
+        val file = createJsonFile(
+            context,
+            "${batch}_${syncId}.json",
+            json
+        )
+
+        val mrId = meterDao.getMrID()
+        val section = meterDao.getSection()
+
+        val isS3Uploaded = uploadBatchFileToS3(
+            file = file,
+            discom = "SBPDCL",
+            month = readingMonth,
+            section = section,
+            mrId = mrId
+        )
+
+
+        Log.e(
+            "S3_TEST",
+            "3. After forcing failure: success=${isS3Uploaded.success}, reason=${isS3Uploaded.reason}"
+        )
+
+        // Update ONLY S3 flag
+        allConsumerData.forEach {
+            meterDao.dataS3Uploaded(
+                isS3Uploaded.success,
+                it.consumerAcNo
+            )
+        }
+
+        Log.e(
+            "S3_TEST",
+            "5. Before IF: success=${isS3Uploaded.success}"
+        )
+
+        if(!isS3Uploaded.success){
+            val crashlytics = FirebaseCrashlytics.getInstance()
+
+            val reason = isS3Uploaded.reason ?: "Unknown"
+
+            crashlytics.log(
+                "S3 JSON UPLOAD FAILED | " +
+                        "reason=$reason | " +
+                        "file=${file.name} | " +
+                        "records=${s3Records.size} | " +
+                        "section=$section | " +
+                        "mrId=$mrId | " +
+                        "month=$readingMonth"
+            )
+
+            crashlytics.setCustomKey("s3_failure_reason", reason)
+            crashlytics.setCustomKey("s3_failure_type", "JSON_BATCH_UPLOAD")
+            crashlytics.setCustomKey("s3_discom", "SBPDCL")
+            crashlytics.setCustomKey("s3_section", section)
+            crashlytics.setCustomKey("s3_mr_id", mrId)
+            crashlytics.setCustomKey("s3_month", readingMonth)
+            crashlytics.setCustomKey("s3_file_name", file.name)
+            crashlytics.setCustomKey("s3_record_count", s3Records.size)
+
+            crashlytics.recordException(
+                Exception("S3 JSON batch upload failed")
+            )
+        }
+    }
+
+    private suspend fun retryFailedS3Uploads() {
+
+        var pendingS3 = getMeterData()
+            .filter { !it.isS3Pushed }
+
+        if (pendingS3.isEmpty()) {
+            return
+        }
+
+        val batchSize = getDataUploadBatchSize()
+
+        var consecutiveFailures = 0
+        val maxConsecutiveFailures = 10 // stop if network is clearly down, don't loop forever
+
+        while (pendingS3.isNotEmpty() && consecutiveFailures < maxConsecutiveFailures) {
+
+            val batch = pendingS3.take(batchSize)
+            val finalData = processData(batch)
+
+            val successCountBefore = getMeterData().count { it.isS3Pushed }
+
+            uploadS3Only(finalData)
+
+            val successCountAfter = getMeterData().count { it.isS3Pushed }
+
+            if (successCountAfter > successCountBefore) {
+                consecutiveFailures = 0 // progress was made, reset the failure counter
+            } else {
+                consecutiveFailures++
+            }
+
+            // re-fetch remaining pending records — don't just .drop(batchSize) on the
+            // stale list, since some records in `batch` may have failed and are still pending
+            pendingS3 = getMeterData().filter { !it.isS3Pushed }
+        }
+
+        if (consecutiveFailures >= maxConsecutiveFailures) {
+            Log.w("S3_RETRY", "Stopping retry loop after $maxConsecutiveFailures consecutive failed batches — likely no network")
+        }
+    }
+
+//    private suspend fun processDataBatch(batch: List<MeterData>): List<MeterDataRemote> = coroutineScope {
+//        batch.map { data ->
+//            async {
+//                val updatedData = uploadImages(data)
+////                meterDao.updateMdImagePath(updatedData.mdImage, updatedData.consumerAcNo)
+////                meterDao.updatePfImagePath(updatedData.pfImage, updatedData.consumerAcNo)
+////                meterDao.updateKwhImagePath(updatedData.kwhImage, updatedData.consumerAcNo)
+//                updatedData.toMeterDataRemote()
+//            }
+//        }.awaitAll()
+//    }
+
+    private suspend fun processData(
         batch: List<MeterData>
     ): List<MeterData> = coroutineScope {
-
         batch.map { data ->
             async {
                 uploadImages(data)
             }
         }.awaitAll()
     }
+
+    suspend fun getMrSubdiv(
+        mrId: String
+    ): Resource<MrSubdivResponse> {
+
+        return safeApiCall {
+            api.getMrSubdiv(
+                MrSubDivRequest(
+                    mr_id = mrId
+                )
+            ).body() ?: throw Exception("Empty response")
+        }
+    }
+
+//    private suspend fun processDataForS3(
+//        batch: List<MeterData>
+//    ): List<MeterData> = coroutineScope {
+//
+//        batch.map { data ->
+//            async {
+//                uploadImages(data)
+//            }
+//        }.awaitAll()
+//    }
 
     suspend fun uploadBatchFileToS3(
         file: File,
@@ -418,7 +586,7 @@ class UserRepository @Inject constructor(
         section: String,
         mrId: String,
         onUpload: (suspend (url: String) -> Unit)? = null
-    ): String {
+    ): S3UploadResult = suspendCancellableCoroutine { continuation ->
 
         val transferUtility = TransferUtility.builder()
             .context(context)
@@ -433,6 +601,7 @@ class UserRepository @Inject constructor(
             override fun onProgressChanged(id: Int, curr: Long, tot: Long) {}
 
             override fun onStateChanged(id: Int, state: TransferState?) {
+
                 when (state) {
 
                     TransferState.COMPLETED -> {
@@ -440,27 +609,74 @@ class UserRepository @Inject constructor(
                         Log.d("BATCH", "Batch uploaded successfully")
 
                         CoroutineScope(Dispatchers.IO).launch {
+
                             onUpload?.invoke(
                                 s3Client.getResourceUrl(
                                     "trueread-t2-flow/$folderPath",
                                     file.name
                                 )
                             )
+
+                            if (continuation.isActive) {
+                                continuation.resume(S3UploadResult(
+                                    success = true
+                                )) { cause ->
+                                    Log.d(
+                                        "BATCH",
+                                        "Continuation cancelled: ${cause.message}"
+                                    )
+                                }
+                            }
                         }
                     }
 
                     TransferState.FAILED -> {
+                        val reason = "TransferState.FAILED"
+
                         Log.e("BATCH", "Batch upload failed")
+
+                        if (continuation.isActive) {
+                            continuation.resume(S3UploadResult(
+                                success = false,
+                                reason = reason
+                            )) { cause ->
+                                Log.d(
+                                    "BATCH",
+                                    "Continuation cancelled: ${cause.message}"
+                                )
+                            }
+                        }
                     }
 
                     else -> {
-                        Log.d("BATCH", "State : $state")
+                        Log.d("BATCH", "State: $state")
                     }
                 }
             }
 
             override fun onError(id: Int, ex: Exception?) {
-                Log.e("BATCH", ex?.message ?: "Unknown Error")
+
+                val reason = if (ex != null) {
+                    "${ex.javaClass.simpleName}: ${ex.message}"
+                } else {
+                    "Unknown S3 error"
+                }
+                Log.e(
+                    "BATCH",
+                    ex?.message ?: "Unknown Error"
+                )
+
+                if (continuation.isActive) {
+                    continuation.resume( S3UploadResult(
+                        success = false,
+                        reason = reason
+                    )) { cause ->
+                        Log.d(
+                            "BATCH",
+                            "Continuation cancelled: ${cause.message}"
+                        )
+                    }
+                }
             }
         }
 
@@ -469,11 +685,6 @@ class UserRepository @Inject constructor(
             file.name,
             file
         ).setTransferListener(listener)
-
-        return s3Client.getResourceUrl(
-            "trueread-t2-flow/$folderPath",
-            file.name
-        )
     }
 
     /**
@@ -489,9 +700,20 @@ class UserRepository @Inject constructor(
         json: String
     ): File {
 
-        val file = File(context.cacheDir, fileName)
+        val pendingDir = File(context.filesDir, "s3_pending").apply {
+            if (!exists()) {
+                mkdirs()
+            }
+        }
+
+        val file = File(pendingDir, fileName)
 
         file.writeText(json)
+
+        Log.d(
+            "S3_JSON",
+            "JSON file created: name=${file.name}, path=${file.absolutePath}, size=${file.length()} bytes"
+        )
 
         return file
     }
@@ -536,7 +758,7 @@ class UserRepository @Inject constructor(
                 val mrId = meterDao.getMrID()
 
 //                uploadLogsToServer(
-//                    "7.2.11_SBFG ${
+//                    "7.2.13_SBFG ${
 //                        SimpleDateFormat(
 //                            "yyyy-MM-dd-HH-mm-ss",
 //                            Locale.getDefault()
@@ -1072,6 +1294,8 @@ class UserRepository @Inject constructor(
             api.checkPastStatus(consumerNo)
         }
     }
+
+
 
     /**
      * Triggers a spoof check using the API.

@@ -46,7 +46,12 @@ object AppModule {
         app,
         MeterDatabase::class.java,
         "meter_database"
-    ).build()
+    )
+        .addMigrations(
+            MeterDatabase.MIGRATION_9_10,
+            MeterDatabase.MIGRATION_10_11
+        )
+        .build()
 
     /**
      * Provides an instance of [MeterDao] for accessing meter data in the database.

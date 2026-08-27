@@ -103,6 +103,9 @@ data class MeterData(
     @ColumnInfo(name = "isPushed")
     var isPushed: Boolean = false,
 
+    @ColumnInfo(name = "isS3Pushed", defaultValue = "0")
+    var isS3Pushed: Boolean = false,
+
     @ColumnInfo(name = "descom")
     val descom: String = "",
 
@@ -378,7 +381,7 @@ data class MeterData(
 fun String.toIsoDateTime(): String {
     return Instant.ofEpochMilli(this.toLong())
         .atZone(ZoneId.of("Asia/Kolkata"))
-        .format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)
+        .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSXXX"))
 }
 fun MeterData.toMeterDataRemote(): MeterDataRemote {
 
@@ -470,8 +473,8 @@ fun MeterData.toMeterDataRemote(): MeterDataRemote {
         ba_div = BA_Div,
         ba_agnc_id = BA_AgencyID,
         ba_bl_id = BA_Bill_ID,
-        ba_bl_date = BA_Bill_DATE,
-        ba_prev_rdng_status = BA_PreviousReadingStatus,
+        ba_bl_date = "",
+        ba_prev_rdng_status = "",
         qc_done = "",
         qc_done_user_id = "",
         qc_date = "",
@@ -516,7 +519,7 @@ fun MeterData.toS3Record(): S3Record {
 
         reader_code = mrId,
 
-        agency_id = BA_AgencyID,
+        agency_code = BA_AgencyID,
 
         billing_area_code = areaCode,
 
@@ -526,11 +529,11 @@ fun MeterData.toS3Record(): S3Record {
 
         meter_serial_no = meterNo,
 
-        meter_type = "",
+        meter_type = BA_Bill_DATE,
 
         meter_phase_code = meterPhase,
 
-        meter_multiplication_factor = "",
+        meter_multiplication_factor = 0,
 
         previous_read_date = prevReadingDate,
 
@@ -552,7 +555,7 @@ fun MeterData.toS3Record(): S3Record {
 
         kwh_parameter_type = "",
 
-        kwh_img_has_meter = false,
+        kwh_img_check_code = "",
 
         reader_remark =
             mrRemark,
@@ -584,6 +587,8 @@ fun MeterData.toS3Record(): S3Record {
 
         md_parameter_type = "",
 
+        md_ocr_exception_code = mdOcrException,
+
         pf_reading =
             pfManualReading.toDoubleOrNull(),
 
@@ -598,18 +603,22 @@ fun MeterData.toS3Record(): S3Record {
 
         pf_parameter_type = "",
 
+        pf_ocr_exception_code = pfOcrException,
+
         kvah_reading =
             manualKvah.toIntOrNull(),
 
         kvah_ocr_reading =
             Kvah_Reading.toIntOrNull(),
 
-        kvah_ocr_status = "",
+        kvah_ocr_status = BA_PreviousReadingStatus,
 
         kvah_img_key =
             Kvah_Image,
 
         kvah_parameter_type = "",
+
+        kvah_ocr_exception_code = "",
 
         calculated_kvah = calculatedKvah.toIntOrNull(),
 

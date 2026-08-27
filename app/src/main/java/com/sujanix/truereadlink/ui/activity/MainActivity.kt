@@ -61,7 +61,9 @@ import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
+import com.sujanix.truereadlink.data.model.MrSubDivRequest
 import com.sujanix.truereadlink.data.remote.Resource
+import com.sujanix.truereadlink.data.remote.UserApi
 import com.sujanix.truereadlink.data.remote.request.MrId
 import com.sujanix.truereadlink.data.remote.response.AnalogMeterResponse
 import com.sujanix.truereadlink.data.repository.MeterRepository
@@ -85,6 +87,7 @@ import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.Response
 import org.json.JSONObject
+import retrofit2.Retrofit
 import java.io.File
 import java.io.InputStream
 import java.lang.reflect.Method
@@ -126,6 +129,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingData : Int = 0
     private var mrId: String? = ""
     private var list: List<MeterData> = mutableListOf()
+
 
     private var imageCapture: ImageCapture? = null
     private lateinit var outputDirectory: File
@@ -614,6 +618,7 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("UPDATE", null)
             .show()
         dialog.setCancelable(false)
+        dialog.setCanceledOnTouchOutside(false)
         val positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         positiveButton.setOnClickListener { v: View? ->
             try {
@@ -652,7 +657,39 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
-        appUpdate(subDiv)
+        Log.d("MR_SUBDIV", "========== onStart ==========")
+        Log.d("MR_SUBDIV", "mrId = [$mrId]")
+        viewModel.getMrSubdiv(mrId.toString())
+        viewModel.subdivision.observe(this) { result ->
+
+            when (result) {
+
+                is Resource.Loading -> {
+                    // loading
+                }
+
+                is Resource.Success -> {
+
+                    if (result.value.success) {
+
+                        val subDiv = result.value.ofc_subdivision
+
+                        Log.d("MR_SUBDIV", "Sub Division = $subDiv")
+
+                        appUpdate(subDiv)
+                    }
+                }
+
+                is Resource.Failure -> {
+
+                    Log.e(
+                        "MR_SUBDIV",
+                        "Error = ${result.message}"
+                    )
+                }
+            }
+        }
+//        appUpdate(subDiv)
     }
 
     companion object {
