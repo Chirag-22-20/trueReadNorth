@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="70dp"
+    android:height="40dp"
+    android:viewportWidth="20"
+    android:viewportHeight="24"
+    android:tint="#FFA500"> <!-- Orange color -->
+
+    <path
+        android:fillColor="@android:color/transparent"
+    android:strokeWidth="2"
+    android:strokeColor="#FFA500"
+    android:pathData="M12 2C13.1 2 14 2.9 14 4H17C18.1 4 19 4.9 19 6V18C19 19.1 18.1 20 17 20H7C5.9 20 5 19.1 5 18V6C5 4.9 5.9 4 7 4H10C10 2.9 10.9 2 12 2ZM12 17C14.2 17 16 15.2 16 13S14.2 9 12 9 8 10.8 8 13 9.8 17 12 17Z"/>
+</vector>

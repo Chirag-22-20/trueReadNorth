@@ -1,0 +1,100 @@
+<resources>
+
+    <string name="tfe_ocr_app_name" translatable="false">TrueRead Link</string>
+    <string name="default_notification_channel_id">Notification</string>
+    <string name="app_version" translatable="true">version: 7.2.13</string>
+    <string name="title" translatable="false">Sujanix Private Limited</string>
+    <string name="upload_photo">Upload photo</string>
+    <string name="mr_id">MR ID</string>
+    <string name="name">Name</string>
+    <string name="section">Section</string>
+    <string name="phone_number">Phone number</string>
+    <string name="otp">OTP</string>
+    <string name="register">Register</string>
+    <string name="already_a_use">Already a user? </string>
+    <string name="login">Login</string>
+    <string name="meter_reader_id">Meter Reader ID</string>
+    <string name="new_user">New User? </string>
+    <string name="meter_status">Meter Status:</string>
+    <string name="ok" translatable="false">OK</string>
+    <string name="door_lock" translatable="false">Door Lock</string>
+    <string name="defective" translatable="false">Defective</string>
+    <string name="door_lock_txt">Door Lock</string>
+    <string name="defective_txt">Defective</string>
+    <string name="retake">Retake</string>
+    <string name="everything_is_ok">Everything is OK</string>
+    <string name="abnormalities">Abnormalities</string>
+    <string name="mr_remarks">MR Remarks</string>
+    <string name="next">Next</string>
+    <string name="saveForLater">Save</string>
+    <string name="previous_status">Previous Status:</string>
+    <string name="load">Load :</string>
+    <string name="meter">Meter :</string>
+    <string name="not_found">Not Found</string>
+    <string name="reading_type">Reading Type :</string>
+    <string name="ocr_reading">OCR Reading</string>
+    <string name="is_ocr_reading_ok">Is OCR Reading OK</string>
+    <string name="manual_reading">Manual Reading</string>
+    <string name="exceptions">Exceptions</string>
+    <string name="md_ocr_reading">MD OCR Reading</string>
+    <string name="pf_ocr_reading">PF OCR Reading</string>
+    <string name="consumer">Consumer</string>
+    <string name="id">ID</string>
+    <string name="meter_serial">Meter Serial</string>
+    <string name="meter_statuss">Meter Status</string>
+    <string name="request_failed_message">Unable to connect to server, please try again later</string>
+    <string name="mr_name_required">MR name is required!</string>
+    <string name="image_req">Image required!</string>
+    <string name="name_req">Name is required!</string>
+    <string name="phone_no_req">Phone no. is required!</string>
+    <string name="enter_mr_id">Enter MR ID</string>
+    <string name="something_went_wrong">Something went wrong</string>
+    <string name="no_internet">No Internet</string>
+    <string name="select_abnormality">Select Abnormality</string>
+    <string name="capture_image">Please capture image to proceed.</string>
+    <string name="kwh_ocr_reading">Kwh Ocr Reading</string>
+    <string name="kvah_ocr_reading">Kvah Ocr Reading</string>
+    <string name="kwh_reading">KWH Reading</string>
+    <string name="kvah_reading">KVAH Reading</string>
+    <string name="enter_manual_reading">Enter Manual Reading.</string>
+    <string name="meter_image_to_proceed">Please click meter image to proceed.</string>
+    <string name="meter_found">Found</string>
+    <string name="exit_app_message">Please exit the app</string>
+    <string name="exit_app_title">3 attempts completed.</string>
+    <string name="meter_not_found">Not Found</string>
+    <string name="exit">EXIT</string>
+    <string name="max_demand">Maximum Demand</string>
+    <string name="power_factor">Power Factor</string>
+    <string name="select_exception">Select exception.</string>
+    <string name="pf_greater_than_1_error">Power Factor cannot be greater than 1.</string>
+    <string name="submit">Submit</string>
+    <string name="select_language">Select Language</string>
+    <string name="dashboard">Dashboard</string>
+    <string name="this_month">This month</string>
+    <string name="accuracy">Accuracy</string>
+    <string name="today_data">Today data</string>
+    <string name="ok_meter">Ok meter</string>
+    <string name="passed">Passed</string>
+    <string name="failed">Failed</string>
+    <string name="synced_data">Synced Data</string>
+    <string name="pending_data">Pending Data</string>
+    <string name="sync_data">Sync Data</string>
+    <string name="server_validation_message">Manual reading is disabled for this consumer, however a reading is required for server validation</string>
+    <string name="enter_reading">Enter reading</string>
+    <string name="reading_validation_text">Please wait validating reading…</string>
+    <string name="image_load_error">Unable to load image</string>
+    <string name="logout_button">logout button</string>
+    <string name="attempts_completed_msg">3 attempts completed. You can continue billing with Door Locked or exit app</string>
+    <string name="notifications">Notifications</string>
+    <string name="logout">Logout</string>
+    <string name="change_language">Change Language</string>
+    <string name="setting">Setting</string>
+    <string name="notification">Notification</string>
+    <string name="parameters_mismatch">Parameters Mismatch</string>
+    <string name="warning">Warning!</string>
+    <string name="warning_message">Changing meter status will delete existing data.</string>
+    <string name="pending_data_message">Alert! You have pending data. Please sync all data</string>
+    <!-- TODO: Remove or change this placeholder text -->
+    <string name="hello_blank_fragment">Hello blank fragment</string>
+
+</resources>

@@ -1,0 +1,800 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 10,
+    "identityHash": "816a4b58e5f579d889506f58ee122309",
+    "entities": [
+      {
+        "tableName": "meter_table",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `isPushed` INTEGER NOT NULL, `descom` TEXT NOT NULL, `zone` TEXT NOT NULL, `circle` TEXT NOT NULL, `division` TEXT NOT NULL, `subdivision_code` TEXT NOT NULL, `subdivision` TEXT NOT NULL, `section` TEXT NOT NULL, `mr_unit` TEXT NOT NULL, `area_code` TEXT NOT NULL, `billing_agency_type` TEXT NOT NULL, `billing_agency_name` TEXT NOT NULL, `mr_id` TEXT NOT NULL, `mr_phone` TEXT NOT NULL, `consumer_ac_no` TEXT NOT NULL, `consumer_name` TEXT NOT NULL, `consumer_address` TEXT NOT NULL, `consumer_phone` TEXT NOT NULL, `village_name` TEXT NOT NULL, `feeder_name` TEXT NOT NULL, `dtc` TEXT NOT NULL, `tariff_category` TEXT NOT NULL, `meter_no` TEXT NOT NULL, `meter_phase` TEXT NOT NULL, `meter_multiplication_factor` TEXT NOT NULL, `include_decimal_reading` TEXT NOT NULL, `pre_reading_unit` TEXT NOT NULL, `pre_reading` TEXT NOT NULL, `pre_md_unit` TEXT NOT NULL, `prev_pf_reading` TEXT NOT NULL, `prev_reading_date` TEXT NOT NULL, `prev_reading_status` TEXT NOT NULL, `billing_month` TEXT NOT NULL, `reading_date` TEXT NOT NULL, `latitude` TEXT NOT NULL, `longitude` TEXT NOT NULL, `present_meter_status` TEXT NOT NULL, `abnormality` TEXT NOT NULL, `mr_remark` TEXT NOT NULL, `ocr_kwh_status` TEXT NOT NULL, `ocr_kwh_reading` TEXT NOT NULL, `ocrEKwhReading` TEXT NOT NULL, `ocrEKvahReading` TEXT NOT NULL, `kwh_manual_reading` TEXT NOT NULL, `ekwhManualReading` TEXT NOT NULL, `eKvahManualReading` TEXT NOT NULL, `kwh_ocr_exception` TEXT NOT NULL, `kwh_image` TEXT NOT NULL, `ocr_md_status` TEXT NOT NULL, `ocr_md_reading` TEXT NOT NULL, `md_manual_reading` TEXT NOT NULL, `md_ocr_exception` TEXT NOT NULL, `md_image` TEXT NOT NULL, `ocr_pf_status` TEXT NOT NULL, `present_pf` TEXT NOT NULL, `pf_manual_reading` TEXT NOT NULL, `pf_ocr_exception` TEXT NOT NULL, `pf_image` TEXT NOT NULL, `model_version` TEXT NOT NULL, `phone_maker` TEXT NOT NULL, `camera_resolution` TEXT NOT NULL, `android_version` TEXT NOT NULL, `data_sync_data` TEXT NOT NULL, `qc_required` TEXT NOT NULL, `BA_ConsumerID` TEXT NOT NULL, `BA_AccountID` TEXT NOT NULL, `BA_PresentReadingStatus` TEXT NOT NULL, `BA_MRC` TEXT NOT NULL, `BA_MRU` TEXT NOT NULL, `BA_SubDiv` TEXT NOT NULL, `BA_Div` TEXT NOT NULL, `BA_Latitude` TEXT NOT NULL, `BA_Longitude` TEXT NOT NULL, `BA_AgencyID` TEXT NOT NULL, `BA_Bill_ID` TEXT NOT NULL, `BA_Bill_DATE` TEXT NOT NULL, `BA_PreviousReadingStatus` TEXT NOT NULL, `Kvah_Reading` TEXT NOT NULL DEFAULT '', `Kvah_Image` TEXT NOT NULL DEFAULT '', `eKvah_Image` TEXT NOT NULL DEFAULT '', `eKwh_Image` TEXT NOT NULL DEFAULT '', `manualKvah` TEXT NOT NULL DEFAULT '', `calculatedKva` TEXT NOT NULL DEFAULT '', `calculatedKvah` TEXT NOT NULL DEFAULT '', `isSpoof` INTEGER NOT NULL DEFAULT 0)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isPushed",
+            "columnName": "isPushed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "descom",
+            "columnName": "descom",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zone",
+            "columnName": "zone",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "circle",
+            "columnName": "circle",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "division",
+            "columnName": "division",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subDivisionCode",
+            "columnName": "subdivision_code",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subDivision",
+            "columnName": "subdivision",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "section",
+            "columnName": "section",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mrUnit",
+            "columnName": "mr_unit",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "areaCode",
+            "columnName": "area_code",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "billingAgencyType",
+            "columnName": "billing_agency_type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "billingAgencyName",
+            "columnName": "billing_agency_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mrId",
+            "columnName": "mr_id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mrPhone",
+            "columnName": "mr_phone",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "consumerAcNo",
+            "columnName": "consumer_ac_no",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "consumerName",
+            "columnName": "consumer_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "consumerAddress",
+            "columnName": "consumer_address",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "consumerPhone",
+            "columnName": "consumer_phone",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "villageName",
+            "columnName": "village_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "feederName",
+            "columnName": "feeder_name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dtc",
+            "columnName": "dtc",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "tariffCategory",
+            "columnName": "tariff_category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "meterNo",
+            "columnName": "meter_no",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "meterPhase",
+            "columnName": "meter_phase",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "meterMultiplicationFactor",
+            "columnName": "meter_multiplication_factor",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "decimalReading",
+            "columnName": "include_decimal_reading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "preReadingUnit",
+            "columnName": "pre_reading_unit",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "preReading",
+            "columnName": "pre_reading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "preMdReading",
+            "columnName": "pre_md_unit",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "prevPfReading",
+            "columnName": "prev_pf_reading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "prevReadingDate",
+            "columnName": "prev_reading_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "prevReadingStatus",
+            "columnName": "prev_reading_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "billingMonth",
+            "columnName": "billing_month",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "readingDate",
+            "columnName": "reading_date",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latitude",
+            "columnName": "latitude",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "longitude",
+            "columnName": "longitude",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "presentMeterStatus",
+            "columnName": "present_meter_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "abnormality",
+            "columnName": "abnormality",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mrRemark",
+            "columnName": "mr_remark",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrKwhStatus",
+            "columnName": "ocr_kwh_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrKwhReading",
+            "columnName": "ocr_kwh_reading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrEKwhReading",
+            "columnName": "ocrEKwhReading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrEKvahReading",
+            "columnName": "ocrEKvahReading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kwhManualReading",
+            "columnName": "kwh_manual_reading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ekwhManualReading",
+            "columnName": "ekwhManualReading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "eKvahManualReading",
+            "columnName": "eKvahManualReading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kwhOcrException",
+            "columnName": "kwh_ocr_exception",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kwhImage",
+            "columnName": "kwh_image",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrMdStatus",
+            "columnName": "ocr_md_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrMdReading",
+            "columnName": "ocr_md_reading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mdManualReading",
+            "columnName": "md_manual_reading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mdOcrException",
+            "columnName": "md_ocr_exception",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mdImage",
+            "columnName": "md_image",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ocrPfStatus",
+            "columnName": "ocr_pf_status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "presentPf",
+            "columnName": "present_pf",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pfManualReading",
+            "columnName": "pf_manual_reading",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pfOcrException",
+            "columnName": "pf_ocr_exception",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pfImage",
+            "columnName": "pf_image",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "modelVersion",
+            "columnName": "model_version",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "phone_maker",
+            "columnName": "phone_maker",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cameraResolution",
+            "columnName": "camera_resolution",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "androidVersion",
+            "columnName": "android_version",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "dataSyncDate",
+            "columnName": "data_sync_data",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "qcRequired",
+            "columnName": "qc_required",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BaConsumerID",
+            "columnName": "BA_ConsumerID",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_AccountID",
+            "columnName": "BA_AccountID",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_PresentReadingStatus",
+            "columnName": "BA_PresentReadingStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_MRC",
+            "columnName": "BA_MRC",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_MRU",
+            "columnName": "BA_MRU",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_SubDiv",
+            "columnName": "BA_SubDiv",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_Div",
+            "columnName": "BA_Div",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_Latitude",
+            "columnName": "BA_Latitude",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_Longitude",
+            "columnName": "BA_Longitude",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_AgencyID",
+            "columnName": "BA_AgencyID",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_Bill_ID",
+            "columnName": "BA_Bill_ID",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_Bill_DATE",
+            "columnName": "BA_Bill_DATE",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "BA_PreviousReadingStatus",
+            "columnName": "BA_PreviousReadingStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "Kvah_Reading",
+            "columnName": "Kvah_Reading",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "Kvah_Image",
+            "columnName": "Kvah_Image",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "eKvah_Image",
+            "columnName": "eKvah_Image",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "eKwh_Image",
+            "columnName": "eKwh_Image",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "manualKvah",
+            "columnName": "manualKvah",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "calculatedKva",
+            "columnName": "calculatedKva",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "calculatedKvah",
+            "columnName": "calculatedKvah",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "isSpoof",
+            "columnName": "isSpoof",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          }
+        ],
+        "primaryKey": {
+          "columnNames": [
+            "id"
+          ],
+          "autoGenerate": true
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "temp_meter_table",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`meterStatus` TEXT NOT NULL, `evOk` TEXT NOT NULL, `abnormalities` TEXT NOT NULL, `remark` TEXT NOT NULL, `imageKwhOrMd` TEXT NOT NULL, `readingKwh` TEXT NOT NULL, `readingType` TEXT NOT NULL, `kwhStatus` TEXT NOT NULL, `exceptions` TEXT NOT NULL, `manual` TEXT NOT NULL, `isKwhOrMD` TEXT NOT NULL, `consumerNo` TEXT NOT NULL DEFAULT '', `isSpoof` INTEGER NOT NULL DEFAULT 0, `isOflineMode` INTEGER NOT NULL DEFAULT 0, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "meterStatus",
+            "columnName": "meterStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "evOk",
+            "columnName": "evOk",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "abnormalities",
+            "columnName": "abnormalities",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "remark",
+            "columnName": "remark",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "imageKwhOrMd",
+            "columnName": "imageKwhOrMd",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "readingKwh",
+            "columnName": "readingKwh",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "readingType",
+            "columnName": "readingType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kwhStatus",
+            "columnName": "kwhStatus",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "exceptions",
+            "columnName": "exceptions",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "manual",
+            "columnName": "manual",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isKwhOrMD",
+            "columnName": "isKwhOrMD",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "consumerNo",
+            "columnName": "consumerNo",
+            "affinity": "TEXT",
+            "notNull": true,
+            "defaultValue": "''"
+          },
+          {
+            "fieldPath": "isSpoof",
+            "columnName": "isSpoof",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "isOflineMode",
+            "columnName": "isOflineMode",
+            "affinity": "INTEGER",
+            "notNull": true,
+            "defaultValue": "0"
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "columnNames": [
+            "id"
+          ],
+          "autoGenerate": true
+        },
+        "indices": [
+          {
+            "name": "index_temp_meter_table_consumerNo_isKwhOrMD",
+            "unique": true,
+            "columnNames": [
+              "consumerNo",
+              "isKwhOrMD"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_temp_meter_table_consumerNo_isKwhOrMD` ON `${TABLE_NAME}` (`consumerNo`, `isKwhOrMD`)"
+          }
+        ],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "notification_table",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`title` TEXT NOT NULL, `message` TEXT NOT NULL, `image` TEXT NOT NULL, `created` INTEGER NOT NULL, `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "message",
+            "columnName": "message",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "image",
+            "columnName": "image",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "created",
+            "columnName": "created",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "columnNames": [
+            "id"
+          ],
+          "autoGenerate": true
+        },
+        "indices": [],
+        "foreignKeys": []
+      },
+      {
+        "tableName": "section_data",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `discom` TEXT NOT NULL, `zone` TEXT NOT NULL, `circleName` TEXT NOT NULL, `divisionName` TEXT NOT NULL, `divisionCode` TEXT NOT NULL, `subDivOrTown` TEXT NOT NULL, `subDivCode` TEXT NOT NULL, `sectionName` TEXT NOT NULL, `sectionCode` TEXT NOT NULL, `agencyName` TEXT NOT NULL, `agencyCode` TEXT NOT NULL)",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "discom",
+            "columnName": "discom",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "zone",
+            "columnName": "zone",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "circleName",
+            "columnName": "circleName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "divisionName",
+            "columnName": "divisionName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "divisionCode",
+            "columnName": "divisionCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subDivOrTown",
+            "columnName": "subDivOrTown",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subDivCode",
+            "columnName": "subDivCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sectionName",
+            "columnName": "sectionName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sectionCode",
+            "columnName": "sectionCode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "agencyName",
+            "columnName": "agencyName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "agencyCode",
+            "columnName": "agencyCode",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "columnNames": [
+            "id"
+          ],
+          "autoGenerate": true
+        },
+        "indices": [],
+        "foreignKeys": []
+      }
+    ],
+    "views": [],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '816a4b58e5f579d889506f58ee122309')"
+    ]
+  }
+}
