@@ -8,10 +8,12 @@ import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import android.view.View
+import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.navigation.compose.rememberNavController
 import com.google.firebase.auth.*
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
@@ -21,7 +23,10 @@ import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.request.MrId
 import com.sujanix.truereadlink.data.repository.UserRepository
+import com.sujanix.truereadlink.ui.TrueReadApp
 import com.sujanix.truereadlink.ui.activity.MainActivity.Companion.TAG
+import com.sujanix.truereadlink.ui.navigations.AuthNavigation
+import com.sujanix.truereadlink.ui.theme.TrueReadLinkTheme
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.utils.ChangeLanguageHelper
 import com.sujanix.truereadlink.utils.Constants.NEW_APK_URL
@@ -65,7 +70,11 @@ class StartActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(R.style.AppTheme_OCR)
-        setContentView(R.layout.activity_start)
+        setContent {
+            TrueReadLinkTheme {
+                TrueReadApp()
+            }
+        }
 
         //viewModel.addConsumer()
         ChangeLanguageHelper(this).also { it.loadLocale() }
@@ -262,7 +271,9 @@ class StartActivity : AppCompatActivity() {
 
                         Log.d("MR_SUBDIV", "Sub Division = $subDiv")
 
-                        appUpdate(subDiv)
+                        if (!subDiv.isNullOrBlank()) {
+                            appUpdate(subDiv)
+                        }
                     }
                 }
 

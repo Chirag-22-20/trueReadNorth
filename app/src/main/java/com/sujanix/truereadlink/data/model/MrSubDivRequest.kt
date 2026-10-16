@@ -7,5 +7,5 @@ data class MrSubDivRequest(
 data class MrSubdivResponse(
     val success: Boolean,
     val mr_id: Long,
-    val ofc_subdivision: String
+    val ofc_subdivision: String?
 )

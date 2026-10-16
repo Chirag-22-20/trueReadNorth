@@ -53,6 +53,7 @@ class BillingFragment : Fragment(R.layout.fragment_billing) {
                 }
             }
 
+
             override fun onAnimationCancel(p0: Animator) {
 
             }

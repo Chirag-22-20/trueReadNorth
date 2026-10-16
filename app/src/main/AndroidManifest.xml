@@ -34,7 +34,7 @@
 
             <data android:mimeType="bsmrscan/meter" />
         </intent>
-
+        <package android:name="com.sujanix.trueread.engine" />
         <package android:name="com.nic.app.biharelectricitybilling" />
 
         <provider android:authorities="com.sujanix.truereadlink.provider" />
@@ -51,6 +51,8 @@
         android:theme="@style/AppTheme.OCR"
         android:usesCleartextTraffic="true"
         tools:ignore="GoogleAppIndexingWarning">
+
+
 
         <provider
             android:name=".BillingProvider"
@@ -129,9 +131,13 @@
             android:name="com.google.firebase.messaging.default_notification_channel_id"
             android:value="@string/default_notification_channel_id" />
 
+
+
 <!--        <meta-data-->
 <!--            android:name="com.google.mlkit.vision.DEPENDENCIES"-->
 <!--            android:value="ocr" />-->
     </application>
+
+
 
 </manifest>

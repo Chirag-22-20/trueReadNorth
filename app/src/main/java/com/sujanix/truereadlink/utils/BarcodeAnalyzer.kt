@@ -5,7 +5,7 @@ import android.graphics.Matrix
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.view.PreviewView
-import com.google.mlkit.vision.common.InputImage
+//import com.google.mlkit.vision.common.InputImage
 
 class BarcodeAnalyzer(
     private val previewView: PreviewView,
@@ -17,7 +17,7 @@ class BarcodeAnalyzer(
         val mediaImage = imageProxy.image
         if (mediaImage != null) {
 //            Log.d("FATAL", "analyze: ${imageProxy.imageInfo.rotationDegrees}")
-            val image = InputImage.fromMediaImage(mediaImage, 0)//imageProxy.imageInfo.rotationDegrees)
+//            val image = InputImage.fromMediaImage(mediaImage, 0)//imageProxy.imageInfo.rotationDegrees)
             // Pass image to an ML Kit Vision API
             // ...
 //            val boundingBoxes = getBarCodeData(image)

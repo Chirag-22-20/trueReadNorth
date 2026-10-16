@@ -3,6 +3,7 @@ package com.sujanix.truereadlink.data.repository
 import android.util.Log
 import com.sujanix.truereadlink.data.remote.Resource
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import retrofit2.HttpException
 import java.io.IOException
@@ -25,7 +26,9 @@ abstract class BaseRepository {
             try {
                 // Execute the API call and wrap the result in a Resource.Success
                 Resource.Success(apiCall())
-            } catch (throwable: Throwable) {
+            } catch (throwable: CancellationException) {
+                throw throwable
+            } catch (throwable: Exception) {
                 // Log the error message for debugging purposes
                 Log.d("ApiCheck", throwable.message.toString())
 

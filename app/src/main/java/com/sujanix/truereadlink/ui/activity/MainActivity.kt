@@ -20,7 +20,6 @@ import android.Manifest
 import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.Intent
 import androidx.core.location.LocationManagerCompat
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
@@ -34,12 +33,25 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.FileOutputStream
+import java.io.IOException
+import java.util.zip.ZipInputStream
 import android.view.View
+import android.view.ViewGroup
 import android.widget.*
+import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -48,16 +60,13 @@ import androidx.camera.core.ImageCapture.*
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.navigation.NavController
-import androidx.navigation.fragment.NavHostFragment
-import androidx.navigation.fragment.findNavController
-import androidx.navigation.ui.setupActionBarWithNavController
+import androidx.core.content.FileProvider
 import com.google.firebase.abt.BuildConfig
 import com.google.firebase.crashlytics.internal.common.CrashlyticsCore
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
 import com.google.gson.Gson
-import com.sujanix.truereadlink.OCRModelExecutor
+//import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
@@ -68,7 +77,10 @@ import com.sujanix.truereadlink.data.remote.request.MrId
 import com.sujanix.truereadlink.data.remote.response.AnalogMeterResponse
 import com.sujanix.truereadlink.data.repository.MeterRepository
 import com.sujanix.truereadlink.data.repository.UserRepository
-import com.sujanix.truereadlink.databinding.TfeIsActivityMainBinding
+import com.sujanix.truereadlink.service.ModelVersionStore
+import com.sujanix.truereadlink.service.EngineConnectionManager
+import com.sujanix.truereadlink.ui.navigations.MainNavigation
+import com.sujanix.truereadlink.ui.theme.TrueReadLinkTheme
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.utils.ChangeLanguageHelper
 import com.sujanix.truereadlink.utils.ConnectivityCallback
@@ -101,14 +113,38 @@ import javax.inject.Inject
  * MainActivity serves as the entry point of the application. It sets up the initial configuration,
  * handles navigation, and manages various app components and utilities.
  */
+
+
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
 
-    private var _binding: TfeIsActivityMainBinding? = null
-    private val binding get() = _binding!!
-    private var navController: NavController? = null
-    private var navHostFragment: NavHostFragment? = null
+
+
+    private val requiredModels = listOf(
+        "display_detection.tflite",
+        "model.tflite",
+        "reading_detectionV2.tflite",
+        "reading_ocrV3.tflite",
+        "meter_dirty_model.tflite",
+        "parameter_classification_float32.tflite"
+        // add parameter_classification.tflite if that's its real filename
+    )
+
+    private var isAppUpdateCheckRunning = false
+    private var isForcedUpdateDialogShowing = false
+    private var forcedUpdateDialog: AlertDialog? = null
+    private val modelsZipUrl = "https://true-read.com/trueread/models/zip/download"
+    private var engineBackgroundNoticeShown = false
+    private var engineReadyNoticeShown = false
+    private var awaitingEngineInstallPermission = false
+    private var pendingEngineApk: File? = null
+
+    private var engineDownloadDialog: AlertDialog? = null
+    private var engineDownloadProgress: ProgressBar? = null
+    private var engineDownloadText: TextView? = null
     private val viewModel: MLExecutionViewModel by viewModels()
+
+    private lateinit var engineConnectionManager: EngineConnectionManager
 
     @Inject
     lateinit var repository: UserRepository
@@ -118,7 +154,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var meterRepository: MeterRepository
     private var subDiv : String = ""
 
-    private var ocrModel: OCRModelExecutor? = null
+//    private var ocrModel: OCRModelExecutor? = null
     private val inferenceThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val mainScope = MainScope()
     private val mutex = Mutex()
@@ -127,7 +163,7 @@ class MainActivity : AppCompatActivity() {
     private var photoFile: File? = null
     private var reading = ""
     private var pendingData : Int = 0
-    private var mrId: String? = ""
+    var mrId: String? = ""
     private var list: List<MeterData> = mutableListOf()
 
 
@@ -146,6 +182,8 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var connectivityManager: ConnectivityManager
 
+    private var engineInstallInProgress = false
+
     @Inject
     lateinit var connectivityCallback: ConnectivityCallback
 
@@ -154,11 +192,44 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(R.style.AppTheme_OCR)
-        _binding = TfeIsActivityMainBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-
+        engineConnectionManager = EngineConnectionManager(applicationContext) { state ->
+            if (isFinishing || isDestroyed) return@EngineConnectionManager
+            when (state) {
+                EngineConnectionManager.State.CONNECTING,
+                EngineConnectionManager.State.CONNECTED -> {
+                    if (!engineBackgroundNoticeShown) {
+                        engineBackgroundNoticeShown = true
+                        Toast.makeText(
+                            this@MainActivity,
+                            "Local models are preparing in the background. You can continue billing.",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    Log.i("ENGINE", "Engine is connected and preparing; API fallback remains enabled")
+                }
+                EngineConnectionManager.State.READY -> {
+                    Log.i("LOCAL_ENGINE_READY", "ONNX sessions initialized and health check passed")
+                    if (!engineReadyNoticeShown) {
+                        engineReadyNoticeShown = true
+                        Toast.makeText(this@MainActivity, "Local models are ready.", Toast.LENGTH_SHORT).show()
+                    }
+                }
+                EngineConnectionManager.State.DISCONNECTED -> Unit
+            }
+        }
+        setContent {
+            TrueReadLinkTheme {
+                MainNavigation()
+            }
+        }
+        checkForModels()
         dump("android.bld.PrintManager")
         dump("android.bld.print.aidl.IPrinterBinder")
+
+
+        checkEngine()
+
+//        Log.d("TrueReadEngineClient", "bindService result = $bound")
 
 //        val fileDownloader = FileDownloader(this)
 //        fileDownloader.startDownload()
@@ -210,19 +281,6 @@ class MainActivity : AppCompatActivity() {
         cacheSectionData()
 
 //        viewModel.tempDeleteAll()
-        setSupportActionBar(binding.appBarUserDashBoard.toolbar)
-        binding.apply {
-            appBarUserDashBoard.toolbar.apply {
-                setTitleTextColor(Color.WHITE)
-                setNavigationOnClickListener { onBackPressed() }
-            }
-        }
-
-        navHostFragment =
-            supportFragmentManager.findFragmentById(R.id.nav_host_fragment_container) as NavHostFragment
-        navController = navHostFragment?.findNavController()
-        setupActionBarWithNavController(navController!!)
-
 //        uninstallApp()
 
         if (!allPermissionsGranted()) {
@@ -232,11 +290,544 @@ class MainActivity : AppCompatActivity() {
         connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
     }
 
+    private fun showEngineDownloadDialog() {
+
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(50, 30, 50, 10)
+        }
+
+        engineDownloadText = TextView(this).apply {
+            text = "Downloading Engine... 0%"
+            textSize = 16f
+        }
+
+        engineDownloadProgress = ProgressBar(
+            this,
+            null,
+            android.R.attr.progressBarStyleHorizontal
+        ).apply {
+            max = 100
+            progress = 0
+        }
+
+        layout.addView(
+            engineDownloadText,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
+
+        layout.addView(
+            engineDownloadProgress,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = 20
+            }
+        )
+
+        engineDownloadDialog = AlertDialog.Builder(this)
+            .setTitle("Engine Update")
+            .setView(layout)
+            .setCancelable(false)
+            .create()
+
+        engineDownloadDialog?.show()
+    }
+
+    private fun updateEngineDownloadProgress(progress: Int) {
+
+        runOnUiThread {
+
+            engineDownloadProgress?.progress = progress
+
+            engineDownloadText?.text =
+                "Downloading Engine... $progress%"
+        }
+    }
+
+    private fun dismissEngineDownloadDialog() {
+
+        runOnUiThread {
+            engineDownloadDialog?.dismiss()
+            engineDownloadDialog = null
+            engineDownloadProgress = null
+            engineDownloadText = null
+        }
+    }
+
     override fun onResume() {
+
         super.onResume()
         val networkRequest = NetworkRequest.Builder().build()
         connectivityManager.registerNetworkCallback(networkRequest, connectivityCallback)
 
+        if (awaitingEngineInstallPermission) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
+                awaitingEngineInstallPermission = false
+                val apkFile = pendingEngineApk
+                pendingEngineApk = null
+                if (apkFile != null) installEngine(apkFile) else checkEngine()
+            } else {
+                Log.d("ENGINE", "Waiting for unknown-app install permission")
+            }
+        } else if (engineInstallInProgress) {
+
+            Log.d(
+                "ENGINE",
+                "Returned to TrueReadLink after Engine installation"
+            )
+
+            if (isEngineInstalled()) {
+
+                val installedVersion = getEngineVersion()
+
+                Log.d(
+                    "ENGINE",
+                    "Engine installed version = $installedVersion"
+                )
+
+                engineInstallInProgress = false
+                if (installedVersion >= REQUIRED_ENGINE_VERSION) {
+                    Log.d("ENGINE", "Engine installation/update successful")
+                    bindToEngine()
+                } else {
+                    Log.e("ENGINE", "Engine installation cancelled or version is still outdated")
+                }
+            } else {
+                engineInstallInProgress = false
+                Log.e("ENGINE", "Engine installation cancelled; package is still absent")
+            }
+        } else if (engineConnectionManager.state != EngineConnectionManager.State.READY) {
+            checkEngine()
+        }
+    }
+
+    fun checkEngine() {
+
+        if (engineInstallInProgress) {
+            Log.d("ENGINE", "Engine installation already in progress")
+            return
+        }
+        if (awaitingEngineInstallPermission) {
+            Log.d("ENGINE", "Waiting for Engine install permission")
+            return
+        }
+        if (!isEngineInstalled()) {
+
+            Log.d(
+                "ENGINE",
+                "Engine is NOT installed"
+            )
+
+            downloadEngine()
+
+            return
+        }
+
+        val installedVersion = getEngineVersion()
+
+        Log.d(
+            "ENGINE",
+            "Installed version = $installedVersion"
+        )
+
+        Log.d(
+            "ENGINE",
+            "Required version = $REQUIRED_ENGINE_VERSION"
+        )
+
+        if (installedVersion < REQUIRED_ENGINE_VERSION) {
+
+            Log.d(
+                "ENGINE",
+                "Engine update required"
+            )
+
+            downloadEngine()
+
+        } else {
+
+            Log.d(
+                "ENGINE",
+                "Engine is up to date"
+            )
+
+            bindToEngine()
+        }
+    }
+
+    private fun downloadEngine() {
+
+        if (engineInstallInProgress) {
+            return
+        }
+
+        val apkFile = File(
+            cacheDir,
+            ENGINE_APK_NAME
+        )
+
+        // APK already downloaded → don't download again.
+        // Just open the Android installer.
+        if (apkFile.exists() && apkFile.length() > 0) {
+
+            Log.d(
+                "ENGINE_FLOW",
+                "Engine APK already downloaded: ${apkFile.absolutePath}"
+            )
+
+
+
+            installEngine(apkFile)
+
+            return
+        }
+
+
+
+        showEngineDownloadDialog()
+
+        lifecycleScope.launch {
+
+            try {
+
+                Log.e("ENGINE_FLOW", "Starting Engine download")
+
+                val apkFile = downloadEngineApk()
+
+                Log.e(
+                    "ENGINE_FLOW",
+                    "Engine APK downloaded: ${apkFile.absolutePath}"
+                )
+
+                dismissEngineDownloadDialog()
+
+                installEngine(apkFile)
+
+            } catch (e: Exception) {
+
+                Log.e(
+                    "ENGINE_FLOW"
+                    ,
+                    "Engine download failed",
+                    e
+                )
+
+                dismissEngineDownloadDialog()
+
+                engineInstallInProgress = false
+
+                Toast.makeText(
+                    this@MainActivity,
+                    "Engine download failed",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+    private fun installEngine(apkFile: File) {
+
+        if (!apkFile.exists()) {
+            engineInstallInProgress = false
+            Log.e(
+                "ENGINE",
+                "APK file does not exist"
+            )
+
+            return
+        }
+
+        Log.d(
+            "ENGINE",
+            "Installing Engine APK"
+        )
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
+            if (!packageManager.canRequestPackageInstalls()) {
+
+                Log.d(
+                    "ENGINE",
+                    "Unknown sources permission required"
+                )
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")
+                )
+
+                pendingEngineApk = apkFile
+                awaitingEngineInstallPermission = true
+                startActivity(intent)
+
+                return
+            }
+        }
+
+        val apkUri = FileProvider.getUriForFile(
+            this,
+            "$packageName.fileprovider",
+            apkFile
+        )
+
+        val intent = Intent(
+            Intent.ACTION_VIEW
+        ).apply {
+
+            setDataAndType(
+                apkUri,
+                "application/vnd.android.package-archive"
+            )
+
+            addFlags(
+                Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+
+        }
+
+        engineInstallInProgress = true
+        startActivity(intent)
+    }
+
+    private suspend fun downloadEngineApk(): File =
+        withContext(Dispatchers.IO) {
+
+            val request = Request.Builder()
+                .url(ENGINE_APK_URL)
+                .build()
+
+            val response = OkHttpClient()
+                .newCall(request)
+                .execute()
+
+            if (!response.isSuccessful) {
+                throw IOException("Download failed: ${response.code}")
+            }
+
+            val body = response.body
+                ?: throw IOException("Empty response")
+
+            val contentLength = body.contentLength()
+
+            val apkFile = File(
+                cacheDir,
+                ENGINE_APK_NAME
+            )
+
+            var downloadedBytes = 0L
+
+            body.byteStream().use { input ->
+
+                FileOutputStream(apkFile).use { output ->
+
+                    val buffer = ByteArray(8 * 1024)
+
+                    var bytesRead: Int
+
+                    while (input.read(buffer).also {
+                            bytesRead = it
+                        } != -1) {
+
+                        output.write(buffer, 0, bytesRead)
+
+                        downloadedBytes += bytesRead
+
+                        if (contentLength > 0) {
+
+                            val progress =
+                                (downloadedBytes * 100 / contentLength)
+                                    .toInt()
+
+                            updateEngineDownloadProgress(progress)
+                        }
+                    }
+                }
+            }
+
+            apkFile
+        }
+
+    private fun isEngineInstalled(): Boolean {
+
+        return try {
+
+            packageManager.getPackageInfo(
+                ENGINE_PACKAGE,
+                0
+            )
+
+            Log.d(
+                "ENGINE",
+                "Engine package found"
+            )
+
+            true
+
+        } catch (e: PackageManager.NameNotFoundException) {
+
+            Log.d(
+                "ENGINE",
+                "Engine package NOT found"
+            )
+
+            false
+        }
+    }
+
+    private fun getEngineVersion(): Long {
+
+        return try {
+
+            val packageInfo = packageManager.getPackageInfo(
+                ENGINE_PACKAGE,
+                0
+            )
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+
+                packageInfo.longVersionCode
+
+            } else {
+
+                @Suppress("DEPRECATION")
+                packageInfo.versionCode.toLong()
+            }
+
+        } catch (e: Exception) {
+
+            Log.e(
+                "ENGINE",
+                "Unable to get Engine version",
+                e
+            )
+
+            0L
+        }
+    }
+
+    private fun bindToEngine() {
+        if (engineConnectionManager.state == EngineConnectionManager.State.READY) {
+            return
+        }
+        engineConnectionManager.connect()
+    }
+
+    fun sendImageToEngine(
+        imageUri: String,
+        parameter: String = "unknown",
+        callback: (String) -> Unit
+    ) {
+        Log.i(
+            "LOCAL_INFERENCE_STARTED",
+            "parameter=$parameter capture=${imageUri.substringAfterLast('/')} sending image to Engine"
+        )
+
+        engineConnectionManager.processReading(imageUri, callback)
+    }
+
+    private fun showDownloadPopup(remoteModelsVersion: Int?) {
+        val progressBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            isIndeterminate = false
+            max = 100
+        }
+        val label = TextView(this).apply { text = "Downloading required files…" }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(48, 32, 48, 32)
+            addView(label)
+            addView(progressBar)
+        }
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Setup")
+            .setView(layout)
+            .setCancelable(false)
+            .create()
+        dialog.show()
+
+        lifecycleScope.launch {
+            try {
+                downloadAndExtractModels { percent ->
+                    runOnUiThread { progressBar.progress = percent }
+                }
+                if (remoteModelsVersion != null) {
+                    ModelVersionStore.setLocalVersion(this@MainActivity, remoteModelsVersion)
+                }
+                Log.d("MainActivity", "Files in filesDir: ${filesDir.listFiles()?.map { it.name }}")
+                dialog.dismiss()
+                Log.d("MainActivity", "Models ready")
+                // app continues normally — nothing else to do
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Model download failed: ${e.message}")
+                dialog.dismiss()
+                AlertDialog.Builder(this@MainActivity)
+                    .setTitle("Download failed")
+                    .setMessage("Could not download required files. Check your internet and try again.")
+                    .setPositiveButton("Retry") { _, _ -> showDownloadPopup(remoteModelsVersion) }
+                    .setCancelable(false)
+                    .show()
+            }
+        }
+    }
+
+    private suspend fun downloadAndExtractModels(onProgress: (Int) -> Unit) = withContext(Dispatchers.IO) {
+        val client = OkHttpClient()
+        val zipFile = File(filesDir, "models.zip")
+
+        // 1. download
+        val request = Request.Builder().url(modelsZipUrl).build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) throw IOException("Server error: ${response.code}")
+            val body = response.body ?: throw IOException("Empty response")
+            val total = body.contentLength()
+            var downloaded = 0L
+
+            body.byteStream().use { input ->
+                FileOutputStream(zipFile).use { output ->
+                    val buffer = ByteArray(8192)
+                    var read: Int
+                    while (input.read(buffer).also { read = it } != -1) {
+                        output.write(buffer, 0, read)
+                        downloaded += read
+                        if (total > 0) onProgress(((downloaded * 100) / total).toInt())
+                    }
+                }
+            }
+        }
+
+        // 2. extract into filesDir
+        ZipInputStream(zipFile.inputStream()).use { zis ->
+            var entry = zis.nextEntry
+            while (entry != null) {
+                val outFile = File(filesDir, entry.name)
+                if (!entry.isDirectory) {
+                    outFile.parentFile?.mkdirs()
+                    FileOutputStream(outFile).use { output -> zis.copyTo(output) }
+                }
+                zis.closeEntry()
+                entry = zis.nextEntry
+            }
+        }
+
+        zipFile.delete()
+    }
+
+    private fun checkForModels() {
+        val modelsDir = filesDir
+        val modelsPresent = requiredModels.all { modelName ->
+            File(modelsDir, modelName).exists()
+        }
+
+        if (modelsPresent) {
+            Log.d("MainActivity", "All required models present.")
+            // proceed to normal app flow
+        } else {
+//            showDownloadPopup(null)
+        }
     }
 
     private fun dump(className: String) {
@@ -319,21 +910,6 @@ class MainActivity : AppCompatActivity() {
         connectivityManager.unregisterNetworkCallback(connectivityCallback);
     }
 
-    private suspend fun createModelExecutor() {
-        mutex.withLock {
-            if (ocrModel != null) {
-                ocrModel!!.close()
-                ocrModel = null
-            }
-            try {
-//                ocrModel = OCRModelExecutor(this)
-                ocrModel = OCRModelExecutor(this)
-                Log.d("Model ", "Model Instance created")
-            } catch (e: Exception) {
-                Log.e(TAG, "Fail to create OCRModelExecutor: ${e.message}")
-            }
-        }
-    }
 
     /**
      * Checks if all necessary permissions are granted.
@@ -349,6 +925,8 @@ class MainActivity : AppCompatActivity() {
      *
      * @return The output directory as a File object.
      */
+
+
     fun getOutputDirectory(): File {
         val dir = File(filesDir, "trueread_images").apply {
             if (!exists()) mkdirs()
@@ -478,126 +1056,251 @@ class MainActivity : AppCompatActivity() {
      * This function is used to check the version of the app.
      */
     // New SubDivision wise update
-    private fun appUpdate(subDiv : String) {
-        val defaultsRate = HashMap<String, Any>()
-        //defaultsRate["new_version_code"] = getVersionCode().toString()
-        defaultsRate["new_sb_fg_version"] = getVersionCode().toString()
+    private fun handleModelsVersionCheck(rootObject: JSONObject) {
+        val remoteModelsVersion = rootObject.optInt("models_version", -1)
+        val localModelsVersion = ModelVersionStore.getLocalVersion(this)
 
-        mFirebaseRemoteConfig = FirebaseRemoteConfig.getInstance()
-        val configSettings: FirebaseRemoteConfigSettings = FirebaseRemoteConfigSettings.Builder()
-            .setMinimumFetchIntervalInSeconds(10) // change to 3600 on published app
-            .build()
-        mFirebaseRemoteConfig!!.setConfigSettingsAsync(configSettings)
-        mFirebaseRemoteConfig!!.setDefaultsAsync(defaultsRate)
-        mFirebaseRemoteConfig!!.fetchAndActivate().addOnCompleteListener(this) { task ->
-            if (task.isSuccessful) {
+        Log.d("UPDATE", "models_version remote=$remoteModelsVersion local=$localModelsVersion")
 
-                try {
-                    //val new_version_code: String = mFirebaseRemoteConfig!!.getString("new_version_code")
-                    val json = mFirebaseRemoteConfig!!.getString("new_sb_fg_version")
-
-                    Log.d("UPDATE", "json = $json")
-
-                    val rootObject = JSONObject(json)
-                    val subdivisions = rootObject.getJSONArray("subdivisions")
-
-                    for(i in 0 until subdivisions.length()){
-                        val subdivision = subdivisions.getJSONObject(i)
-                        val name = subdivision.getString("name")
-                        val versionCode = subdivision.getInt("version_code")
-
-                        if(name.equals(subDiv, ignoreCase = true)){
-                            Log.d(
-                                "UPDATE",
-                                "Matched $name Remote=$versionCode Current=${getVersionCode()}"
-                            )
-
-                            Log.d("FATAL", "appUpdate: $versionCode")
-                            if (versionCode.toInt() > getVersionCode()) showTheDialog()
-                        }
-                    }
-
-                    val data: String = mFirebaseRemoteConfig!!.getString("mr_ids")
-
-                    isServerActive = mFirebaseRemoteConfig?.getBoolean("server_active")
-                    val batchSize = mFirebaseRemoteConfig?.getLong("data_batch_size")
-                    if (batchSize != null) {
-                        viewModel.setDataUploadBatchSize(batchSize.toInt())
-                    }
-
-                    Log.d("FATAL", "server_active: $isServerActive")
-                    val gson = Gson()
-                    val mrNeedsUpdate =
-                        gson.fromJson(data, Array<MrId>::class.java).contains(MrId(mrId!!))
-//                    if(mrNeedsUpdate) showTheDialog()
-//                val mrUpdate = gson.fromJson(data, MrUpdate::class.java)
-//                val mrNeedsUpdate = mrUpdate.mr_id.contains(MrId(mrId!!)) && mrUpdate.version.toInt() > getVersionCode()
-                    Log.d("FATAL", "appUpdate_data2: $mrNeedsUpdate")
-
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                    Log.d("FATAL", "appUpdate: ${e.message}")
-                }
-
-
-            } else Log.e(
-                "MYLOG",
-                "mFirebaseRemoteConfig.fetchAndActivate() NOT Successful"
-            )
+        if (remoteModelsVersion > localModelsVersion) {
+//            showDownloadPopup(remoteModelsVersion)
         }
     }
 
-//    private fun appUpdate(subDiv : String) {
-//        val defaultsRate = HashMap<String, Any>()
-//        //defaultsRate["new_version_code"] = getVersionCode().toString()
-//        defaultsRate["new_sb_fg_version"] = getVersionCode().toString()
-//
-//        mFirebaseRemoteConfig = FirebaseRemoteConfig.getInstance()
-//        val configSettings: FirebaseRemoteConfigSettings = FirebaseRemoteConfigSettings.Builder()
-//            .setMinimumFetchIntervalInSeconds(10) // change to 3600 on published app
-//            .build()
-//        mFirebaseRemoteConfig!!.setConfigSettingsAsync(configSettings)
-//        mFirebaseRemoteConfig!!.setDefaultsAsync(defaultsRate)
-//        mFirebaseRemoteConfig!!.fetchAndActivate().addOnCompleteListener(this) { task ->
-//            if (task.isSuccessful) {
-//
-//                try {
-//                    //val new_version_code: String = mFirebaseRemoteConfig!!.getString("new_version_code")
-//                    val new_version_code: String = mFirebaseRemoteConfig!!.getString("sb_fg_version")
-//                    val data: String = mFirebaseRemoteConfig!!.getString("mr_ids")
-//
-//                    isServerActive = mFirebaseRemoteConfig?.getBoolean("server_active")
-//                    val batchSize = mFirebaseRemoteConfig?.getLong("data_batch_size")
-//                    if (batchSize != null) {
-//                        viewModel.setDataUploadBatchSize(batchSize.toInt())
-//                    }
-//
-//                    Log.d("FATAL", "server_active: $isServerActive")
-//                    val gson = Gson()
-//                    val mrNeedsUpdate =
-//                        gson.fromJson(data, Array<MrId>::class.java).contains(MrId(mrId!!))
-////                    if(mrNeedsUpdate) showTheDialog()
-////                val mrUpdate = gson.fromJson(data, MrUpdate::class.java)
-////                val mrNeedsUpdate = mrUpdate.mr_id.contains(MrId(mrId!!)) && mrUpdate.version.toInt() > getVersionCode()
-//                    Log.d("FATAL", "appUpdate_data2: $mrNeedsUpdate")
-//                    Log.d("FATAL", "appUpdate: $new_version_code")
-//                    if (new_version_code.toInt() > getVersionCode()) showTheDialog()
-//                } catch (e: Exception) {
-//                    e.printStackTrace()
-//                    Log.d("FATAL", "appUpdate: ${e.message}")
-//                }
-//
-//
-//            } else Log.e(
-//                "MYLOG",
-//                "mFirebaseRemoteConfig.fetchAndActivate() NOT Successful"
-//            )
-//        }
-//    }
+
+    private fun appUpdate(subDiv: String) {
+        if (isAppUpdateCheckRunning || isFinishing || isDestroyed) return
+
+        if (subDiv.isBlank() || subDiv.equals("null", ignoreCase = true)) {
+            Log.e("UPDATE", "Subdivision is missing. Cannot check app version.")
+            return
+        }
+
+        isAppUpdateCheckRunning = true
+
+        val remoteConfig = FirebaseRemoteConfig.getInstance()
+        mFirebaseRemoteConfig = remoteConfig
+
+        val configSettings = FirebaseRemoteConfigSettings.Builder()
+            .setMinimumFetchIntervalInSeconds(3600)
+            .build()
+
+        remoteConfig.setConfigSettingsAsync(configSettings)
+
+        val defaults = mapOf(
+            "new_sb_fg_version" to """{"subdivisions": []}"""
+        )
+
+        remoteConfig.setDefaultsAsync(defaults)
+            .addOnCompleteListener(this) defaultsListener@{
+                remoteConfig.fetchAndActivate()
+                    .addOnCompleteListener(this) fetchListener@{ task ->
+
+                        isAppUpdateCheckRunning = false
+
+                        if (isFinishing || isDestroyed) return@fetchListener
+
+                        if (!task.isSuccessful) {
+                            Log.e(
+                                "UPDATE",
+                                "Remote Config fetch failed; checking available cached config",
+                                task.exception
+                            )
+                        }
+
+                        try {
+                            val json = remoteConfig.getString("new_sb_fg_version")
+                            val root = JSONObject(json)
+                            val subdivisions = root.optJSONArray("subdivisions")
+
+                            if (subdivisions == null) {
+                                Log.e("UPDATE", "Missing subdivisions in Remote Config")
+                                return@fetchListener
+                            }
+
+                            val currentVersion = getVersionCode()
+                            var subdivisionFound = false
+
+                            for (i in 0 until subdivisions.length()) {
+                                val item = subdivisions.optJSONObject(i) ?: continue
+                                val name = item.optString("name").trim()
+
+                                if (!name.equals(subDiv.trim(), ignoreCase = true)) {
+                                    continue
+                                }
+
+                                subdivisionFound = true
+
+                                val latestVersion = item.optInt("version_code", -1)
+                                val minimumVersion =
+                                    item.optInt("min_supported_version_code", -1)
+
+                                Log.d(
+                                    "UPDATE",
+                                    "Subdivision=$name, installed=$currentVersion, " +
+                                            "minimum=$minimumVersion, latest=$latestVersion"
+                                )
+
+                                // Validate the configuration before acting on it.
+                                if (
+                                    latestVersion <= 0 ||
+                                    minimumVersion <= 0 ||
+                                    minimumVersion > latestVersion
+                                ) {
+                                    Log.e(
+                                        "UPDATE",
+                                        "Invalid version configuration for $name"
+                                    )
+                                    return@fetchListener
+                                }
+
+                                // Every release is mandatory:
+                                // any installed version below latest must update.
+                                if (currentVersion < latestVersion) {
+                                    showForcedUpdateDialog(
+                                        currentVersion,
+                                        latestVersion
+                                    )
+                                } else {
+                                    Log.d(
+                                        "UPDATE",
+                                        "App is up to date for $name"
+                                    )
+                                    forcedUpdateDialog?.dismiss()
+                                    forcedUpdateDialog = null
+                                    isForcedUpdateDialogShowing = false
+                                }
+
+                                // Keep existing model-version handling unchanged.
+                                handleModelsVersionCheck(item)
+                                break
+                            }
+
+                            if (!subdivisionFound) {
+                                Log.e(
+                                    "UPDATE",
+                                    "No version policy found for subdivision=$subDiv"
+                                )
+                            }
+
+                            // Preserve the existing Remote Config values.
+                            val mrIdsJson = remoteConfig.getString("mr_ids")
+                            isServerActive = remoteConfig.getBoolean("server_active")
+
+                            val batchSize = remoteConfig.getLong("data_batch_size")
+                            if (batchSize > 0) {
+                                viewModel.setDataUploadBatchSize(batchSize.toInt())
+                            }
+
+                            val mrNeedsUpdate = try {
+                                Gson().fromJson(
+                                    mrIdsJson,
+                                    Array<MrId>::class.java
+                                )?.contains(MrId(mrId.orEmpty())) == true
+                            } catch (e: Exception) {
+                                Log.e("UPDATE", "Could not parse mr_ids", e)
+                                false
+                            }
+
+                            Log.d("UPDATE", "MR-specific update flag=$mrNeedsUpdate")
+                            Log.d("UPDATE", "server_active=$isServerActive")
+
+                        } catch (e: Exception) {
+                            Log.e("UPDATE", "App version check failed", e)
+                        }
+                    }
+            }
+    }
+
+
+
+
+    private fun showForcedUpdateDialog(
+        currentVersion: Int,
+        latestVersion: Int
+    ) {
+        if (isFinishing || isDestroyed) return
+        if (forcedUpdateDialog?.isShowing == true) return
+
+        isForcedUpdateDialogShowing = true
+
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Update Required")
+            .setMessage(
+                "Your installed version is $currentVersion, but version " +
+                        "$latestVersion is required for your subdivision.\n\n" +
+                        "Please update TrueReadLink to continue."
+            )
+            .setCancelable(false)
+            .setPositiveButton("UPDATE", null)
+            .create()
+
+        forcedUpdateDialog = dialog
+
+        dialog.setCanceledOnTouchOutside(false)
+
+        dialog.setOnDismissListener {
+            isForcedUpdateDialogShowing = false
+            if (forcedUpdateDialog === dialog) {
+                forcedUpdateDialog = null
+            }
+        }
+
+        dialog.show()
+
+        // Do not allow the UPDATE button to dismiss the dialog automatically.
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (NEW_APK_URL.isBlank()) {
+                Toast.makeText(
+                    this,
+                    "Update URL is not configured.",
+                    Toast.LENGTH_LONG
+                ).show()
+                return@setOnClickListener
+            }
+
+            try {
+                downloadHelper = DownloadHelper(this, NEW_APK_URL)
+                downloadHelper.enqueueDownload()
+            } catch (e: Exception) {
+                Log.e("UPDATE", "Unable to start APK download", e)
+
+                Toast.makeText(
+                    this,
+                    "Unable to start the update. Please try again.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
+    }
+
+
+
 
     /**
      * This function shows a dialog to update the app.
      */
+
+    private fun showEngineInstallDialog(apkFile: File) {
+
+        AlertDialog.Builder(this)
+            .setTitle("Engine Update Required")
+            .setMessage(
+                "A new Engine is ready to be installed. " +
+                        "Please install it to continue."
+            )
+            .setCancelable(false)
+            .setPositiveButton("INSTALL") { _, _ ->
+
+                installEngine(apkFile)
+            }
+//            .setNegativeButton("CANCEL") { _, _ ->
+//
+//                // Keep APK so we don't download it again
+//                engineInstallInProgress = false
+//            }
+            .show()
+    }
     private fun checkAppVersion() {
         val sharedPreferences = getSharedPreferences("version", MODE_PRIVATE)
         val currVersion =
@@ -643,56 +1346,110 @@ class MainActivity : AppCompatActivity() {
     /**
      * This function gets the version code of the app.
      */
-    fun getVersionCode(): Int {
-        var pInfo: PackageInfo? = null
-        try {
-            pInfo = packageManager.getPackageInfo(packageName, 0)
-        } catch (e: PackageManager.NameNotFoundException) {
-            Log.i("MYLOG", "NameNotFoundException: " + e.message)
+//    fun getVersionCode(): Int {
+//        var pInfo: PackageInfo? = null
+//        try {
+//            pInfo = packageManager.getPackageInfo(packageName, 0)
+//        } catch (e: PackageManager.NameNotFoundException) {
+//            Log.i("MYLOG", "NameNotFoundException: " + e.message)
+//        }
+//        assert(pInfo != null)
+//        return pInfo!!.versionCode
+//    }
+
+
+    private fun getVersionCode(): Int {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt()
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, 0).versionCode
         }
-        assert(pInfo != null)
-        return pInfo!!.versionCode
     }
+
     //VersionDialog
 
     override fun onStart() {
         super.onStart()
         Log.d("MR_SUBDIV", "========== onStart ==========")
         Log.d("MR_SUBDIV", "mrId = [$mrId]")
-        viewModel.getMrSubdiv(mrId.toString())
-        viewModel.subdivision.observe(this) { result ->
-
-            when (result) {
-
-                is Resource.Loading -> {
-                    // loading
-                }
-
-                is Resource.Success -> {
-
-                    if (result.value.success) {
-
-                        val subDiv = result.value.ofc_subdivision
-
-                        Log.d("MR_SUBDIV", "Sub Division = $subDiv")
-
-                        appUpdate(subDiv)
-                    }
-                }
-
-                is Resource.Failure -> {
-
-                    Log.e(
-                        "MR_SUBDIV",
-                        "Error = ${result.message}"
-                    )
-                }
-            }
-        }
+        getSubdivisionFromRemoteConfig(mrId)
 //        appUpdate(subDiv)
     }
 
+
+    fun getSubdivisionFromRemoteConfig(mrId: String?) {
+
+        val remoteConfig = FirebaseRemoteConfig.getInstance()
+
+        remoteConfig.fetchAndActivate()
+            .addOnCompleteListener { task ->
+
+                if (!task.isSuccessful) {
+                    Log.e("MR_SUBDIV", "Remote Config fetch failed")
+                    return@addOnCompleteListener
+                }
+
+                try {
+                    val json = remoteConfig.getString("mr_id")
+
+                    Log.d("MR_SUBDIV", "Remote Config JSON fetched")
+
+                    val rootObject = JSONObject(json)
+
+                    val dataArray = rootObject.getJSONArray("data")
+
+                    for (i in 0 until dataArray.length()) {
+
+                        val obj = dataArray.getJSONObject(i)
+
+                        val firebaseMrId = obj.getLong("mr_id").toString()
+
+                        if (firebaseMrId == mrId) {
+
+                            val subDiv = obj.optString("ofc_subdivision")
+
+                            Log.d("MR_SUBDIV", "MR ID = $mrId")
+                            Log.d("MR_SUBDIV", "Subdivision = $subDiv")
+
+                            if (subDiv.isNotBlank()) {
+                                appUpdate(subDiv)
+                            }
+
+                            return@addOnCompleteListener
+                        }
+                    }
+
+                    Log.e(
+                        "MR_SUBDIV",
+                        "MR ID not found in Remote Config: $mrId"
+                    )
+
+                } catch (e: Exception) {
+
+                    Log.e(
+                        "MR_SUBDIV",
+                        "JSON parsing error",
+                        e
+                    )
+                }
+            }
+    }
+
     companion object {
+        private const val ENGINE_PACKAGE =
+            "com.sujanix.trueread.engine"
+
+        private const val ENGINE_SERVICE = "com.sujanix.trueread.engine.TrueReadEngineService"
+
+        private const val REQUIRED_ENGINE_VERSION = 2
+
+        private const val ENGINE_APK_URL =
+            "https://true-read.com/trueread/engine/download"
+
+        private const val ENGINE_APK_NAME =
+            "TrueReadEngine.apk"
+
         const val TAG = "CameraXBasic"
         const val FILENAME_FORMAT = "yyyy-MM-dd-HH-mm-ss-SSS"
         const val REQUEST_CODE_PERMISSIONS = 10
@@ -819,14 +1576,15 @@ class MainActivity : AppCompatActivity() {
 //        }
 //    }
     override fun onDestroy() {
-        _binding = null
-        navHostFragment = null
-        navController = null
+        if (::engineConnectionManager.isInitialized) engineConnectionManager.close()
         try {
 //            viewModel.tempDeleteAll()
         } catch (e: Exception) {
             e.printStackTrace()
         }
+
         super.onDestroy()
     }
+
+
 }

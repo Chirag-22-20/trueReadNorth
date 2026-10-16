@@ -25,15 +25,15 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/tvSerialNumber">
 
-        <com.sujanix.truereadlink.ui.view.CustomImageView
-            android:id="@+id/imageView"
-            android:layout_width="match_parent"
-            android:layout_height="320dp"
-            android:layout_gravity="center"
-            android:scaleType="fitCenter"
-            app:layout_constraintBottom_toBottomOf="parent"
-            app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/tvSerialNumber" />
+<!--        <com.sujanix.truereadlink.ui.view.CustomImageView-->
+<!--            android:id="@+id/imageView"-->
+<!--            android:layout_width="match_parent"-->
+<!--            android:layout_height="320dp"-->
+<!--            android:layout_gravity="center"-->
+<!--            android:scaleType="fitCenter"-->
+<!--            app:layout_constraintBottom_toBottomOf="parent"-->
+<!--            app:layout_constraintStart_toStartOf="parent"-->
+<!--            app:layout_constraintTop_toBottomOf="@id/tvSerialNumber" />-->
 
 <!--        <com.sujanix.truereadlink.ui.view.BoundingBoxView-->
 <!--            android:id="@+id/boundingBoxView"-->

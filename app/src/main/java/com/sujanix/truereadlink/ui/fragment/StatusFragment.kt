@@ -738,6 +738,9 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                             && hasEKvah
                             && hasKvah
 
+
+
+
 //                    if(btnSaveForLater.isEnabled){
 //                        Toast.makeText(requireContext(), "No Internet Connection Please Save Data !!",
 //                            Toast.LENGTH_LONG).show()

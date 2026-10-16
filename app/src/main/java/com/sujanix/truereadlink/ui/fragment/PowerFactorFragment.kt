@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -32,6 +33,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.Fragment
@@ -48,12 +50,9 @@ import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.ui.activity.MainActivity
-import com.sujanix.truereadlink.OCRModelExecutor
+//import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.adapter.MenusAdapter
 import com.sujanix.truereadlink.data.local.entity.Meter
@@ -62,7 +61,7 @@ import com.sujanix.truereadlink.databinding.AiConnectivityDialogBinding
 import com.sujanix.truereadlink.databinding.CameraBottomSheetBinding
 import com.sujanix.truereadlink.databinding.DialogMenusLayoutBinding
 import com.sujanix.truereadlink.databinding.FragmentPowerFactorBinding
-import com.sujanix.truereadlink.utils.ImageUtils
+//import com.sujanix.truereadlink.utils.ImageUtils
 import com.sujanix.truereadlink.utils.changeColor
 import com.sujanix.truereadlink.utils.copyImage
 import com.sujanix.truereadlink.utils.hideKeyboard
@@ -121,7 +120,8 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
     private val inferenceThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val mainScope = MainScope()
     private val mutex = Mutex()
-    private var ocrModel: OCRModelExecutor? = null
+
+    //    private var ocrModel: OCRModelExecutor? = null
     private var reading = ""
     private var readingType = "PF"
     private var uri: Uri? = null
@@ -138,10 +138,12 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
      * Extension property to get the size of a file in bytes.
      */
     private val File.size get() = if (!exists()) 0.0 else length().toDouble()
+
     /**
      * Extension property to get the size of a file in kilobytes.
      */
     private val File.sizeInKb get() = size / 1024
+
     /**
      * Extension property to get the size of a file in megabytes.
      */
@@ -174,17 +176,17 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
     @RequiresApi(Build.VERSION_CODES.O)
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        Log.d("KWH_FRAGMENT", "KWH Fragment viewCreated called")
 
+        (requireActivity() as MainActivity).checkEngine()
         binding = FragmentPowerFactorBinding.bind(view)
 
         // instantiating the model instance in the start to avoid crash : ibshar
-        lifecycleScope.launch(Dispatchers.IO){
-            createModelExecutor()
-        }
+
         val extra = (activity as MainActivity).intent.extras
         contractedLoad = extra?.getDouble("CONTRACTED_LOAD").toString() ?: "0"
         Log.i("CONTRACTLOAD!!", contractedLoad)
-        if(contractedLoad.toDouble() < 7.0) {
+        if (contractedLoad.toDouble() < 7.0) {
             showPfDialog()
         }
         val args: MdFragmentArgs by navArgs()
@@ -269,12 +271,12 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                 override fun afterTextChanged(p0: Editable?) {
                     exception = "Incorrect Reading"
                     ACTExceptions.setText(exception)
-                    if(etManualReading.text?.isNotEmpty() == true) {
+                    if (etManualReading.text?.isNotEmpty() == true) {
                         try {
                             if (etManualReading.text.toString().trim().toDouble() > 1.0) {
                                 tilManualReading.error = getString(R.string.pf_greater_than_1_error)
                             }
-                        }catch (e: Exception){
+                        } catch (e: Exception) {
                             Log.d("FATAL", "afterTextChanged: ${e.message}")
                             tilManualReading.error = "कृपया दशमलव के पहले 0 लगाएं"
                         }
@@ -283,10 +285,13 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
             })
 
             btnMdNext.setOnClickListener {
+                Log.i("BUTTON", "Button pressed")
                 val kwhStatus = if (radioGroup.isChecked) "Passed" else "Failed"
+                Log.i("URi", "$uri")
                 if (uri != null) {
+                    Log.i("URi not null", "$uri")
                     if (kwhStatus == "Passed") {
-                        if (etManualReading.text.toString().trim() == "") {
+                        Log.i("KWH", "KWH PASSED")
                             val meter = Meter(
                                 imageKwhOrMd = uri.toString(),
                                 evOk = readingTypeException,
@@ -301,10 +306,11 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
 //                                consumerNo, kwhStatus, uri.toString(), etReading.text.toString().trim(), etManualReading.text.toString().trim(), exception, readingTypeException
 //                            )
                             viewModel.tempMeterInsert(meter)
-                        }
+
 //                        findNavController().navigate(R.id.action_powerFactorFragment_to_summaryFragment)
                         findNavController().navigateUp()
                     } else {
+                        Log.i("KWH", "KWH NOT PASSED")
                         if (exception != "") {
                             if (etManualReading.text.toString().trim() != "") {
                                 val meter = Meter(
@@ -402,7 +408,7 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                 dlg.dismiss()
 
 //                    2 -> editor.putString("meter_kvah", "BOTHKVAHKVA")
-                    // if still -1 you’ve effectively left it null
+                // if still -1 you’ve effectively left it null
 
             }
 //            .setNegativeButton("Cancel") { dlg, _ ->
@@ -466,12 +472,14 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
         )
 
         val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile!!).build()
-        imageCapture.takePicture(outputOptions, ContextCompat.getMainExecutor(requireContext()),
+        imageCapture.takePicture(
+            outputOptions, ContextCompat.getMainExecutor(requireContext()),
             object : ImageCapture.OnImageSavedCallback {
                 override fun onError(exception: ImageCaptureException) {
                     Log.e(MainActivity.TAG, "Photo capture failed: ${exception.message}", exception)
 //                    ivKwh.snackbar("Photo capture failed: ${exception.message}")
-                    Toast.makeText(requireContext(), "${exception.message}", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), "${exception.message}", Toast.LENGTH_SHORT)
+                        .show()
                     showBottomSheet()
                 }
 
@@ -479,15 +487,49 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                     val savedUri = Uri.fromFile(photoFile)
                     val msg = "Photo captured succeeded: $savedUri"
                     val correctedBitmap = handleImageRotation(photoFile!!)
-                    val jpegFile = File(photoFile!!.parent, "${photoFile!!.nameWithoutExtension}.jpg")
+                    val jpegFile =
+                        File(photoFile!!.parent, "${photoFile!!.nameWithoutExtension}.jpg")
                     FileOutputStream(jpegFile).use { out ->
                         correctedBitmap.compress(Bitmap.CompressFormat.JPEG, 80, out)
                         out.flush()
                         out.fd.sync()
                     }
 
-                    lifecycleScope.launch (Dispatchers.IO){
+
+
+                    lifecycleScope.launch(Dispatchers.IO) {
                         getParam(jpegFile)
+                    }
+
+                    val imageUri = FileProvider.getUriForFile(
+                        requireContext(),
+                        "${requireContext().packageName}.fileprovider",
+                        jpegFile
+                    )
+                    requireContext().grantUriPermission(
+                        "com.sujanix.trueread.engine",
+                        imageUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                    (requireActivity() as MainActivity).sendImageToEngine(
+                        imageUri.toString()
+                    ) { result ->
+                        Log.d("ENGINE_RESULT", "======================")
+                        Log.d("ENGINE_RESULT", "ENGINE RETURNED: $result")
+                        Log.d("ENGINE_RESULT", "======================")
+
+                        val response = com.sujanix.truereadlink.service.EngineReadingResponse.parse(result)
+                        val readingFromEngine = response?.takeIf { it.hasReading }?.reading ?: nrf
+                        Log.d("ENGINE_RESULT", "Parsed response=$response")
+                        exception = if (response?.spoof == true) "Image Spoofed" else ""
+                        requireActivity().runOnUiThread {
+                            if (!isAdded || binding == null) {
+                                return@runOnUiThread
+                            }
+
+                            showReading(readingFromEngine.toString())
+                        } // Your existing UI code goes here // using: // // meterStatus // exception // engineReading }
+//                        exceptionTemp = exception
                     }
 
                     camera?.cameraControl?.enableTorch(false)
@@ -542,7 +584,7 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                     bitmap = resource!!
                     binding.apply {
                         ivKwh.setImageBitmap(bitmap)
-                        runOcr()
+//                        runOcr()
                         progressBar.visible(true)
                         FileOutputStream(photoFile).use { fos ->
                             bitmap?.compress(Bitmap.CompressFormat.PNG, 100, fos)
@@ -590,8 +632,9 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
 
                 override fun onAnimationEnd(p0: Animator) {
                     val originalImageBitmap = BitmapFactory.decodeFile(cacheFile.path)
-                    exception = if(ImageUtils.isBlurredImage(originalImageBitmap)) "Image blur" else ""
-                    getReadingType(cacheFile)
+//                    exception =
+//                        if (ImageUtils.isBlurredImage(originalImageBitmap)) "Image blur" else ""
+//                    getReadingType(cacheFile)
 //                    getBarCodeData(cacheFile)
                     connDialog.dismiss()
 
@@ -607,31 +650,7 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
     /**
      * Runs Optical Character Recognition (OCR) on the captured image.
      */
-    private fun runOcr() {
 
-        // commented for avoiding the crash
-//        mainScope.async(inferenceThread) { createModelExecutor() }
-
-        mainScope.async(inferenceThread) {
-            mutex.withLock {
-                if (ocrModel != null) {
-                    Log.d("ModelImage", "sdfasdfadf")
-                    bitmap = bitmap?.copy(Bitmap.Config.ARGB_8888, true)
-
-//                    bitmap = Bitmap.createScaledBitmap(bitmap, 320, 320, true)
-
-                    viewModel.onApplyModel(requireContext(), bitmap!!, ocrModel, inferenceThread)
-                    //ocrModel!!.execute(bitmap)
-
-                } else {
-                    Log.d(
-                        MainActivity.TAG,
-                        "Skipping running OCR since the ocrModel has not been properly initialized ..."
-                    )
-                }
-            }
-        }
-    }
 
     /**
      * Displays a bottom sheet dialog for camera interactions and processing.
@@ -652,7 +671,10 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
             val exif = ExifInterface(photoFile.absolutePath)
 
             // Get the rotation angle
-            val rotation = when (exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED)) {
+            val rotation = when (exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_UNDEFINED
+            )) {
                 ExifInterface.ORIENTATION_ROTATE_90 -> 90
                 ExifInterface.ORIENTATION_ROTATE_180 -> 180
                 ExifInterface.ORIENTATION_ROTATE_270 -> 270
@@ -670,6 +692,7 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
         }
         return bitmap // Return original bitmap if no rotation is needed
     }
+
     @RequiresApi(Build.VERSION_CODES.O)
     private fun showBottomSheet() {
         val bottomSheetBinding = CameraBottomSheetBinding.inflate(layoutInflater)
@@ -682,7 +705,14 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
         camDialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         camDialog.setCancelable(true)
         val window = camDialog.window
-        window!!.setBackgroundDrawable(ColorDrawable(ContextCompat.getColor(requireContext() , R.color.GRAYCOLOR)))
+        window!!.setBackgroundDrawable(
+            ColorDrawable(
+                ContextCompat.getColor(
+                    requireContext(),
+                    R.color.GRAYCOLOR
+                )
+            )
+        )
         window.attributes.windowAnimations = R.style.DialogAnimation
         window.setGravity(Gravity.BOTTOM)
         camDialog.setContentView(bottomSheetBinding.root)
@@ -722,11 +752,13 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                         camera?.cameraControl?.enableTorch(true)
                         btnFlash.setImageDrawable(resources.getDrawable(R.drawable.ic_flashlight_off))
                     }
+
                     ImageCapture.FLASH_MODE_ON -> {
                         flashMode = ImageCapture.FLASH_MODE_OFF
                         camera?.cameraControl?.enableTorch(false)
                         btnFlash.setImageDrawable(resources.getDrawable(R.drawable.ic_flashlight_on))
                     }
+
                     else -> {
                         flashMode = ImageCapture.FLASH_MODE_AUTO
                     }
@@ -735,97 +767,14 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
         }
         camDialog.show()
 //        val ocrModelExecutor = OCRModelExecutor(requireContext())
-        lifecycleScope.launchWhenStarted {
-            viewModel.resultingBitmap.take(1).collectLatest { resultImage ->
-                camDialog.dismiss()
-                binding.btnRecapture.isEnabled = true
-                Log.d("MAIN ACTIV", resultImage.toString())
-                binding.progressBar.visible(false)
-                if (resultImage != null) {
-                    //btnOk.isEnabled = true
-                    bottomSheetBinding.progressBar.visibility = View.INVISIBLE
-//                    showOcrExceptionBtmDialog()
-                    if (resultImage.reading != null) {
-                        reading = "${resultImage.reading}"
-                        reading = if (reading.length > 3) {
-                            reading.slice(0 until 2) + "." + reading.slice(2 until reading.length)
-                        } else {
-                            reading.slice(0 until 1) + "." + reading.slice(1 until reading.length)
-                        }
-                        try {
-                            reading = BigDecimal(reading)
-                                .setScale(2, RoundingMode.DOWN)
-                                .toPlainString()
-                        } catch (e: NumberFormatException) {
-                            e.printStackTrace()
-                            reading = ""
-                        }
 
-                        try {
-                            while (reading.toFloat() > 1.0f) {
-                                reading = (reading.toFloat() / 10).toString()
-                            }
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-//                        reading = reading.toOneDecimalPoint()
-                        binding.radioGroup.isEnabled = true
-                    } else {
-//                        if(!ocrModelExecutor.checkBlur(bitmap!!)){
-//                            exception = "Image blur"
-//                        }
-                        reading = nrf
-                        binding.radioGroup.isChecked = false
-                        binding.radioGroup.isEnabled = false
-                    }
-                } else {
-                    Log.d("MAIN ACTIVITY", "result image is null")
-                    Toast.makeText(
-                        requireContext(),
-                        "Error: Unable to connect to AI-model",
-                        Toast.LENGTH_SHORT
-                    ).show()
-
-                    reading = nrf
-                }
-                binding.progressBar.visible(false)
-                binding.btnMdNext.isEnabled = true
-                binding.etReading.setText(reading)
-                if (reading != "Not Found") {
-                    binding.etReading.typeface = resources.getFont(R.font.digital_bold)
-                    binding.etReading.setTextColor(resources.getColor(R.color.green_400))
-                    binding.etReading.textSize = 35F
-//                    binding.etManualReading.setText(reading)
-                } else {
-                    binding.etReading.typeface = resources.getFont(R.font.montserrat_semibold)
-                    binding.tvOcrReadingTxt.boxStrokeColor = Color.RED
-                    binding.etReading.setTextColor(Color.RED)
-                    binding.etReading.textSize = 18F
-                    binding.radioGroup.isEnabled = false
-                }
-            }
-        }
     }
 
     /**
      * Creates or reinitializes the OCR model executor.
      * This method runs on a separate coroutine context and ensures that any existing OCR model is closed before creating a new one.
      */
-    private suspend fun createModelExecutor() {
-        mutex.withLock {
-            if (ocrModel != null) {
-                ocrModel!!.close()
-                ocrModel = null
-            }
-            try {
-//                ocrModel = OCRModelExecutor(this)
-                ocrModel = OCRModelExecutor(requireContext())
-                Log.d("Model ", "Model Instance created")
-            } catch (e: Exception) {
-                Log.e(MainActivity.TAG, "Fail to create OCRModelExecutor: ${e.message}")
-            }
-        }
-    }
+
 
     /**
      * Shows a bottom sheet dialog containing a list of exceptions or parameters.
@@ -904,45 +853,7 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
      *
      * @param originalPhoto The original photo file used for OCR processing.
      */
-    fun getReadingType(originalPhoto: File) {
 
-        try{
-            ocrModel?.recognizeType(bitmap!!, originalPhoto.path){ text,_ ->
-                binding.btnMdNext.isEnabled = true
-                try{
-                    activity?.deleteFile(originalPhoto.name)
-                } catch (e: IOException) { e.printStackTrace() }
-
-                val isMDPresent = text.contains("MD")
-                val isPFPresent = text.contains("PF")
-                readingTypeException = if (readingType == "PF" && isPFPresent) {
-//                    showParameterUi()
-                    binding.apply {
-                        tvReadingTypeTxt.visible(true)
-                        tvReadingType.visible(true)
-                        tvReadingType.text = readingType
-                    }
-                    ""
-                } else if (readingType == "PF" && isMDPresent) {
-                    val alertBuilder = AlertDialog.Builder(context)
-                    alertBuilder.setTitle(getString(R.string.parameters_mismatch))
-//                        .setMessage("Parameter expected $readingType but found ${it.toList()[0]}")
-                        .setMessage("दर्ज किया गया पैरामीटर आवश्यक पैरामीटर $readingType से मेल नहीं खाता. कृपया समीक्षा करें और आगे बढ़ने के लिए सही पैरामीटर दर्ज करें।")
-                        .setCancelable(false)
-                        .setPositiveButton("Ok", null)
-                        .show()
-                    "Parameters Mismatch"
-                } else {
-                    "Parameters Unavailable"
-                }
-            }
-        } catch (e: Exception){
-            binding.progressBar.visible(false)
-            binding.btnMdNext.isEnabled = true
-            e.printStackTrace()
-            readingTypeException = "Parameters Unavailable"
-        }
-    }
 
     private fun getParam(imageFile: File) {
         var timer: CountDownTimer? = null
@@ -970,10 +881,9 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
 
         val client = OkHttpClient.Builder()
             .connectTimeout(60, TimeUnit.SECONDS)
-            .readTimeout(60,TimeUnit.SECONDS)
-            .writeTimeout(60,TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
             .build()
-
 
 
         val imageRequestBody = imageFile.asRequestBody("image/png".toMediaTypeOrNull())
@@ -1005,13 +915,13 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                     if (it.isSuccessful) {
                         Log.d("Upload", "Upload successful: $responseBody")
                         // to check if the timer is out then only do the
-                        if(!isTimeOut){
+                        if (!isTimeOut) {
                             try {
 
                                 val jsonObject = JSONObject(responseBody)
                                 paramApiVal = jsonObject.getString("predicted_class")
 
-                                if(paramApiVal == "md"){
+                                if (paramApiVal == "md") {
                                     paramApiVal = "kw"
                                 }
                                 if (paramApiVal.isNotEmpty()) {
@@ -1026,7 +936,6 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                                 }
 
 
-
                             } catch (e: Exception) {
                                 Log.e("JSONParse_API1", "Error parsing reading from response", e)
                             }
@@ -1039,7 +948,11 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                     } else {
                         Log.e("Upload", "Upload failed - Code: ${it.code}, Body: $responseBody")
                         requireActivity().runOnUiThread {
-                            Toast.makeText(requireContext(), "Upload failed: ${it.code}", Toast.LENGTH_LONG).show()
+                            Toast.makeText(
+                                requireContext(),
+                                "Upload failed: ${it.code}",
+                                Toast.LENGTH_LONG
+                            ).show()
                         }
                     }
                 }
@@ -1050,6 +963,9 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
 
     override fun onResume() {
         super.onResume()
+        Log.d("KWH_FRAGMENT", "KWH Fragment viewCreated called")
+
+        (requireActivity() as MainActivity).checkEngine()
         val activity = activity as MainActivity
         activity.apply {
             checkDateTimeAutomatic()
@@ -1067,15 +983,69 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
 //        super.onStop()
 //    }
 
+    private fun showReading(readng: String) {
+        reading = readng
+
+        if (reading != "Not Found") {
+            reading = if (reading.length > 3) {
+                reading.slice(0 until 2) + "." + reading.slice(2 until reading.length)
+            } else {
+                reading.slice(0 until 1) + "." + reading.slice(1 until reading.length)
+            }
+            Log.e("READING", "READING BEFORE : $reading")
+            try {
+                reading = BigDecimal(reading)
+                    .setScale(2, RoundingMode.DOWN)
+                    .toPlainString()
+            } catch (e: NumberFormatException) {
+                e.printStackTrace()
+                reading = ""
+            }
+            Log.e("READING", "READING after : $reading")
+
+            try {
+                var value = BigDecimal(reading)
+
+                while (value > BigDecimal.ONE) {
+                    value = value.divide(BigDecimal.TEN)
+                }
+
+                reading = value.toPlainString()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            Log.e("READING", "READING final : $reading")
+            binding.etReading.setText(reading)
+            binding.apply {
+                radioGroup.isEnabled = true
+                etReading.typeface = resources.getFont(R.font.digital_bold)
+                etReading.setTextColor(resources.getColor(R.color.green_400))
+                etReading.textSize = 35F
+                etManualReading.setText(reading)
+                binding.btnMdNext.isEnabled = true
+                binding.progressBar.visible(false)
+            }
+        } else {
+            binding.apply {
+                radioGroup.isChecked = false
+                radioGroup.isEnabled = false
+                binding.btnMdNext.isEnabled = true
+                binding.progressBar.visible(false)
+                etReading.typeface = resources.getFont(R.font.montserrat_semibold)
+                tvOcrReadingTxt.boxStrokeColor = Color.RED
+                etReading.setTextColor(Color.RED)
+                etReading.textSize = 18F
+                binding.etReading.setText(reading)
+            }
+        }
+    }
+
     override fun onDestroyView() {
         super.onDestroyView()
 
         camera = null
         imageCapture = null
-        bitmap?.recycle()
         bitmap = null
-        ocrModel?.close()
-        ocrModel = null
         paramtimer?.cancel()
         paramtimer = null
     }

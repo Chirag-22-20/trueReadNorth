@@ -6,6 +6,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -39,6 +40,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.net.toFile
 import androidx.core.net.toUri
 import androidx.core.view.isVisible
@@ -57,13 +59,6 @@ import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.gson.Gson
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.label.ImageLabeling
-import com.google.mlkit.vision.label.defaults.ImageLabelerOptions
-import com.google.mlkit.vision.text.TextRecognition
-import com.google.mlkit.vision.text.TextRecognizer
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions
-import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.adapter.MenusAdapter
 import com.sujanix.truereadlink.data.local.entity.Meter
@@ -75,7 +70,7 @@ import com.sujanix.truereadlink.data.remote.response.SpoofResponse
 import com.sujanix.truereadlink.data.repository.UserRepository
 import com.sujanix.truereadlink.databinding.*
 import com.sujanix.truereadlink.ui.activity.MainActivity
-import com.sujanix.truereadlink.ui.view.SerialNumberBottomSheet
+//import com.sujanix.truereadlink.ui.view.SerialNumberBottomSheet
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.utils.*
 import com.sujanix.truereadlink.utils.ImageUtils.Companion.toBitmap
@@ -134,6 +129,12 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
      * The metering point used for focus and metering in camera capture.
      */
     private lateinit var point: MeteringPoint
+    private var apiResponseReceived = false
+    private var engineResponseReceived = false
+    private var engineReading: String? = null
+    private var engineResult: String? = null
+    private var readingTimeoutJob: Job? = null
+    private var isTimeOut = false
 
     /**
      * View binding for the fragment layout.
@@ -151,13 +152,14 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
     private var imageCapture: ImageCapture? = null
     private var bitmap: Bitmap? = null
     private var flashMode = ImageCapture.FLASH_MODE_OFF
-    private lateinit var recognizer: TextRecognizer
+//    private lateinit var recognizer: TextRecognizer
     private var connDialog: Dialog? = null
 
     private val inferenceThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val mainScope = MainScope()
     private val mutex = Mutex()
-    private var ocrModel: OCRModelExecutor? = null
+
+    //    private var ocrModel: OCRModelExecutor? = null
     private var reading = ""
     private var readingType = "KWH"
     private var uri: Uri? = null
@@ -169,6 +171,8 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
     private val File.size get() = if (!exists()) 0.0 else length().toDouble()
     private val File.sizeInKb get() = size / 1024
     private val File.sizeInMb get() = sizeInKb / 1024
+    private var uploadCall: Call? = null
+    private var paramCall: Call? = null
 
     private val myAdapter = MenusAdapter(this)
     private var dialog: BottomSheetDialog? = null
@@ -191,8 +195,8 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
     private var mrId = ""
     private var exceptionTemp = ""
     private var spoof: Boolean = false
-    private var isOflineMode : Boolean = false
-    private var meterType : String = ""
+    private var isOflineMode: Boolean = false
+    private var meterType: String = ""
 
     private var readingEmitt: String = ""
     private var isApi = ""
@@ -210,25 +214,22 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
     @Inject
     lateinit var repository: UserRepository
 
-    private val okHttpClient by lazy {
-        OkHttpClient.Builder()
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .build()
-    }
-
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+//        (requireActivity() as MainActivity).checkEngine()
+        Log.d("KWH_FRAGMENT", "KWH Fragment viewCreated called")
 
+        (requireActivity() as MainActivity).checkEngine()
         _binding = FragmentKwhBinding.bind(view)
 
         // instantiating the model instance in the start to avoid crash : ibshar
         lifecycleScope.launch(Dispatchers.IO) {
-            createModelExecutor()
+//            createModelExecutor()
         }
 
-        if(!isInternetAvailable(requireContext())) isOflineMode = true
+
+
+        if (!isInternetAvailable(requireContext())) isOflineMode = true
 
 
         val extra = (activity as MainActivity).intent.extras
@@ -257,16 +258,14 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
             onlyOneDot
         )
 
-
-        val readingArrLength = extra?.getStringArray("REQ_READING_VALUES")?.size
-
-        ltisPresent = extra?.getString("CATEGORY") == "LTIS-I (D)" || extra?.getString("CATEGORY") == "LTIS-II (D)"
+        ltisPresent =
+            extra?.getString("CATEGORY") == "LTIS-I (D)" || extra?.getString("CATEGORY") == "LTIS-II (D)"
         isNoManualCategoryPresent =
             ((extra?.getString("CATEGORY") == "IAS1" || extra?.getString("CATEGORY") == "LTIS" ||
                     extra?.getString("CATEGORY") == "HGN" || extra?.getString("CATEGORY") == "SS" ||
                     extra?.getString("CATEGORY") == "LTEV") && isSBPDCL)
         contractedLoad = extra?.getDouble("CONTRACTED_LOAD").toString() ?: "0"
-        recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+//        recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
         consumerNo = extra?.getString("CONSUMER_NO") ?: ""
         checkTrigger()
         mrId = extra?.getString("METER_READER_ID") ?: ""
@@ -281,7 +280,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
             }
         }
 
-        if(ltisPresent){
+        if (ltisPresent) {
             binding.radioGroup.visibility = View.GONE
         }
 
@@ -311,114 +310,80 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                     }
                     binding.btnNext.isEnabled = false
 
-                    lifecycleScope.launch(Dispatchers.IO) {
-
-                        val file = File(uri!!.path!!)
-
-                        Log.e("UPLOAD", "path=${file.absolutePath}")
-                        Log.e("UPLOAD", "exists=${file.exists()}")
+                    viewLifecycleOwner.lifecycleScope.launch {
+                        val file = withContext(Dispatchers.IO) {
+                            File(uri!!.path!!).also {
+                                Log.e("UPLOAD", "path=${it.absolutePath}")
+                                Log.e("UPLOAD", "exists=${it.exists()}")
+                            }
+                        }
+                        if (_binding == null) return@launch
                         binding.loadingOverlay.visibility = View.VISIBLE
                         uploadImageToApii(file)
                     }
-                        viewModel.pastStatusResponse.observe(viewLifecycleOwner) {
-                            when (it) {
-                                is Resource.Success -> {
-                                    pastReadingStatus = it.value.status == "Passed"
+                    viewModel.pastStatusResponse.observe(viewLifecycleOwner) {
+                        when (it) {
+                            is Resource.Success -> {
+                                pastReadingStatus = it.value.status == "Passed"
 //                    pastReadingStatus = true
-                                    Log.i("PASTSTATUS101", "STAUS: $pastReadingStatus")
-                                    if (pastReadingStatus == true) {
-                                        binding.apply {
-                                            btnNext.isEnabled = true
-                                            btnNext.isClickable = true
+                                Log.i("PASTSTATUS101", "STAUS: $pastReadingStatus")
+                                if (pastReadingStatus == true) {
+                                    binding.apply {
+                                        btnNext.isEnabled = true
+                                        btnNext.isClickable = true
 
-                                            Log.i("PASTSTATUS", pastReadingStatus.toString())
-                                            if (pastReadingStatus == false) {
-                                                if (!isOflineMode) {
-                                                    radioGroup.isEnabled = true
-                                                    radioGroup.isClickable = true
-                                                    radioGroup.changeColor(requireContext())
-                                                }
-                                            } else {
-                                                radioGroup.isEnabled = false
-                                                radioGroup.isClickable = false
+                                        Log.i("PASTSTATUS", pastReadingStatus.toString())
+                                        if (pastReadingStatus == false) {
+                                            if (!isOflineMode) {
+                                                radioGroup.isEnabled = true
+                                                radioGroup.isClickable = true
+                                                radioGroup.changeColor(requireContext())
                                             }
+                                        } else {
+                                            radioGroup.isEnabled = false
+                                            radioGroup.isClickable = false
                                         }
-                                    } else {
-                                        Log.i("PASTSTATUS101", "STAUS: $pastReadingStatus")
-                                        binding.apply {
-                                            btnNext.isEnabled = true
-                                            btnNext.isClickable = true
+                                    }
+                                } else {
+                                    Log.i("PASTSTATUS101", "STAUS: $pastReadingStatus")
+                                    binding.apply {
+                                        btnNext.isEnabled = true
+                                        btnNext.isClickable = true
 
-                                            Log.i("PASTSTATUS", pastReadingStatus.toString())
-                                            if (pastReadingStatus == false) {
-                                                if(!isOflineMode) {
-                                                    radioGroup.isEnabled = true
-                                                    radioGroup.isClickable = true
-                                                    radioGroup.changeColor(requireContext())
-                                                }
-                                            } else {
-                                                radioGroup.isEnabled = false
-                                                radioGroup.isClickable = false
+                                        Log.i("PASTSTATUS", pastReadingStatus.toString())
+                                        if (pastReadingStatus == false) {
+                                            if (!isOflineMode) {
+                                                radioGroup.isEnabled = true
+                                                radioGroup.isClickable = true
+                                                radioGroup.changeColor(requireContext())
                                             }
+                                        } else {
+                                            radioGroup.isEnabled = false
+                                            radioGroup.isClickable = false
                                         }
                                     }
                                 }
-
-                                else -> {
-                                    //pastReadingStatus = null
-                                }
                             }
+
+                            else -> {}
                         }
+                    }
 
                     isOflineMode = false
                 }
 
 
-
             }
-
-
-
 
 
         }
 
-//        val exceptions = (activity as MainActivity).getExceptionList()
-//        val adapter = ArrayAdapter(requireContext(), R.layout.drop_down_item, exceptions)
-//        val viewPager = parentFragment?.view?.findViewById<ViewPager2>(R.id.viewpager)
 
-
-        // temporarily commented by ibshar
-//        val allowManual =
-//            !isSBPDCL || (!ltisPresent && !pastReadingStatus && (contractedLoad.toDouble() < 7) || isSBPDCL && isNoManualCategoryPresent)
-//        Log.d("FATAL", "onViewCreated: $allowManual")
         binding.apply {
 
             radioGroup.changeColor(requireContext())
 
             tvCategory.text = extra?.getString("CATEGORY")
-
-//            if(readingArrLength!!>2){
-//                tvOcrReadingTxt.hint = getString(R.string.kwh_ocr_reading)
-//                (activity as MainActivity).supportActionBar?.title = "Kwh & Kvah Reading"
-//            }
-//            else{
-//                if (isReadingKwh == true) {
-//                    tvOcrReadingTxt.hint = getString(R.string.kwh_ocr_reading)
-//                    (activity as MainActivity).supportActionBar?.title = getString(R.string.kwh_reading)
-//                } else {
-//                    tvOcrReadingTxt.hint = getString(R.string.kvah_ocr_reading)
-//                    (activity as MainActivity).supportActionBar?.title = getString(R.string.kvah_reading)
-//                }
-//            }
-            // code before changes
-//            if (isReadingKwh == true) {
-//                tvOcrReadingTxt.hint = getString(R.string.kwh_ocr_reading)
-//                (activity as MainActivity).supportActionBar?.title = getString(R.string.kwh_reading)
-//            } else {
-//                tvOcrReadingTxt.hint = getString(R.string.kvah_ocr_reading)
-//                (activity as MainActivity).supportActionBar?.title = getString(R.string.kvah_reading)
-//            }
 
             if (isReadingKwhAndKvah) {
                 val count = 0
@@ -474,22 +439,24 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
             }
 
             btnNext.setOnClickListener {
-                if(reading == "Not Found" || reading.isNullOrEmpty()){
+                if (reading == "Not Found" || reading.isNullOrEmpty()) {
                     Toast.makeText(requireContext(), "Meter Not Found", Toast.LENGTH_LONG).show()
                     return@setOnClickListener
                 }
                 val prefs = requireContext().getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 var Kvahreading = ""
-                if(readingEmitt != etManualReading.text.toString()){Kvahreading = etManualReading.text.toString()}else{Kvahreading = readingEmitt}
+                if (readingEmitt != etManualReading.text.toString()) {
+                    Kvahreading = etManualReading.text.toString()
+                } else {
+                    Kvahreading = readingEmitt
+                }
 
                 prefs.edit().putString("KWH_Reading", Kvahreading).commit()
                 Log.i("PRINT METER TYPE", " $meterType")
                 readings.forEachIndexed { index, value ->
                     Log.d("READINGS", "[$index] = '$value'")
                 }
-                if(meterType == "analog"){
-
-
+                if (meterType == "analog") {
 
                     if (readings.contains("KVAH")) {
 
@@ -594,23 +561,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                         if (uri != null) {
 
                             if (kwhStatus == "Passed") {
-
-                                // older one working
-//                                val meter = Meter(
-//                                    meterStatus = meterStatus,
-//                                    imageKwhOrMd = uri.toString(),
-//                                    evOk = readingTypeException,
-//                                    readingKwh = reading,
-//                                    kwhStatus = kwhStatus,
-//                                    exceptions = exception,
-//                                    manual = reading,
-//                                    isKwhOrMD = "KWH",
-//                                    remark = mrRemark,
-//                                    abnormalities = exceptionTemp
-//                                )
-//                                Log.d("DbData" , meter.toString())
-//                                viewModel.tempMeterInsert(meter)
-
                                 if (readingEmitt.isEmpty()) {
                                     Log.d("CHECKING", "local")
                                     val meter = Meter(
@@ -658,7 +608,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                                 findNavController().navigate(R.id.kwhFragment)
 
                             } else {
-//                        if(exception != ""){
                                 if (etManualReading.text.toString().trim() != "") {
 //                                    var ocrReading = reading
                                     var ocrReading = ""
@@ -673,30 +622,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                                     var excep = exception
 
 
-                                    // used for the edgeCases
-
-//                            val edgeCase = ImageUtils.checkReading(
-//                                reading,
-//                                etManualReading.text.toString().trim()
-//                            )
-//                            when (edgeCase) {
-//                                "diff" -> {
-//                                    ocrReading = reading
-//                                    manReading = etManualReading.text.toString().trim()
-//                                    ocrStatus = kwhStatus
-//                                    excep = exception
-//                                }
-//                                "1_val_miss", "1_val_diff", "subs" -> {
-//                                    ocrReading = etManualReading.text.toString().trim()
-//                                    manReading = etManualReading.text.toString().trim()
-//                                    ocrStatus = "Passed"
-//                                    excep = ""
-//                                    updatedBy = "truereadlink_app,$reading,$kwhStatus,$exception"
-//                                }
-//                            }
-
-
-//                            viewModel.insertReadingData(consumerNo, ocrStatus, uri.toString(), ocrReading, manReading, excep, readingTypeException, meterStatus, "$mrRemark  $pastReadingStatus ")
                                     val meter = Meter(
                                         meterStatus = meterStatus,
                                         imageKwhOrMd = uri.toString(),
@@ -715,50 +640,22 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                                     )
                                     viewModel.tempMeterInsert(meter)
 
-
-
-
-//                            findNavController().navigate(
-//                                KwhFragmentDirections.actionKwhFragmentToMdFragment(
-//                                    allowManual
-//                                )
-//                            )
-//                                    findNavController().navigateUp()
-
                                     saveClickCountToPrefs(1)
                                     findNavController().popBackStack()
                                     findNavController().navigate(R.id.kwhFragment)
 
                                 } else tilManualReading.error =
                                     getString(R.string.enter_manual_reading)                             //showDialog( message = "Please enter reading manually.", context = requireContext())
-//                        } else tilAbnormalities.error = "Select Exception."            //showDialog(message = "Please select exception and enter reading manually.", context = requireContext())
+                                //showDialog(message = "Please select exception and enter reading manually.", context = requireContext())
                             }
                         } else showDialog(
                             message = getString(R.string.meter_image_to_proceed),
                             context = requireContext()
                         )
 
-                    }
-                    else if (nextButtonClicks == 1) {
+                    } else if (nextButtonClicks == 1) {
                         if (uri != null) {
                             if (kwhStatus == "Passed") {
-
-                                // older one commented
-
-//                                val meter = Meter(
-//                                    meterStatus = meterStatus,
-//                                    imageKwhOrMd = uri.toString(),
-//                                    evOk = readingTypeException,
-//                                    readingKwh = reading,
-//                                    kwhStatus = kwhStatus,
-//                                    exceptions = exception,
-//                                    manual = reading,
-//                                    isKwhOrMD = "KVAH",
-//                                    remark = mrRemark,
-//                                    abnormalities = exceptionTemp
-//                                )
-//                                Log.d("DbDataKVAH" , meter.toString())
-//                                viewModel.tempMeterInsert(meter)
 
                                 if (readingEmitt.isEmpty()) {
                                     val meter = Meter(
@@ -816,31 +713,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                                     var ocrStatus = kwhStatus
                                     var excep = exception
 
-
-                                    // used for the edgeCases
-
-//                            val edgeCase = ImageUtils.checkReading(
-//                                reading,
-//                                etManualReading.text.toString().trim()
-//                            )
-//                            when (edgeCase) {
-//                                "diff" -> {
-//                                    ocrReading = reading
-//                                    manReading = etManualReading.text.toString().trim()
-//                                    ocrStatus = kwhStatus
-//                                    excep = exception
-//                                }
-//                                "1_val_miss", "1_val_diff", "subs" -> {
-//                                    ocrReading = etManualReading.text.toString().trim()
-//                                    manReading = etManualReading.text.toString().trim()
-//                                    ocrStatus = "Passed"
-//                                    excep = ""
-//                                    updatedBy = "truereadlink_app,$reading,$kwhStatus,$exception"
-//                                }
-//                            }
-
-
-//                            viewModel.insertReadingData(consumerNo, ocrStatus, uri.toString(), ocrReading, manReading, excep, readingTypeException, meterStatus, "$mrRemark  $pastReadingStatus ")
                                     val meter = Meter(
                                         meterStatus = meterStatus,
                                         imageKwhOrMd = uri.toString(),
@@ -858,11 +730,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                                         consumerNo = consumerNo
                                     )
                                     viewModel.tempMeterInsert(meter)
-//                            findNavController().navigate(
-//                                KwhFragmentDirections.actionKwhFragmentToMdFragment(
-//                                    allowManual
-//                                )
-//                            )
+//
                                     resetClickCountInPrefs()
                                     findNavController().navigateUp()
                                 } else tilManualReading.error =
@@ -879,21 +747,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                     if (uri != null) {
                         if (kwhStatus == "Passed") {
 
-                            // older one commented
-//                            val meter = Meter(
-//                                meterStatus = meterStatus,
-//                                imageKwhOrMd = uri.toString(),
-//                                evOk = readingTypeException,
-//                                readingKwh = reading,
-//                                kwhStatus = kwhStatus,
-//                                exceptions = exception,
-//                                manual = reading,
-//                                isKwhOrMD = "KWH",
-//                                remark = mrRemark,
-//                                abnormalities = exceptionTemp
-//                            )
-//                            Log.d("DbData" , meter.toString())
-//                            viewModel.tempMeterInsert(meter)
 
                             if (readingEmitt.isEmpty()) {
                                 Log.d("CHECKING", "local")
@@ -937,7 +790,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                             findNavController().navigateUp()
 
                         } else {
-//                        if(exception != ""){
                             if (etManualReading.text.toString().trim() != "") {
 //                                var ocrReading = reading
 
@@ -953,31 +805,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                                 var ocrStatus = kwhStatus
                                 var excep = exception
 
-
-                                // used for the edgeCases
-
-//                            val edgeCase = ImageUtils.checkReading(
-//                                reading,
-//                                etManualReading.text.toString().trim()
-//                            )
-//                            when (edgeCase) {
-//                                "diff" -> {
-//                                    ocrReading = reading
-//                                    manReading = etManualReading.text.toString().trim()
-//                                    ocrStatus = kwhStatus
-//                                    excep = exception
-//                                }
-//                                "1_val_miss", "1_val_diff", "subs" -> {
-//                                    ocrReading = etManualReading.text.toString().trim()
-//                                    manReading = etManualReading.text.toString().trim()
-//                                    ocrStatus = "Passed"
-//                                    excep = ""
-//                                    updatedBy = "truereadlink_app,$reading,$kwhStatus,$exception"
-//                                }
-//                            }
-
-
-//                            viewModel.insertReadingData(consumerNo, ocrStatus, uri.toString(), ocrReading, manReading, excep, readingTypeException, meterStatus, "$mrRemark  $pastReadingStatus ")
                                 val meter = Meter(
                                     meterStatus = meterStatus,
                                     imageKwhOrMd = uri.toString(),
@@ -995,11 +822,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                                     consumerNo = consumerNo
                                 )
                                 viewModel.tempMeterInsert(meter)
-//                            findNavController().navigate(
-//                                KwhFragmentDirections.actionKwhFragmentToMdFragment(
-//                                    allowManual
-//                                )
-//                            )
                                 findNavController().navigateUp()
                             } else tilManualReading.error =
                                 getString(R.string.enter_manual_reading)                             //showDialog( message = "Please enter reading manually.", context = requireContext())
@@ -1023,30 +845,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                 tilManualReading.visible(false)
             }
 
-//            radioGroup.setOnCheckedChangeListener { _, isChecked ->
-//                radioGroup.changeColor(requireContext())
-//                if (!isChecked) {
-////                    etManualReading.setText("")
-//                    if (isSBPDCL && contractedLoad.toDouble() < 7 && !pastReadingStatus /*&& !ltisPresent*/) {
-//                        tvAttemptsInfo.visible(true)
-//                    }
-//                    if (!isSBPDCL || (!pastReadingStatus && (attempts == 3))
-////                    if (!isSBPDCL || (!ltisPresent && !pastReadingStatus && (contractedLoad.toDouble() < 7) && (attempts == 3))
-////                        || (isSBPDCL && !pastReadingStatus && !isNoManualCategoryPresent && (attempts == 3))
-//                    ) {
-//                        tilAbnormalities.visible(true)
-//                        tilManualReading.visible(true)
-//                    }else {
-//                        if(attempts == 3)
-//                            showManualReadingBottomSheet()
-//                    }
-//                    radioGroup.isEnabled = false
-//                } else {
-//                    tilAbnormalities.visible(false)
-//                    tilManualReading.visible(false)
-//                }
-//            }
-
             radioGroup.setOnCheckedChangeListener { _, isChecked ->
                 radioGroup.changeColor(requireContext())
                 if (!isChecked) {
@@ -1058,57 +856,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                     tilManualReading.visible(false)
 
                 }
-
-
-//                if(manualAllowed){
-//                    radioGroup.isEnabled = false
-//                    radioGroup.isClickable = false
-//
-//                }else{
-//                    if(attempts>=3 && pastReadingStatus == false){
-//
-//                        Log.d("RADGRR" , "$attempts ,$pastReadingStatus")
-//                        radioGroup.isEnabled = true
-//                        radioGroup.isClickable = true
-//
-//                        radioGroup.changeColor(requireContext())
-////                        showManualReadingBottomSheet()
-//
-//                        if (!isChecked) {
-//                            tilAbnormalities.visible(true)
-//                            tilManualReading.visible(true)
-////                    etManualReading.setText("")
-//
-//                            //commented foe now ibshar
-////                    if (isSBPDCL && contractedLoad.toDouble() < 7 && !pastReadingStatus /*&& !ltisPresent*/) {
-////                        tvAttemptsInfo.visible(true)
-////                    }
-//
-////                    if (!isSBPDCL || (!pastReadingStatus && (attempts == 3))
-//////                    if (!isSBPDCL || (!ltisPresent && !pastReadingStatus && (contractedLoad.toDouble() < 7) && (attempts == 3))
-//////                        || (isSBPDCL && !pastReadingStatus && !isNoManualCategoryPresent && (attempts == 3))
-////                    ) {
-////                        tilAbnormalities.visible(true)
-////                        tilManualReading.visible(true)
-////                    }else {
-////                        if(attempts == 3)
-////                            showManualReadingBottomSheet()
-////                    }
-////                    radioGroup.isEnabled = false
-//
-//
-//                        } else {
-//                            tilAbnormalities.visible(false)
-//                            tilManualReading.visible(false)
-//                        }
-//                    }else{
-//                        radioGroup.isChecked = true
-//                        radioGroup.isEnabled = false
-//                        radioGroup.isClickable = false
-//                    }
-//                }
-
-
             }
 
 
@@ -1125,17 +872,9 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
             btnRecapture.setOnClickListener {
 
                 retakeImage()
-//                if (!isSBPDCL || (!ltisPresent && !pastReadingStatus && (contractedLoad.toDouble() < 7) && (attempts == 3))
-//                if ((isSBPDCL && !pastReadingStatus && (attempts == 3)) /*|| (!ltisPresent && !pastReadingStatus && (attempts == 3))*/
-////                        || (isSBPDCL && !pastReadingStatus && !isNoManualCategoryPresent && (attempts == 3))
-//                ) {
-//                    tilAbnormalities.visible(true)
-//                    tilManualReading.visible(true)
-//                    radioGroup.isChecked = false
-//                } else retakeImage()
+
             }
         }
-//        checkTrigger()
     }
 
     /**
@@ -1155,6 +894,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
             NetworkCapabilities.NET_CAPABILITY_VALIDATED
         )
     }
+
     @SuppressLint("UnsafeOptInUsageError")
     private fun startCamera() {
 
@@ -1194,7 +934,8 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                 .build()
             try {
                 cameraProvider.unbindAll()
-                camera = cameraProvider.bindToLifecycle(this@KwhFragment, cameraSelector, useCases)
+                camera =
+                    cameraProvider.bindToLifecycle(viewLifecycleOwner, cameraSelector, useCases)
                 camera?.cameraControl!!.setLinearZoom(0.2.toFloat())
                 camera?.cameraControl!!.startFocusAndMetering(
                     FocusMeteringAction.Builder(
@@ -1223,7 +964,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
         binding.apply {
 
             if (attempts >= 3 && pastReadingStatus == false) {
-                if(!isOflineMode) {
+                if (!isOflineMode) {
                     if (mrId !in restrictedMrIds) {
                         radioGroup.isEnabled = true
                         radioGroup.isClickable = true
@@ -1253,6 +994,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
             outputOptions, ContextCompat.getMainExecutor(requireContext()),
             object : ImageCapture.OnImageSavedCallback, ImageCapture.OnImageCapturedCallback() {
                 override fun onError(exception: ImageCaptureException) {
+                    if (!isAdded || _binding == null) return
                     Log.e(MainActivity.TAG, "Photo capture failed: ${exception.message}", exception)
 //                    ivKwh.snackbar("Photo capture failed: ${exception.message}")
                     Toast.makeText(requireContext(), "${exception.message}", Toast.LENGTH_SHORT)
@@ -1269,6 +1011,8 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                 }
 
                 override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+                    if (!isAdded || _binding == null) return
+
                     val savedUri = Uri.fromFile(photoFile)
                     val msg = "Photo captured succeeded: $savedUri"
 
@@ -1280,11 +1024,86 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                         out.flush()
                         out.fd.sync()
                     }
+                    val imageUri = FileProvider.getUriForFile(
+                        requireContext(),
+                        "${requireContext().packageName}.fileprovider",
+                        jpegFile
+                    )
+                    requireContext().grantUriPermission(
+                        "com.sujanix.trueread.engine",
+                        imageUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                    apiResponseReceived = false
+                    engineResponseReceived = false
+                    engineReading = null
+                    readingEmitt = ""
+                    isTimeOut = false
+
+                    (requireActivity() as MainActivity).sendImageToEngine(
+                        imageUri.toString()
+                    ) { result ->
+
+                        Log.d("ENGINE_RESULT", "======================")
+                        Log.d("ENGINE_RESULT", "ENGINE RETURNED: $result")
+                        Log.d("ENGINE_RESULT", "======================")
+
+                        engineResponseReceived = true
+                        engineResult = result
+
+                        val response = com.sujanix.truereadlink.service.EngineReadingResponse.parse(result)
+                        Log.d("ENGINE_RESULT", "Parsed response=$response")
+                        engineReading = response?.takeIf { it.hasReading }?.reading ?: nrf
+                        meterStatus = if (response?.hasReading == true) "YES" else "NO"
+                        spoof = response?.spoof == true
+                        exception = if (spoof) "Image Spoofed" else ""
+                        exceptionTemp = exception
+
+                        requireActivity().runOnUiThread {
+                            if (!isAdded || _binding == null) {
+                                return@runOnUiThread
+                            }
+
+                            binding.tvMeterStatusTxt.visible(true)
+                            binding.tvMeterStatus.visible(true)
+                            binding.tvContractedLoadTxt.visible(true)
+                            binding.tvContractedLoad.visible(true)
+                            binding.tvContractedLoad.text = contractedLoad
+
+                            if (meterStatus == "YES") {
+                                binding.tvMeterStatus.background = ContextCompat.getDrawable(
+                                    requireContext(),
+                                    R.drawable.btn_background_green
+                                )
+                                binding.tvMeterStatus.text = getString(R.string.meter_found)
+                            } else {
+                                binding.tvMeterStatus.background = ContextCompat.getDrawable(
+                                    requireContext(),
+                                    R.drawable.btn_background_red
+                                )
+                                binding.tvMeterStatus.text = getString(R.string.meter_not_found)
+                            } // Exception if (!isAnalogMeter) { binding.ACTExceptions.setText(exception) }
+
+
+                        }
+                    }
+                    if (isTimeOut &&
+                        !apiResponseReceived &&
+                        !engineReading.isNullOrBlank()
+                    ) {
+
+                        Log.d(
+                            "ENGINE_RESULT",
+                            "API unavailable. Using Engine reading: $engineReading"
+                        )
+
+                        useEngineReading(engineReading!!)
+                    }
                     val bitmap = BitmapFactory.decodeFile(jpegFile.absolutePath)
 
                     if (bitmap != null) {
                         val invalid = isUniformImage(bitmap)
-                        if(invalid){
+                        if (invalid) {
                             runOnUiThread {
                                 Toast.makeText(
                                     requireContext(),
@@ -1305,7 +1124,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                     viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                         getParam(jpegFile)
                     }
-                    lifecycleScope.launch(Dispatchers.IO) {
+                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
                         uploadImageToApii(jpegFile)
                     }
 
@@ -1346,17 +1165,12 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                         }
                     }
 
-//                    bitmap = ImageUtils.correctSkew(savedUri)
                     val cacheFile = copyNsaveImageInCache()
-//                    showAiConnectivityDialog(cacheFile)
                     loadImageWithGlide(savedUri)
-//                    ivKwh.setImageBitmap(bitmap)
-//                    runOcr()
                 }
 
             })
     }
-
 
 
     /**
@@ -1396,8 +1210,9 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 
         return stdDev < 15
     }
-    private fun loadImageWithGlide(savedUri: Uri?) {
 
+    private fun loadImageWithGlide(savedUri: Uri?) {
+        if (_binding == null) return
         Glide.with(this@KwhFragment)
             .asBitmap()
             .load(savedUri)
@@ -1409,6 +1224,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                     target: Target<Bitmap>?,
                     isFirstResource: Boolean,
                 ): Boolean {
+                    if (_binding == null || !isAdded) return false
                     Toast.makeText(
                         requireContext(),
                         getString(R.string.image_load_error),
@@ -1427,45 +1243,24 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                     bitmap = resource!!
 
                     CoroutineScope(Dispatchers.IO).launch {
-//                        createModelExecutor()
-
-//                        val serialBmp = try {
-//                            ocrModel?.detectSerialNumber(resource)
-//                        } catch (e: Exception){
-//                            Log.d(TAG, "onResourceReady: $e")
-//                            resource
-//                        }
-
-//                        val serialBmp = ocrModel?.detectSerialNumber(resource)
 
                         Handler(Looper.getMainLooper()).post {
                             // write your code here
+                            if (_binding == null) return@post
                             binding.ivKwh.setImageBitmap(bitmap)
-//                            val serialNoBottomSheet = SerialNumberBottomSheet(requireContext(), resource, ocrModel).apply {
-//                                show()
-//                            }
-                        }
-//                        ocrModel?.recognizeSerialNumber(serialBmp!!) { serialNumber, bmp ->
-//                            Log.d("OCRModelExecutor", "onResourceReady: $serialNumber")
-////                            binding.ivKwh.setImageBitmap(bmp)
-//                            val serialNoBottomSheet = SerialNumberBottomSheet(requireContext(), bmp, ocrModel).apply {
-//                                show()
-//                            }
-//                        }
-                    }
 
+                        }
+
+                    }
+                    if (_binding == null) return true
 //                    binding.ivKwh.setImageBitmap(bitmap)
 
-                    runOcr()
+//                    runOcr()
                     binding.progressBar.visible(true)
                     FileOutputStream(photoFile).use { fos ->
                         bitmap?.compress(Bitmap.CompressFormat.PNG, 100, fos)
                     }
                     if (!isSBPDCL) binding.radioGroup.isClickable = true
-//                     val rotation = abs(ImageUtils.getRotationCompensation(requireActivity()) - 90)
-//                     Log.d("FATAL", "imageSaved: $rotation ")
-//                     bitmap = bitmap.rotate(rotation.toFloat())
-//                     ivKwh.setImageBitmap(bitmap)
 
                     return true
                 }
@@ -1489,77 +1284,9 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
      *
      * @param cacheFile The file used for checking AI connectivity.
      */
-    private fun showAiConnectivityDialog(cacheFile: File) {
-        connDialog = Dialog(requireContext())
-        var connDialogBinding: AiConnectivityDialogBinding? =
-            AiConnectivityDialogBinding.inflate(layoutInflater)
-        connDialog?.requestWindowFeature(Window.FEATURE_NO_TITLE)
-        connDialog?.setCancelable(false)
-        val window = camDialog.window
-        window!!.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-        window.attributes.windowAnimations = R.style.DialogAnimation
-        window.setGravity(Gravity.CENTER)
-        connDialog?.setContentView(connDialogBinding?.root!!)
-        connDialog?.show()
-
-        connDialogBinding?.connectivityAnim?.addAnimatorListener(
-            object : Animator.AnimatorListener {
-
-                override fun onAnimationStart(p0: Animator) {
-                    val originalImageBitmap = BitmapFactory.decodeFile(cacheFile.path)
-                    Log.d(
-                        "BLUR",
-                        "onAnimationEnd: ${ImageUtils.isBlurredImage(originalImageBitmap)}"
-                    )
-                    exception =
-                        if (ImageUtils.isBlurredImage(originalImageBitmap)) "Image blur" else ""
-//                    getReadingType(cacheFile)
-                }
-
-                override fun onAnimationEnd(p0: Animator) {
-                    if (!isAnalogMeter) {
-                        connDialog?.dismiss()
-                        connDialog = null
-                        connDialogBinding = null
-                    }
-                }
-
-                override fun onAnimationCancel(p0: Animator) {}
-
-                override fun onAnimationRepeat(p0: Animator) {}
-            }
-        )
-    }
-
     /**
      * Runs Optical Character Recognition (OCR) on the captured image.
      */
-
-
-    private fun runOcr() {
-
-        // commented to avoid the crash
-//        mainScope.async(inferenceThread) { createModelExecutor() }
-
-        lifecycleScope.launch(Dispatchers.IO) {
-            mutex.withLock {
-                if (ocrModel != null) {
-                    bitmap = bitmap?.copy(Bitmap.Config.ARGB_8888, true)
-
-//                    bitmap = Bitmap.createScaledBitmap(bitmap, 320, 320, true)
-                    Log.d("FATAL", "runOcr: HELLO WORLD")
-                    viewModel.onApplyModel(requireContext(), bitmap!!, ocrModel, inferenceThread)
-                    //ocrModel!!.execute(bitmap)
-
-                } else {
-                    Log.d(
-                        MainActivity.TAG,
-                        "Skipping running OCR since the ocrModel has not been properly initialized ..."
-                    )
-                }
-            }
-        }
-
 
 
 //        mainScope.async(inferenceThread) {
@@ -1580,7 +1307,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 //                }
 //            }
 //        }
-    }
+
 
     /**
      * Displays a bottom sheet dialog for camera interactions and processing.
@@ -1618,20 +1345,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
         window.setGravity(Gravity.BOTTOM)
         camDialog.setContentView(bottomSheetBinding.root)
         Log.d("FATAL", "showBottomSheet: alsdfj")
-        //bottomSheetBinding.textView.setText("Its Working")
-
-
-//        if ((activity as MainActivity).allPermissionsGranted()) {
-//            startCamera()
-//        }
-//
-//        else {
-//            ActivityCompat.requestPermissions(
-//                requireActivity(),
-//                MainActivity.REQUIRED_PERMISSIONS,
-//                MainActivity.REQUEST_CODE_PERMISSIONS
-//            )
-//        }
 
 
         startCamera()
@@ -1676,217 +1389,24 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
         }
         camDialog.show()
 
-        // working  one
-//        lifecycleScope.launchWhenStarted {
+//        viewLifecycleOwner.lifecycleScope.launchWhenStarted {
+//
 //            viewModel.resultingBitmap.take(1).collectLatest { resultImage ->
 //                Log.d("FATAL", "showBottomSheet: $resultImage")
-//                Handler(Looper.getMainLooper()).post {
-//                    // write your code here
-//                    bottomSheetBinding.progressBar.visible(false)
-//                    camDialog.dismiss()
-//                    binding.btnRecapture.isEnabled = true
-//                    binding.tvAttemptsInfo.text =
-//                        "अगर पिछला प्रयास असफल रहा तो आपको ${3 - attempts} प्रयास के बाद मैन्युअल का विकल्प मिलेगा।"
-//                    binding.progressBar.visible(false)
-//                    if (resultImage != null) {
-//                        if(isAnalogMeter) {
-//                            MainActivity.getAnalogReading(
-//                                photoFile!!,
-//                                connDialog!!
-//                            ) { reading ->
-//                                showReading(reading)
-//                            }
-//                        }
-//                        bottomSheetBinding.progressBar.visible(false)
-//                        showOcrExceptionBtmDialog()
-//                        if (resultImage.reading != null) {
-////                            getReadingType(bitmap)
 //
-//                            exception = if(exception == "Image blur"){
-//                                "Image blur"
-//                            } else {
-//                                if(!ocrModel!!.checkMeterDirty(bitmap!!)) {
-//                                    "Meter Dirty"
-//                                } else {
-//                                    "No Exception Found"
-//                                }
-//                            }
-//                            exceptionTemp = exception
-//                            binding.radioGroup.isChecked = true
-//                            if (ocrModel?.classifyImage(bitmap!!) == true) {
-//                                meterStatus = "YES"
+//                if (resultImage!!.parameter != null) {
 //
-//                                binding.apply {
-//                                    tvMeterStatusTxt.visible(true)
-//                                    tvMeterStatus.visible(true)
-//                                    tvContractedLoadTxt.visible(true)
-//                                    tvContractedLoad.visible(true)
-//                                    tvContractedLoad.text = contractedLoad
-//                                    tvMeterStatus.background = ContextCompat.getDrawable(
-//                                        requireContext(),
-//                                        R.drawable.btn_background_green
-//                                    )
-//                                    tvMeterStatus.text = getString(R.string.meter_found)
-//                                }
-//                                if (spoofTrigger)
-//                                    checkSpoof(photoFile!!)
+//                    paramValue = resultImage!!.parameter.toString()
 //
-//                            } else {
-//                                dialog?.dismiss()
-//                                if (isSBPDCL && attempts >= 3) {
-//                                    val alertBuilder = AlertDialog.Builder(context)
-//                                    alertBuilder.setTitle(getString(R.string.exit_app_title))
-//                                        .setMessage(getString(R.string.exit_app_message))
-//                                        .setCancelable(false)
-//                                        .setPositiveButton(getString(R.string.exit)) { box, id ->
-//                                            (activity as MainActivity).apply {
-//                                                setResult(Activity.RESULT_CANCELED)
-//                                                finish()
-//                                            }
-//                                        }
-//                                    alertBuilder.show()
-//                                } else {
-////
-//                                    binding.apply {
-//                                        tvMeterStatusTxt.visible(true)
-//                                        tvMeterStatus.visible(true)
-//                                        tvContractedLoadTxt.visible(true)
-//                                        tvContractedLoad.visible(true)
-//                                        tvContractedLoad.text = contractedLoad
-//                                        tvMeterStatus.background = ContextCompat.getDrawable(
-//                                            requireContext(),
-//                                            R.drawable.btn_background_red
-//                                        )
-//                                        tvMeterStatus.text = getString(R.string.meter_not_found)
-//                                    }
-//                                    meterStatus = "NO"
-//                                }
-//                            }
-//                            Log.d(MainActivity.TAG, resultImage.executionLog)
-////                            reading = "${resultImage.reading}"
-//                            reading = removeDecimalFromReading(resultImage.reading!!)
-////                            getReadingType()
-//                            binding.radioGroup.isEnabled = true
-//
-//                        } else {
-//                            exception = if(exception == "Image blur"){
-//                                "Image blur"
-//                            } else {
-//                                if(!ocrModel!!.checkMeterDirty(bitmap!!)) {
-//                                    "Meter Dirty"
-//                                } else {
-//                                    "No Exception Found"
-//                                }
-//                            }
-//                            exceptionTemp = exception
-//                            binding.progressBar.visible(false)
-//                            if (attempts < 3) {
-//
-//                                if (!ocrModel?.classifyImage(bitmap!!)!!) {
-//                                    dialog?.dismiss()
-//                                    binding.apply {
-//                                        tvMeterStatusTxt.visible(true)
-//                                        tvMeterStatus.visible(true)
-//                                        tvContractedLoadTxt.visible(true)
-//                                        tvContractedLoad.visible(true)
-//                                        tvContractedLoad.text = contractedLoad
-//                                        tvMeterStatus.background = ContextCompat.getDrawable(
-//                                            requireContext(),
-//                                            R.drawable.btn_background_red
-//                                        )
-//                                        tvMeterStatus.text = getString(R.string.not_found)
-//                                    }
-//                                    meterStatus = "NO"
-//
-//                                } else {
-//                                    if (spoofTrigger)
-//                                        checkSpoof(photoFile!!)
-////                                    getReadingType()
-//                                    binding.apply {
-//                                        tvMeterStatusTxt.visible(true)
-//                                        tvMeterStatus.visible(true)
-//                                        tvContractedLoadTxt.visible(true)
-//                                        tvContractedLoad.visible(true)
-//                                        tvContractedLoad.text = contractedLoad
-//                                        tvMeterStatus.background = ContextCompat.getDrawable(
-//                                            requireContext(),
-//                                            R.drawable.btn_background_green
-//                                        )
-//                                        tvMeterStatus.text = getString(R.string.meter_found)
-//                                    }
-//                                    meterStatus = "YES"
-//                                }
-//                            } else {
-//                                if ((isSBPDCL && ltisPresent) ||
-//                                    (isSBPDCL && pastReadingStatus && (contractedLoad.toDouble() < 7))
-////                                    || (isSBPDCL && (contractedLoad.toDouble() > 7))
-//                                ) {
-//                                    dialog?.dismiss()
-//                                    val alertBuilder = AlertDialog.Builder(context)
-//                                    alertBuilder.setTitle(getString(R.string.exit_app_title))
-//                                        .setMessage(getString(R.string.exit_app_message))
-//                                        .setCancelable(false)
-//                                        .setPositiveButton(getString(R.string.exit)) { box, id ->
-//                                            (activity as MainActivity).apply {
-//                                                setResult(Activity.RESULT_CANCELED)
-//                                                finish()
-//                                            }
-//                                        }
-//                                    alertBuilder.show()
-//                                } else {
-//                                    binding.apply {
-//                                        tilAbnormalities.visible(true)
-//                                        tilManualReading.visible(true)
-//                                    }
-//                                }
-//                            }
-//                            checkCameraObstruction = ImageUtils.checkCameraObstruction(bitmap!!, 10.0)
-//                            if(checkCameraObstruction){
-//                                meterStatus += " and camera blocked"
-//                            }
-//                            Log.d("FATAL", "showBottomSheet: $meterStatus")
-//                            reading = nrf
-////                            if (!isAnalogMeter) {
-////                            binding.radioGroup.isChecked = false
-////                            radioGroup.isEnabled = false
-////                            }
-//                        }
-//                    } else {
-//                        Log.d("MAIN ACTIVITY", "result image is null")
-//                        Toast.makeText(
-//                            requireContext(),
-//                            "Error: Unable to connect to AI-model",
-//                            Toast.LENGTH_SHORT
-//                        ).show()
-//                        reading = nrf
+//                    if (paramValue == "md") {
+//                        paramValue = "kw"
 //                    }
 //
-//                    binding.etReading.setText(reading)
-////                    if(meterStatus == "YES") {
-////
-////                    }
-////                    else {
-////                        binding.etReading.setText(getString(R.string.meter_not_found))
-//////                        binding.etManualReading.setText("")
-////                    }
-//                    if(!isAnalogMeter)
-//                        showReading(reading)
-//                    binding.apply {
-//                        btnNext.isEnabled = true
-//                        ACTExceptions.setText(exception)
-//                    }
 //                }
-//            }
-//        }
-
-//        lifecycleScope.launchWhenStarted {
 //
-//            viewModel.resultingBitmap.take(1).collectLatest { resultImage ->
-//                Log.d("FATAL", "showBottomSheet: $resultImage")
 //                Handler(Looper.getMainLooper()).post {
-//                    // write your code here
-//                    // commneted for now
-////                    bottomSheetBinding.progressBar.visible(false)
+//                    if (_binding == null || !isAdded) return@post
+//
 //                    camDialog.dismiss()
 //                    binding.btnRecapture.isEnabled = true
 //                    binding.tvAttemptsInfo.text =
@@ -1894,7 +1414,8 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 //                    // commneted for now
 ////                    binding.progressBar.visible(false)
 //                    if (resultImage != null) {
-//                        if(isAnalogMeter) {
+//                        Log.d("GOING", "reesult image not null")
+//                        if (isAnalogMeter) {
 //                            MainActivity.getAnalogReading(
 //                                photoFile!!,
 //                                connDialog!!
@@ -1903,31 +1424,19 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 ////                                showReading(reading)
 //                            }
 //                        }
-//                        // commneted for now
-////                        bottomSheetBinding.progressBar.visible(false)
 //
-//                        // temporary commnet now
-////                        showOcrExceptionBtmDialog()
 //
-//                        if (resultImage.reading != null) {
-////                            getReadingType(bitmap)
+//                        if (engineReading != null) {
 //
-////                            exception = if(exception == "Image blur"){
-////                                "Image blur"
-////                            }
-////                            else {
-////                                // commnent for now
-////                                if(!ocrModel!!.checkMeterDirty(bitmap!!)) {
-////                                    "Meter Dirty"
-////                                } else {
-////                                    "No Exception Found"
-////                                }
-////                            }
 //                            exceptionTemp = exception
 //                            //commented for testing now
 //                            binding.radioGroup.isChecked = true
-//
-//                            if (ocrModel?.classifyImage(bitmap!!) == true) {
+//                            Log.d("ISMETER", "engineResult = [$engineResult]")
+//                            val parts = engineResult?.split("|")
+//                            val isMeterFound = parts?.getOrNull(0) == "METER_FOUND"
+//                            Log.d("ISMETER", isMeterFound.toString())
+//                            if (isMeterFound) {
+//                                Log.d("ISMETER12", isMeterFound.toString())
 //                                meterStatus = "YES"
 //
 //                                binding.apply {
@@ -1942,23 +1451,22 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 //                                    )
 //                                    tvMeterStatus.text = getString(R.string.meter_found)
 //                                }
-//                                if (spoofTrigger)
-//                                    checkSpoof(photoFile!!)
+//                                if (spoofTrigger) {
+////                                    checkSpoof(photoFile!!)
+//                                    Log.i("SPOOFCHECK", photoFile.toString())
+//                                    val bitmap = BitmapFactory.decodeFile(photoFile!!.absolutePath)
+//                                    checkSpoof(photoFile!!) { isSpoof ->
+//                                        if (isSpoof) {
+//                                            spoof = true
+//
+//                                        }
+//                                    }
+//                                }
 //
 //                            } else {
 //                                dialog?.dismiss()
 //                                if (isSBPDCL && attempts >= 3) {
-//                                    val alertBuilder = AlertDialog.Builder(context)
-//                                    alertBuilder.setTitle(getString(R.string.exit_app_title))
-//                                        .setMessage(getString(R.string.exit_app_message))
-//                                        .setCancelable(false)
-//                                        .setPositiveButton(getString(R.string.exit)) { box, id ->
-//                                            (activity as MainActivity).apply {
-//                                                setResult(Activity.RESULT_CANCELED)
-//                                                finish()
-//                                            }
-//                                        }
-//                                    alertBuilder.show()
+//
 //                                } else {
 //
 //                                    binding.apply {
@@ -1979,27 +1487,28 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 //
 //                            Log.d(MainActivity.TAG, resultImage.executionLog)
 //                            reading = "${resultImage.reading}"
-//                            //reading = removeDecimalFromReading(resultImage.reading!!)
-////                            getReadingType()
-//                            val dur = (System.currentTimeMillis() - time)/1000
-//                            Log.d("TIMEANIMEND" , dur.toString())
-//                            Toast.makeText(requireContext(), "$dur Seconds", Toast.LENGTH_SHORT).show()
+//
+//                            val dur = (System.currentTimeMillis() - time) / 1000
+//                            Log.d("TIMEANIMEND", dur.toString())
+//                            Toast.makeText(requireContext(), "$dur Seconds", Toast.LENGTH_SHORT)
+//                                .show()
 //                            binding.radioGroup.isEnabled = true
 //                        } else {
-//                            exception = if(exception == "Image blur"){
-//                                "Image blur"
+//                            Log.d("ISMETER", "engineResult = [$engineResult]")
+//                            val parts = engineResult?.split("|")
+//                            val isMeterFound = parts?.getOrNull(0) == "METER_FOUND"
+//                            val isMeterDirty = parts?.getOrNull(1) == "METER_DIRTY"
+//                            Log.d("ISMETER", isMeterFound.toString())
+//                            exception = if (isMeterDirty) {
+//                                "Meter Dirty"
 //                            } else {
-//                                if(!ocrModel!!.checkMeterDirty(bitmap!!)) {
-//                                    "Meter Dirty"
-//                                } else {
-//                                    "No Exception Found"
-//                                }
+//                                "No Exception Found"
 //                            }
+//
 //                            exceptionTemp = exception
-//                            // commneted for now
-////                            binding.progressBar.visible(false)
 //                            if (attempts < 3) {
-//                                if (!ocrModel?.classifyImage(bitmap!!)!!) {
+//                                if (!isMeterFound) {
+//                                    Log.d("ISMETER13", isMeterFound.toString())
 //                                    dialog?.dismiss()
 //                                    binding.apply {
 //                                        tvMeterStatusTxt.visible(true)
@@ -2016,9 +1525,17 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 //                                    meterStatus = "NO"
 //
 //                                } else {
-//                                    if (spoofTrigger)
-//                                        checkSpoof(photoFile!!)
-////                                    getReadingType()
+//                                    if (spoofTrigger) {
+//                                        Log.i("SPOOFCHECK", photoFile.toString())
+//                                        val bitmap =
+//                                            BitmapFactory.decodeFile(photoFile!!.absolutePath)
+//                                        checkSpoof(photoFile!!) { isSpoof ->
+//                                            if (isSpoof) {
+//                                                spoof = true
+//
+//                                            }
+//                                        }
+//                                    }
 //                                    binding.apply {
 //                                        tvMeterStatusTxt.visible(true)
 //                                        tvMeterStatus.visible(true)
@@ -2035,38 +1552,21 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 //                                }
 //                            } else {
 //                                if ((isSBPDCL && ltisPresent) ||
-//                                    (isSBPDCL && pastReadingStatus && (contractedLoad.toDouble() < 7))
-////                                    || (isSBPDCL && (contractedLoad.toDouble() > 7))
+//                                    (isSBPDCL && pastReadingStatus == true && (contractedLoad.toDouble() < 7))
 //                                ) {
-//                                    dialog?.dismiss()
-//                                    val alertBuilder = AlertDialog.Builder(context)
-//                                    alertBuilder.setTitle(getString(R.string.exit_app_title))
-//                                        .setMessage(getString(R.string.exit_app_message))
-//                                        .setCancelable(false)
-//                                        .setPositiveButton(getString(R.string.exit)) { box, id ->
-//                                            (activity as MainActivity).apply {
-//                                                setResult(Activity.RESULT_CANCELED)
-//                                                finish()
-//                                            }
-//                                        }
-//                                    alertBuilder.show()
+//
 //                                } else {
 //                                    binding.apply {
-//                                        tilAbnormalities.visible(true)
-//                                        tilManualReading.visible(true)
 //                                    }
 //                                }
 //                            }
-//                            checkCameraObstruction = ImageUtils.checkCameraObstruction(bitmap!!, 10.0)
-//                            if(checkCameraObstruction){
+//                            checkCameraObstruction =
+//                                ImageUtils.checkCameraObstruction(bitmap!!, 10.0)
+//                            if (checkCameraObstruction) {
 //                                meterStatus += " and camera blocked"
 //                            }
 //                            Log.d("FATAL", "showBottomSheet: $meterStatus")
 //                            reading = nrf
-////                            if (!isAnalogMeter) {
-////                            binding.radioGroup.isChecked = false
-////                            radioGroup.isEnabled = false
-////                            }
 //                        }
 //                    } else {
 //                        Log.d("MAIN ACTIVITY", "result image is null")
@@ -2078,286 +1578,15 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 //                        reading = nrf
 //                    }
 //
-////                    binding.etReading.setText(reading)
-////                    if(meterStatus == "YES") {
-////
-////                    }
-////                    else {
-////                        binding.etReading.setText(getString(R.string.meter_not_found))
-//////                        binding.etManualReading.setText("")
-////                    }
-//                    if(!isAnalogMeter)
-//
-////                        showReading(reading)
+//                    if (!isAnalogMeter)
 //
 //                        binding.apply {
-//                            btnNext.isEnabled = true
 //                            ACTExceptions.setText(exception)
 //                        }
+//
 //                }
 //            }
 //        }
-
-        lifecycleScope.launchWhenStarted {
-
-            viewModel.resultingBitmap.take(1).collectLatest { resultImage ->
-                Log.d("FATAL", "showBottomSheet: $resultImage")
-
-                if(resultImage!!.parameter != null){
-
-                    paramValue = resultImage!!.parameter.toString()
-
-                    if(paramValue == "md"){
-                        paramValue = "kw"
-                    }
-
-                }
-
-                Handler(Looper.getMainLooper()).post {
-                    // write your code here
-                    // commneted for now
-//                    bottomSheetBinding.progressBar.visible(false)
-                    camDialog.dismiss()
-                    binding.btnRecapture.isEnabled = true
-                    binding.tvAttemptsInfo.text =
-                        "अगर पिछला प्रयास असफल रहा तो आपको ${3 - attempts} प्रयास के बाद मैन्युअल का विकल्प मिलेगा।"
-                    // commneted for now
-//                    binding.progressBar.visible(false)
-                    if (resultImage != null) {
-                        if (isAnalogMeter) {
-                            MainActivity.getAnalogReading(
-                                photoFile!!,
-                                connDialog!!
-                            ) { reading ->
-                                //readingEmitt = reading
-//                                showReading(reading)
-                            }
-                        }
-                        // commneted for now
-//                        bottomSheetBinding.progressBar.visible(false)
-
-                        // temporary commnet now
-//                        showOcrExceptionBtmDialog()
-
-                        if (resultImage.reading != null) {
-//                            getReadingType(bitmap)
-
-//                            exception = if(exception == "Image blur"){
-//                                "Image blur"
-//                            }
-//                            else {
-//                                // commnent for now
-//                                if(!ocrModel!!.checkMeterDirty(bitmap!!)) {
-//                                    "Meter Dirty"
-//                                } else {
-//                                    "No Exception Found"
-//                                }
-//                            }
-                            exceptionTemp = exception
-                            //commented for testing now
-                            binding.radioGroup.isChecked = true
-
-                            if (ocrModel?.classifyImage(bitmap!!) == true) {
-                                meterStatus = "YES"
-
-                                binding.apply {
-                                    tvMeterStatusTxt.visible(true)
-                                    tvMeterStatus.visible(true)
-                                    tvContractedLoadTxt.visible(true)
-                                    tvContractedLoad.visible(true)
-                                    tvContractedLoad.text = contractedLoad
-                                    tvMeterStatus.background = ContextCompat.getDrawable(
-                                        requireContext(),
-                                        R.drawable.btn_background_green
-                                    )
-                                    tvMeterStatus.text = getString(R.string.meter_found)
-                                }
-                                if (spoofTrigger) {
-//                                    checkSpoof(photoFile!!)
-                                    Log.i("SPOOFCHECK", photoFile.toString())
-                                    val bitmap = BitmapFactory.decodeFile(photoFile!!.absolutePath)
-                                    checkSpoof(photoFile!!) { isSpoof->
-                                        if (isSpoof) {
-                                            spoof = true
-
-                                        }
-                                    }
-                                }
-
-                            } else {
-                                dialog?.dismiss()
-                                if (isSBPDCL && attempts >= 3) {
-//                                    val alertBuilder = AlertDialog.Builder(context)
-//                                    alertBuilder.setTitle(getString(R.string.exit_app_title))
-//                                        .setMessage(getString(R.string.exit_app_message))
-//                                        .setCancelable(false)
-//                                        .setPositiveButton(getString(R.string.exit)) { box, id ->
-//                                            (activity as MainActivity).apply {
-//                                                setResult(Activity.RESULT_CANCELED)
-//                                                finish()
-//                                            }
-//                                        }
-//                                    alertBuilder.show()
-                                } else {
-
-                                    binding.apply {
-                                        tvMeterStatusTxt.visible(true)
-                                        tvMeterStatus.visible(true)
-                                        tvContractedLoadTxt.visible(true)
-                                        tvContractedLoad.visible(true)
-                                        tvContractedLoad.text = contractedLoad
-                                        tvMeterStatus.background = ContextCompat.getDrawable(
-                                            requireContext(),
-                                            R.drawable.btn_background_red
-                                        )
-                                        tvMeterStatus.text = getString(R.string.meter_not_found)
-                                    }
-                                    meterStatus = "NO"
-                                }
-                            }
-
-                            Log.d(MainActivity.TAG, resultImage.executionLog)
-                            reading = "${resultImage.reading}"
-
-//                            paramValue = "${resultImage.parameter}"
-
-//                            Log.d("ParamValue" , paramValue)
-
-//                            runOnUiThread {
-//                                binding.ParameterTxT.setText(paramValue)
-//                            }
-
-                            //reading = removeDecimalFromReading(resultImage.reading!!)
-//                            getReadingType()
-                            val dur = (System.currentTimeMillis() - time) / 1000
-                            Log.d("TIMEANIMEND", dur.toString())
-                            Toast.makeText(requireContext(), "$dur Seconds", Toast.LENGTH_SHORT)
-                                .show()
-                            binding.radioGroup.isEnabled = true
-                        } else {
-                            exception = if (exception == "Image blur") {
-                                "Image blur"
-                            } else {
-                                if (!ocrModel!!.checkMeterDirty(bitmap!!)) {
-                                    "Meter Dirty"
-                                } else {
-                                    "No Exception Found"
-                                }
-                            }
-                            exceptionTemp = exception
-                            // commneted for now
-//                            binding.progressBar.visible(false)
-                            if (attempts < 3) {
-                                if (!ocrModel?.classifyImage(bitmap!!)!!) {
-                                    dialog?.dismiss()
-                                    binding.apply {
-                                        tvMeterStatusTxt.visible(true)
-                                        tvMeterStatus.visible(true)
-                                        tvContractedLoadTxt.visible(true)
-                                        tvContractedLoad.visible(true)
-                                        tvContractedLoad.text = contractedLoad
-                                        tvMeterStatus.background = ContextCompat.getDrawable(
-                                            requireContext(),
-                                            R.drawable.btn_background_red
-                                        )
-                                        tvMeterStatus.text = getString(R.string.not_found)
-                                    }
-                                    meterStatus = "NO"
-
-                                } else {
-                                    if (spoofTrigger) {
-//                                    checkSpoof(photoFile!!)
-                                        Log.i("SPOOFCHECK", photoFile.toString())
-                                        val bitmap =
-                                            BitmapFactory.decodeFile(photoFile!!.absolutePath)
-                                        checkSpoof(photoFile!!) { isSpoof->
-                                            if (isSpoof) {
-                                                spoof = true
-
-                                            }
-                                        }
-                                    }
-//                                    getReadingType()
-                                    binding.apply {
-                                        tvMeterStatusTxt.visible(true)
-                                        tvMeterStatus.visible(true)
-                                        tvContractedLoadTxt.visible(true)
-                                        tvContractedLoad.visible(true)
-                                        tvContractedLoad.text = contractedLoad
-                                        tvMeterStatus.background = ContextCompat.getDrawable(
-                                            requireContext(),
-                                            R.drawable.btn_background_green
-                                        )
-                                        tvMeterStatus.text = getString(R.string.meter_found)
-                                    }
-                                    meterStatus = "YES"
-                                }
-                            } else {
-                                if ((isSBPDCL && ltisPresent) ||
-                                    (isSBPDCL && pastReadingStatus == true && (contractedLoad.toDouble() < 7))
-//                                    || (isSBPDCL && (contractedLoad.toDouble() > 7))
-                                ) {
-//                                    dialog?.dismiss()
-//                                    val alertBuilder = AlertDialog.Builder(context)
-//                                    alertBuilder.setTitle(getString(R.string.exit_app_title))
-//                                        .setMessage(getString(R.string.exit_app_message))
-//                                        .setCancelable(false)
-//                                        .setPositiveButton(getString(R.string.exit)) { box, id ->
-//                                            (activity as MainActivity).apply {
-//                                                setResult(Activity.RESULT_CANCELED)
-//                                                finish()
-//                                            }
-//                                        }
-//                                    alertBuilder.show()
-                                } else {
-                                    binding.apply {
-//                                        tilAbnormalities.visible(true)
-//                                        tilManualReading.visible(true)
-                                    }
-                                }
-                            }
-                            checkCameraObstruction =
-                                ImageUtils.checkCameraObstruction(bitmap!!, 10.0)
-                            if (checkCameraObstruction) {
-                                meterStatus += " and camera blocked"
-                            }
-                            Log.d("FATAL", "showBottomSheet: $meterStatus")
-                            reading = nrf
-//                            if (!isAnalogMeter) {
-//                            binding.radioGroup.isChecked = false
-//                            radioGroup.isEnabled = false
-//                            }
-                        }
-                    } else {
-                        Log.d("MAIN ACTIVITY", "result image is null")
-                        Toast.makeText(
-                            requireContext(),
-                            "Error: Unable to connect to AI-model",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                        reading = nrf
-                    }
-
-//                    binding.etReading.setText(reading)
-//                    if(meterStatus == "YES") {
-//
-//                    }
-//                    else {
-//                        binding.etReading.setText(getString(R.string.meter_not_found))
-////                        binding.etManualReading.setText("")
-//                    }
-                    if (!isAnalogMeter)
-
-//                        showReading(reading)
-
-                        binding.apply {
-//                        btnNext.isEnabled = true
-                            ACTExceptions.setText(exception)
-                        }
-
-                }
-            }
-        }
 
 
     }
@@ -2380,6 +1609,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
         paramApiVal = ""
 
         runOnUiThread {
+            if (_binding == null || !isAdded) return@runOnUiThread
             paramtimer = object : CountDownTimer(8_000, 1_000) {
                 override fun onTick(millisUntilFinished: Long) {
                     Log.d("Timer", "Seconds left: ${millisUntilFinished / 1000}")
@@ -2389,6 +1619,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                     // If still no reading from API, proceed with fallback
                     if (paramApiVal.isEmpty()) {
                         isTimeOut = true
+                        if (_binding == null || !isAdded) return
                         binding.ParameterTxT.visibility = View.VISIBLE
                         binding.param.visibility = View.VISIBLE
 
@@ -2399,7 +1630,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
             }.start()
         }
 
-        val client = OkHttpClient.Builder()
+        val paramClient = OkHttpClient.Builder()
             .connectTimeout(60, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .writeTimeout(60, TimeUnit.SECONDS)
@@ -2415,20 +1646,19 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 
         //working one
         val request = Request.Builder()
-//            .url("https://spbdclparameter.true-read.com")
             .url("https://fw4iodaetdhrqin23avmy2tehe0bywip.lambda-url.us-east-1.on.aws/")
-//            .url("https://9pl9nzpz9j.execute-api.us-east-2.amazonaws.com/")
             .post(requestBody)
             .build()
 
 
-
-        okHttpClient.newCall(request).enqueue(object : Callback {
+        paramCall = paramClient.newCall(request)
+        paramCall?.enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 Log.e("Upload", "Upload failed: ${e.message}", e)
                 paramtimer?.cancel()
 
                 runOnUiThread {
+                    if (_binding == null || !isAdded) return@runOnUiThread
                     binding.ParameterTxT.visibility = View.VISIBLE
                     binding.param.visibility = View.VISIBLE
                     binding.ParameterTxT.setText("NF")
@@ -2483,6 +1713,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                         Log.e("Upload", "Upload failed - Code: ${it.code}, Body: $responseBody")
                         paramtimer?.cancel()
                         requireActivity().runOnUiThread {
+                            if (_binding == null || !isAdded) return@runOnUiThread
                             binding.ParameterTxT.visibility = View.VISIBLE
                             binding.param.visibility = View.VISIBLE
                             binding.ParameterTxT.setText("NF")
@@ -2606,40 +1837,9 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
      * @param reading The reading to be displayed. If it's "Not Found" or null, special handling is done.
      */
 
-//    private fun showReading(readng: String) {
-//        reading = readng
-//        if (reading != "Not Found" && reading != null) {
-//            binding.radioGroup.isEnabled = true
-//            Log.d("FATAL", "getAnalogReading: $reading")
-//            reading = removeDecimalFromReading(readng)
-//            binding.apply {
-//                if (Build.VERSION.SDK_INT > Build.VERSION_CODES.N) {
-//                    etReading.typeface = resources.getFont(R.font.digital_bold)
-//                    etReading.setTextColor(resources.getColor(R.color.green_400))
-//                }
-//
-//                etManualReading.setText(reading)
-//                etReading.textSize = 35F
-//            }
-//        } else {
-//            binding.apply {
-//                radioGroup.isChecked = false
-//                radioGroup.isEnabled = false
-//                if (Build.VERSION.SDK_INT > Build.VERSION_CODES.N) {
-//                    etReading.typeface =
-//                        resources.getFont(R.font.montserrat_semibold)
-//                }
-//                tvOcrReadingTxt.boxStrokeColor = Color.RED
-//                etReading.setTextColor(Color.RED)
-//                etReading.textSize = 18F
-//            }
-//            //                        radioGroup.isChecked = false
-//        }
-//        binding.etReading.setText(reading)
-//    }
 
     private fun showReading(readng: String) {
-
+        if (_binding == null) return
         reading = readng
         Log.i("LocalModel", reading)
         if (reading != "Not Found" && reading != null) {
@@ -2663,18 +1863,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
             binding.apply {
                 binding.loadingOverlay.visibility = View.GONE
 
-//                binding.btnNext.isEnabled = false
-//                radioGroup.isChecked = false
-//                radioGroup.isEnabled = false
-//                if (Build.VERSION.SDK_INT > Build.VERSION_CODES.N) {
-//                    etReading.typeface =
-//                        resources.getFont(R.font.montserrat_semibold)
-//                }
-//                tvOcrReadingTxt.boxStrokeColor = Color.RED
-//                etReading.setTextColor(Color.RED)
-//                etReading.textSize = 18F
             }
-            //                        radioGroup.isChecked = false
         }
         binding.etReading.setText(reading)
     }
@@ -2684,42 +1873,25 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
      * Creates or reinitializes the OCR model executor.
      * This method runs on a separate coroutine context and ensures that any existing OCR model is closed before creating a new one.
      */
-    private suspend fun createModelExecutor() {
-        mutex.withLock {
-            if (ocrModel != null) {
-                ocrModel!!.close()
-                ocrModel = null
-            }
-            try {
-                ocrModel = OCRModelExecutor(requireContext())
-            } catch (e: Exception) {
-                Log.e(MainActivity.TAG, "Fail to create OCRModelExecutor: ${e.message}")
-            }
-        }
-    }
+//    private suspend fun createModelExecutor() {
+//        mutex.withLock {
+//            if (ocrModel != null) {
+//                ocrModel!!.close()
+//                ocrModel = null
+//            }
+//            try {
+//                ocrModel = OCRModelExecutor(requireContext())
+//            } catch (e: Exception) {
+//                Log.e(MainActivity.TAG, "Fail to create OCRModelExecutor: ${e.message}")
+//            }
+//        }
+//    }
 
     /**
      * Shows a bottom sheet dialog containing a list of exceptions or parameters.
      * The dialog includes a RecyclerView with a list of categories and allows the user to select an item.
      */
-    private fun showOcrExceptionBtmDialog() {
-        dialog = BottomSheetDialog(requireActivity(), R.style.BottomSheetDialogTheme)
-        val sheetView = layoutInflater.inflate(R.layout.dialog_menus_layout, null)
-        val sheetBinding = DialogMenusLayoutBinding.bind(sheetView)
 
-        sheetBinding.dialogRecyclerView.apply {
-            adapter = myAdapter
-            layoutManager = LinearLayoutManager(requireContext())
-        }
-        dialog?.behavior?.maxHeight = 1600
-        dialog?.behavior?.peekHeight = 1600
-
-        if (list.isEmpty()) dataList()
-        myAdapter.submitList(list)
-        dialog?.setCancelable(true)
-        dialog?.setContentView(sheetView)
-        dialog?.show()
-    }
 
     /**
      * Handles the click event for an item in the category list.
@@ -2755,57 +1927,12 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
      *
      * @param originalPhoto The original photo file used for OCR processing.
      */
-//    fun getReadingType(originalPhoto: File) {
-//        try {
-//            ocrModel?.recognizeType(bitmap!!, originalPhoto.path) { text, bmp ->
-//                binding.btnNext.isEnabled = true
-////                binding.ivKwh.setImageBitmap(bmp)
-//                try {
-//                    activity?.deleteFile(originalPhoto.name)
-//                } catch (e: IOException) {
-//                    e.printStackTrace()
-//                }
-//
-//                val kwhRegexPattern =
-//                    "(k(?:Wh)?)|(?:[a-zA-Z]?h|W\\\\sh|W)".toRegex(RegexOption.IGNORE_CASE)
-//                val kvahRegexPattern = "k(?:VAh|VA\\\\sh|Ah)".toRegex(RegexOption.IGNORE_CASE)
-//                val isKwhPresent = kwhRegexPattern.containsMatchIn(text)
-//                val isKvahPresent = kvahRegexPattern.containsMatchIn(text)
-//                readingTypeException =
-//                    if ((readingType == "KWH" && isKwhPresent) || (readingType == "KVAH" && isKvahPresent)) {
-//                        showParameterUi()
-//                        ""
-//                    } else if ((readingType == "KWH" && isKvahPresent) || (readingType == "KVAH" && isKwhPresent)) {
-//                        val alertBuilder = AlertDialog.Builder(context)
-//                        alertBuilder.setTitle(getString(R.string.parameters_mismatch))
-////                        .setMessage("Parameter expected $readingType but found ${it.toList()[0]}")
-//                            .setMessage("दर्ज किया गया पैरामीटर आवश्यक पैरामीटर $readingType से मेल नहीं खाता. कृपया समीक्षा करें और आगे बढ़ने के लिए सही पैरामीटर दर्ज करें।")
-//                            .setCancelable(false)
-//                            .setPositiveButton("Ok", null)
-//                            .show()
-//                        "Parameters Mismatch@${text}"
-//                    } else {
-//                        "Parameters Unavailable@${text}"
-//                    }
-//            }
-//        } catch (e: Exception) {
-//            binding.progressBar.visible(false)
-//            binding.btnNext.isEnabled = true
-//            e.printStackTrace()
-//            readingTypeException = "Parameters Unavailable"
-//        }
-//    }
+
 
     /**
      * Displays the reading type on the UI.
      */
-    private fun showParameterUi() {
-        binding.apply {
-            tvReadingTypeTxt.visible(true)
-            tvReadingType.visible(true)
-            tvReadingType.text = readingType
-        }
-    }
+
 
     /**
      * Checks if the provided file is spoofed by sending it to a server for validation.
@@ -2813,46 +1940,13 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
      *
      * @param file The file to be checked for spoofing.
      */
-//    private fun checkSpoof(file: File) {
-//
-//        CoroutineScope(Dispatchers.IO).launch {
-//            try {
-//                val MEDIA_TYPE_PNG: MediaType? = "multipart/form-data".toMediaTypeOrNull()
-//
-//                val req: RequestBody = MultipartBody.Builder().setType(MultipartBody.FORM)
-//                    .addFormDataPart(
-//                        "file",
-//                        file.name,
-//                        RequestBody.create(MEDIA_TYPE_PNG, file)
-//                    ).build()
-//
-//                val request: Request = Request.Builder()
-//                    .url("http://18.218.87.93/spoof/")
-//                    .post(req)
-//                    .build()
-//
-//                val client = OkHttpClient()
-//                val response: Response = client.newCall(request).execute()
-//
-//                if (response.isSuccessful) {
-//                    val result =
-//                        Gson().fromJson(response.body!!.string(), SpoofResponse::class.java)
-//
-//                    if (result.fake) {
-//                        exception = "$exception and Spoofed Image"
-//                    }
-//                }
-//            } catch (e: Exception) {
-//                Log.d("FATAL", "checkSpoof: $e")
-//            }
-//        }
-//    }
+
 
     /**
      * Retakes the image by resetting the state and showing the bottom sheet for capturing a new image.
      */
     private fun retakeImage() {
-
+        if (_binding == null) return
         bitmap = null
         binding.ivKwh.setImageDrawable(resources.getDrawable(R.drawable.addimage))
         binding.etReading.setText("")
@@ -2860,23 +1954,9 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
         meterStatus = ""
         showBottomSheet()
         uri = null
-//        if (isSBPDCL && (attempts == 3)) { showManualReadingBottomSheet() }
-//        else {
-//            bitmap = null
-//            binding.ivKwh.setImageDrawable(resources.getDrawable(R.drawable.addimage))
-//            binding.etReading.setText("")
-//            binding.btnRecapture.isEnabled = false
-//            meterStatus = ""
-//            showBottomSheet()
-//            uri = null
-//        }
-//        try { photoFile!!.delete() }
-//        catch (e: Exception) { e.printStackTrace() }
         binding.apply {
             ACTExceptions.text?.clear()
             etManualReading.text?.clear()
-//        exception = "No Exception Found"
-//            if (!isSBPDCL) radioGroup.isEnabled = true
 
         }
     }
@@ -2884,118 +1964,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
     /**
      * Displays a bottom sheet dialog for entering manual reading when automatic reading fails.
      */
-    private fun showManualReadingBottomSheet() {
-        val serverValidationDialog =
-            BottomSheetDialog(requireContext(), R.style.BottomSheetDialogTheme)
-        val sheetView = layoutInflater.inflate(R.layout.manual_bottom_sheet, null)
-        val dialogBinding = ManualBottomSheetBinding.bind(sheetView)
-
-        serverValidationDialog.behavior.maxHeight = 1600
-        serverValidationDialog.behavior.peekHeight = 1600
-        serverValidationDialog.setCancelable(false)
-        serverValidationDialog.setContentView(sheetView)
-
-        serverValidationDialog.show()
-        val validatingDialog = ProgressDialog(requireContext(), R.layout.progress_dialog)
-        dialogBinding.apply {
-            var ocrReading = reading
-            var manReading = etManualReading.text.toString().trim()
-            var ocrStatus = "Failed"
-            var excep = exception
-
-            buttonSubmit.setOnClickListener {
-                validatingDialog.show()
-                serverValidationDialog.dismiss()
-
-                if (etManualReading.text.toString().trim() != "" && reading != "") {
-
-                    when (ImageUtils.checkReading(
-                        reading,
-                        etManualReading.text.toString().trim()
-                    )) {
-                        "diff" -> {
-                            viewModel.tempDeleteAll(consumerNo)
-                            Handler().postDelayed({
-                                val alertBuilder = AlertDialog.Builder(context)
-                                alertBuilder.setTitle(getString(R.string.exit_app_title))
-                                    .setMessage(getString(R.string.exit_app_message))
-                                    .setCancelable(false)
-                                    .setPositiveButton("EXIT") { box, id ->
-                                        (activity as MainActivity).apply {
-                                            setResult(Activity.RESULT_CANCELED)
-                                            finish()
-                                        }
-                                    }
-//                                    .setNegativeButton("Continue") { box, id ->
-//
-//                                        val meter = Meter(
-//                                            meterStatus = "Door Locked",
-//                                            abnormalities = "Meter Broken/Seal",
-//                                            remark = "",
-//                                            imageKwhOrMd = uri.toString()
-//                                        )
-//                                        viewModel.insertMeterStatus(
-//                                            consumerNo,
-//                                            "Door Locked",
-//                                            "Meter Broken/Seal",
-//                                            "",
-//                                            uri.toString()
-//                                        )
-//                                        viewModel.tempMeterInsert(meter)
-//                                        findNavController().navigate(R.id.action_global_summaryFragment)
-//                                    }
-                                alertBuilder.show()
-                                validatingDialog.dismiss()
-                            }, 2000)
-                        }
-
-                        "1_val_miss", "1_val_diff", "subs", "Exact" -> {
-                            updatedBy = "truereadlink_app,$reading,$ocrStatus,$excep"
-                            ocrReading = etManualReading.text.toString().trim()
-                            manReading = etManualReading.text.toString().trim()
-                            ocrStatus = "Passed"
-                            excep = ""
-
-                            viewModel.insertReadingData(
-                                consumerNo,
-                                ocrStatus,
-                                uri.toString(),
-                                ocrReading,
-                                manReading,
-                                excep,
-                                readingTypeException,
-                                meterStatus,
-                                mrRemark
-                            )
-                            val meter = Meter(
-                                meterStatus = meterStatus,
-                                imageKwhOrMd = uri.toString(),
-                                evOk = readingTypeException,
-                                readingKwh = ocrReading,
-                                kwhStatus = ocrStatus,
-                                exceptions = excep,
-                                manual = manReading,
-                                isKwhOrMD = "KWH",
-                                remark = mrRemark,
-                                readingType = updatedBy
-                            )
-                            viewModel.tempMeterInsert(meter)
-                            Handler().postDelayed({
-                                validatingDialog.dismiss()
-                                findNavController().navigate(
-                                    KwhFragmentDirections.actionKwhFragmentToMdFragment(
-                                        true
-                                    )
-                                )
-                            }, 2000)
-                        }
-                    }
-                } else {
-                    tilManualReading.error = getString(R.string.enter_manual_reading)
-                }
-            }
-        }
-    }
 
     /**
      * Checks the status of various triggers related to spoof detection, past billing status, and original image validation.
@@ -3084,6 +2052,9 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 
     override fun onResume() {
         super.onResume()
+        Log.d("KWH_FRAGMENT", "KWH Fragment onResume called")
+
+        (requireActivity() as MainActivity).checkEngine()
         val activity = activity as MainActivity
         activity.apply {
             checkDateTimeAutomatic()
@@ -3103,15 +2074,18 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
     }
 
     override fun onDestroyView() {
+        uploadCall?.cancel()
+        uploadCall = null
+        paramCall?.cancel()
+        paramCall = null
         uploadTimer?.cancel()
         uploadTimer = null
         _binding = null
-        bitmap?.recycle()
-        bitmap = null
         camera = null
         imageCapture = null
-        ocrModel?.close()
-        ocrModel = null
+        bitmap = null
+//        ocrModel?.close()
+//        ocrModel = null
         super.onDestroyView()
         paramtimer?.cancel()
         paramtimer = null
@@ -3123,11 +2097,6 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
         prefs.edit().putInt("CLICK_COUNT", count).apply()
     }
 
-//    private fun getClickCountFromPrefs(): Int {
-//        val prefs =
-//            requireContext().getSharedPreferences("truereadlink_prefs", Activity.MODE_PRIVATE)
-//        return prefs.getInt("CLICK_COUNT", 0)
-//    }
 
     private fun resetClickCountInPrefs() {
         val prefs =
@@ -3136,12 +2105,12 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
     }
 
     private fun uploadImageToApii(imageFile: File) {
-//        uploadTimer : CountDownTimer? = null
         readingEmitt = "" // Reset before upload
-        var isTimeOut = false // flag to check is timer timed out
+//        var isTimeOut = false // flag to check is timer timed out
         //5 second  timer
 
         ThreadUtils.runOnUiThread {
+            if (_binding == null || !isAdded) return@runOnUiThread
             uploadTimer = object : CountDownTimer(8_000, 1_000) {
                 override fun onTick(millisUntilFinished: Long) {
                     Log.d("Timer", "Seconds left: ${millisUntilFinished / 1000}")
@@ -3149,22 +2118,38 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 
                 override fun onFinish() {
                     // If still no reading from API, proceed with fallback
-                    if (readingEmitt.isEmpty()) {
-                        isTimeOut = true
-                        Log.d("TimerFIn", "Timeout reached. No reading received.")
-                        val savedUri = Uri.fromFile(photoFile)
-                        uri = savedUri
-                        isApi = "Local Reading"
-                        mrRemark = isApi
-                        if (reading == "") {
-                            showReading(nrf)
-                        } else {
-                            showReading(reading)
-                        }
+                    if (!apiResponseReceived && readingEmitt.isEmpty()) {
 
-                        binding.progressBar.visible(false)
-//                        loadImageWithGlide(savedUri)
+                        isTimeOut = true
+
+                        Log.d("TimerFIn", "API timeout reached. Checking Engine result...")
+
+                        val engineResult = engineReading
+
+                        if (!engineResult.isNullOrBlank()) {
+
+                            Log.d(
+                                "TimerFIn",
+                                "Using Engine reading after API timeout: $engineResult"
+                            )
+
+                            useEngineReading(engineResult)
+
+                        } else {
+
+                            Log.d(
+                                "TimerFIn",
+                                "Engine result not available yet. Waiting for Engine..."
+                            )
+
+                            // Engine may still be processing.
+                            // Do NOT show Not Found immediately.
+                            // Engine callback will call useEngineReading()
+                            // when it returns.
+
+                        }
                     }
+
                 }
             }.start()
         }
@@ -3173,26 +2158,25 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
         val requestBody = MultipartBody.Builder()
             .setType(MultipartBody.FORM)
             .addFormDataPart("image", imageFile.name, imageRequestBody)
-//            .addFormDataPart("consumerId" ,
-            //            "abc")
             .build()
 
         //working one
         val request = Request.Builder()
             .url("https://mdl.true-read.com")
-//            .url("https://xpurf3tjqxxcyncp5atshuwzbi0khyoa.lambda-url.us-east-2.on.aws/")
             .post(requestBody)
             .build()
 
 
         Log.d("Upload", "Uploading file: ${imageFile.name} (${imageFile.length()} bytes)")
 
-        client.newCall(request).enqueue(object : Callback {
+        uploadCall = client.newCall(request)
+        uploadCall?.enqueue(object : Callback {
 
             override fun onFailure(call: Call, e: IOException) {
                 Log.e("Upload", "Upload failed: ${e.message}", e)
-                ThreadUtils.runOnUiThread {
-
+                runOnUiThread {
+                    if (_binding == null || !isAdded) return@runOnUiThread
+                    binding.progressBar.visible(false)
                 }
             }
 
@@ -3206,10 +2190,11 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                         // to check if the timer is out then only do the
                         if (!isTimeOut) {
                             try {
+                                apiResponseReceived = true
                                 val savedUri = Uri.fromFile(imageFile!!)
                                 uri = savedUri
-// 5) show it in your ImageView
                                 ThreadUtils.runOnUiThread {
+                                    if (_binding == null || !isAdded) return@runOnUiThread
                                     binding.ivKwh.setImageURI(savedUri)
 //                                val jsonObject = JSONObject(responseBody)
                                     binding.progressBar.visible(false)
@@ -3258,26 +2243,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 //                                    reading = nrf
 //                                }
                                 ThreadUtils.runOnUiThread {
-//                            apiReading = reading
-//                            findViewById<TextView>(R.id.tvReading).text = reading
-                                    //binding.progressBar.visibility = View.INVISIBLE
-                                    //showReading(readiing)
-//                            if (findViewById<TextView>(R.id.tvReading).text != "") {
-//                                binding.savebtn.visibility = View.VISIBLE
-//                            }
-//                           ocrReadingResult = reading
-//                            ocrReadingResult = reading
-//                            binding.capture.visibility = View.INVISIBLE
-//                            Image.trueReadReading = ""
-//                            Image.trueReadReading = reading.toString()
-//                            Image.manualReading = ""
-//                            Image.manualReading = reading.toString()
-//                            binding.etManual.setText(reading)
-//                            binding.button.visibility = View.VISIBLE
-//                            binding.startCaptureButton.visibility = View.INVISIBLE
-                                }
-
-                                ThreadUtils.runOnUiThread {
+                                    if (_binding == null || !isAdded) return@runOnUiThread
                                     Toast.makeText(
                                         requireContext(),
                                         "Reading: $readiing",
@@ -3297,6 +2263,7 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
                     } else {
                         Log.e("Upload", "Upload failed - Code: ${it.code}, Body: $responseBody")
                         requireActivity().runOnUiThread {
+                            if (_binding == null || !isAdded) return@runOnUiThread
                             Toast.makeText(
                                 requireContext(),
                                 "Upload failed: ${it.code}",
@@ -3308,6 +2275,44 @@ class KwhFragment : Fragment(R.layout.fragment_kwh), MenusAdapter.OnItemClickLis
 
             }
         })
+    }
+
+    private fun useEngineReading(result: String) {
+
+        if (_binding == null || !isAdded) return
+
+        if (result.isBlank()) {
+            return
+        }
+
+        Log.d(
+            "ENGINE_RESULT",
+            "Using Engine reading: $result"
+        )
+
+        isApi = "Local Reading"
+        mrRemark = isApi
+
+        reading = result
+        readingEmitt = result
+
+        ThreadUtils.runOnUiThread {
+
+            if (_binding == null || !isAdded) return@runOnUiThread
+
+            binding.progressBar.visible(false)
+
+            showReading(result)
+
+            reading = removeDecimalFromReading(result)
+
+            binding.etReading.setText(reading)
+
+            binding.etManualReading.setText(reading)
+
+            binding.btnNext.isEnabled = true
+            binding.btnNext.isClickable = true
+        }
     }
 
     private fun handleImageRotation(photoFile: File): Bitmap {

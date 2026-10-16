@@ -104,6 +104,7 @@ class ProfileFragment : Fragment(R.layout.fragment_profile) {
         reenterTransition = MaterialSharedAxis(MaterialSharedAxis.Z, /* forward= */ false)
         exitTransition = MaterialSharedAxis(MaterialSharedAxis.X, /* forward= */ true)
 
+
         requireActivity().onBackPressedDispatcher.addCallback(viewLifecycleOwner,
             object : OnBackPressedCallback(true) { // Enable callback initially
                 override fun handleOnBackPressed() {

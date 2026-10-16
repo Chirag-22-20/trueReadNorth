@@ -363,7 +363,7 @@ class UserRepository @Inject constructor(
             data.toMeterDataRemote()
         }
 
-       uploadS3Only(finalData)
+//       uploadS3Only(finalData)
 
 
         return safeApiCall {

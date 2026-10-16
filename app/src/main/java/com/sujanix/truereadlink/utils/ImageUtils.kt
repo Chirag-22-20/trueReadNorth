@@ -33,23 +33,6 @@ import android.view.Surface
 import androidx.camera.core.ImageProxy
 import androidx.core.net.toFile
 import androidx.exifinterface.media.ExifInterface
-import com.sujanix.truereadlink.OCRModelExecutor
-import org.opencv.android.OpenCVLoader
-import org.opencv.android.Utils
-import org.opencv.core.Core
-import org.opencv.core.CvType
-import org.opencv.core.Mat
-import org.opencv.core.MatOfDouble
-import org.opencv.core.MatOfPoint
-import org.opencv.core.MatOfPoint2f
-import org.opencv.core.Size
-import org.opencv.imgproc.Imgproc
-import org.tensorflow.lite.DataType
-import org.tensorflow.lite.support.common.ops.NormalizeOp
-import org.tensorflow.lite.support.image.ImageProcessor
-import org.tensorflow.lite.support.image.TensorImage
-import org.tensorflow.lite.support.image.ops.ResizeOp
-import org.tensorflow.lite.support.image.ops.TransformToGrayscaleOp
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.FileInputStream
@@ -174,26 +157,26 @@ abstract class ImageUtils {
      * @param stds
      * - stds of the images
      */
-    fun bitmapToTensorImageForRecognition(
-      bitmapIn: Bitmap,
-      width: Int,
-      height: Int,
-      mean: Float,
-      std: Float,
-    ): TensorImage {
-      val imageProcessor =
-        ImageProcessor.Builder()
-          .add(ResizeOp(height, width, ResizeOp.ResizeMethod.BILINEAR))
-          .add(TransformToGrayscaleOp())
-          .add(NormalizeOp(mean, std))
-          .build()
-      var tensorImage = TensorImage(DataType.FLOAT32)
-
-      tensorImage.load(bitmapIn)
-      tensorImage = imageProcessor.process(tensorImage)
-
-      return tensorImage
-    }
+//    fun bitmapToTensorImageForRecognition(
+//      bitmapIn: Bitmap,
+//      width: Int,
+//      height: Int,
+//      mean: Float,
+//      std: Float,
+//    ): TensorImage {
+//      val imageProcessor =
+//        ImageProcessor.Builder()
+//          .add(ResizeOp(height, width, ResizeOp.ResizeMethod.BILINEAR))
+//          .add(TransformToGrayscaleOp())
+//          .add(NormalizeOp(mean, std))
+//          .build()
+//      var tensorImage = TensorImage(DataType.FLOAT32)
+//
+//      tensorImage.load(bitmapIn)
+//      tensorImage = imageProcessor.process(tensorImage)
+//
+//      return tensorImage
+//    }
 
     /**
      * Convert a bitmap to a TensorImage for the detection model with target size
@@ -205,22 +188,22 @@ abstract class ImageUtils {
      * @param height
      * - target height of the converted TensorImage
      */
-    fun bitmapToTensorImageForDetection(
-      bitmapIn: Bitmap,
-      width: Int,
-      height: Int,
-    ): TensorImage {
-      val imageProcessor =
-        ImageProcessor.Builder()
-          .add(ResizeOp(height, width, ResizeOp.ResizeMethod.BILINEAR))
-          .build()
-      var tensorImage = TensorImage(DataType.FLOAT32)
-
-      tensorImage.load(bitmapIn)
-      tensorImage = imageProcessor.process(tensorImage)
-
-      return tensorImage
-    }
+//    fun bitmapToTensorImageForDetection(
+//      bitmapIn: Bitmap,
+//      width: Int,
+//      height: Int,
+//    ): TensorImage {
+//      val imageProcessor =
+//        ImageProcessor.Builder()
+//          .add(ResizeOp(height, width, ResizeOp.ResizeMethod.BILINEAR))
+//          .build()
+//      var tensorImage = TensorImage(DataType.FLOAT32)
+//
+//      tensorImage.load(bitmapIn)
+//      tensorImage = imageProcessor.process(tensorImage)
+//
+//      return tensorImage
+//    }
 
 
     /**
@@ -237,25 +220,25 @@ abstract class ImageUtils {
      * @param stds
      * - stds of the images
      */
-    fun bitmapToTensorImageForDisplayDetection(
-      bitmapIn: Bitmap,
-      width: Int,
-      height: Int,
-      mean: Float,
-      std: Float,
-    ): TensorImage {
-      val imageProcessor =
-        ImageProcessor.Builder()
-          .add(ResizeOp(height, width, ResizeOp.ResizeMethod.BILINEAR))
-          .add(NormalizeOp(mean, std))
-          .build()
-      var tensorImage = TensorImage(DataType.FLOAT32)
-
-      tensorImage.load(bitmapIn)
-      tensorImage = imageProcessor.process(tensorImage)
-
-      return tensorImage
-    }
+//    fun bitmapToTensorImageForDisplayDetection(
+//      bitmapIn: Bitmap,
+//      width: Int,
+//      height: Int,
+//      mean: Float,
+//      std: Float,
+//    ): TensorImage {
+//      val imageProcessor =
+//        ImageProcessor.Builder()
+//          .add(ResizeOp(height, width, ResizeOp.ResizeMethod.BILINEAR))
+//          .add(NormalizeOp(mean, std))
+//          .build()
+//      var tensorImage = TensorImage(DataType.FLOAT32)
+//
+//      tensorImage.load(bitmapIn)
+//      tensorImage = imageProcessor.process(tensorImage)
+//
+//      return tensorImage
+//    }
 
     fun createEmptyBitmap(
       imageWidth: Int,
@@ -383,50 +366,80 @@ abstract class ImageUtils {
 
     @Synchronized
     fun isBlurredImage(image: Bitmap?): Boolean {
-      return try {
-        if (image != null) {
-          if (!OpenCVLoader.initDebug()) throw Exception("Unable to load OpenCV")
-          else Log.d(OCRModelExecutor.TAG, "OpenCV loaded")
-          val opt = BitmapFactory.Options()
-          opt.inDither = true
-          opt.inPreferredConfig = Bitmap.Config.ARGB_8888
-          val l = CvType.CV_8UC1
-          val matImage = Mat()
-          Utils.bitmapToMat(image, matImage)
-          val matImageGrey = Mat()
-          Imgproc.cvtColor(matImage, matImageGrey, Imgproc.COLOR_BGR2GRAY)
-          val dst2 = Mat()
-          Utils.bitmapToMat(image, dst2)
-          val laplacianImage = Mat()
-          dst2.convertTo(laplacianImage, l)
-          Imgproc.Laplacian(matImageGrey, laplacianImage, CvType.CV_8U)
-          val laplacianImage8bit = Mat()
-          laplacianImage.convertTo(laplacianImage8bit, l)
-          System.gc()
-          val bmp = Bitmap.createBitmap(laplacianImage8bit.cols(),
-            laplacianImage8bit.rows(),
-            Bitmap.Config.ARGB_8888)
-          Utils.matToBitmap(laplacianImage8bit, bmp)
-          val pixels = IntArray(bmp!!.height * bmp.width)
-          bmp.getPixels(pixels, 0, bmp.width, 0, 0, bmp.width, bmp.height)
-          if (bmp != null) if (!bmp.isRecycled) {
-            bmp.recycle()
-          }
-          var maxLap = -16777216
-          for (i in pixels.indices) {
-            if (pixels[i] > maxLap) {
-              maxLap = pixels[i]
-            }
-          }
-          val threshold = -6118750
-          maxLap < threshold || maxLap == threshold
+      if (image == null || image.isRecycled) {
+        return false
+      }
 
-        } else {
-          false
+      return try {
+        // Resize image to reduce memory usage
+        val width = 224
+        val height = 224
+
+        val bitmap = Bitmap.createScaledBitmap(
+          image,
+          width,
+          height,
+          true
+        )
+
+        val pixels = IntArray(width * height)
+
+        bitmap.getPixels(
+          pixels,
+          0,
+          width,
+          0,
+          0,
+          width,
+          height
+        )
+
+        // Calculate image sharpness using simple grayscale variance
+        var mean = 0.0
+
+        for (pixel in pixels) {
+          val r = (pixel shr 16) and 0xFF
+          val g = (pixel shr 8) and 0xFF
+          val b = pixel and 0xFF
+
+          val gray = 0.299 * r + 0.587 * g + 0.114 * b
+          mean += gray
         }
-      } catch (e: NullPointerException) {
-        false
-      } catch (e: OutOfMemoryError) {
+
+        mean /= pixels.size
+
+        var variance = 0.0
+
+        for (pixel in pixels) {
+          val r = (pixel shr 16) and 0xFF
+          val g = (pixel shr 8) and 0xFF
+          val b = pixel and 0xFF
+
+          val gray = 0.299 * r + 0.587 * g + 0.114 * b
+
+          val difference = gray - mean
+          variance += difference * difference
+        }
+
+        variance /= pixels.size
+
+        bitmap.recycle()
+
+        // Lower variance = less detail/sharpness
+        // Adjust this value according to your images.
+        val threshold = 100.0
+
+        val isBlurred = variance < threshold
+
+        Log.d(
+          "BlurDetection",
+          "variance=$variance, isBlurred=$isBlurred"
+        )
+
+        isBlurred
+
+      } catch (e: Exception) {
+        Log.e("BlurDetection", "Blur detection failed", e)
         false
       }
     }
@@ -549,84 +562,84 @@ abstract class ImageUtils {
       editor.apply()
     }
 
-    fun resizeBitmap(source: Bitmap, newWidth: Int, newHeight: Int): Bitmap {
-      val inputMat = Mat(source.height, source.width, CvType.CV_8UC4)
-      val outputMat = Mat(newHeight, newWidth, CvType.CV_8UC4)
+//    fun resizeBitmap(source: Bitmap, newWidth: Int, newHeight: Int): Bitmap {
+//      val inputMat = Mat(source.height, source.width, CvType.CV_8UC4)
+//      val outputMat = Mat(newHeight, newWidth, CvType.CV_8UC4)
+//
+//      // Convert the source bitmap to an OpenCV Mat object
+//      Utils.bitmapToMat(source, inputMat)
+//
+//      // Resize the inputMat to the desired dimensions
+//      Imgproc.resize(inputMat, outputMat, Size(newWidth.toDouble(), newHeight.toDouble()))
+//
+//      // Convert the output Mat back to a bitmap
+//      val outputBitmap = Bitmap.createBitmap(newWidth, newHeight, Bitmap.Config.ARGB_8888)
+//      Utils.matToBitmap(outputMat, outputBitmap)
+//
+//      return outputBitmap
+//    }
 
-      // Convert the source bitmap to an OpenCV Mat object
-      Utils.bitmapToMat(source, inputMat)
+//    fun checkCameraObstruction(image: Bitmap, varianceThreshold: Double): Boolean {
+//      // Load the image
+//      if (!OpenCVLoader.initDebug()) throw Exception("Unable to load OpenCV")
+////      val image = Imgcodecs.imread(imagePath, Imgcodecs.IMREAD_GRAYSCALE)
+//      val matImage = Mat()
+//      Utils.bitmapToMat(image, matImage)
+//      val matImageGrey = Mat()
+//      Imgproc.cvtColor(matImage, matImageGrey, Imgproc.COLOR_BGR2GRAY)
+//
+//      // Calculate the mean and standard deviation of pixel intensities
+//      val mean = MatOfDouble()
+//      val stdDev = MatOfDouble()
+//      Core.meanStdDev(matImageGrey, mean, stdDev)
+//
+//      val variance = stdDev.get(0, 0)[0]
+//
+//      Log.d("FATAL", "checkCameraObstruction: ${stdDev.get(0, 0).asList()}")
+//      Log.d("FATAL", "checkCameraObstruction: $variance")
+//      // Compare with the threshold
+//      return variance <= varianceThreshold
+//    }
 
-      // Resize the inputMat to the desired dimensions
-      Imgproc.resize(inputMat, outputMat, Size(newWidth.toDouble(), newHeight.toDouble()))
-
-      // Convert the output Mat back to a bitmap
-      val outputBitmap = Bitmap.createBitmap(newWidth, newHeight, Bitmap.Config.ARGB_8888)
-      Utils.matToBitmap(outputMat, outputBitmap)
-
-      return outputBitmap
-    }
-
-    fun checkCameraObstruction(image: Bitmap, varianceThreshold: Double): Boolean {
-      // Load the image
-      if (!OpenCVLoader.initDebug()) throw Exception("Unable to load OpenCV")
-//      val image = Imgcodecs.imread(imagePath, Imgcodecs.IMREAD_GRAYSCALE)
-      val matImage = Mat()
-      Utils.bitmapToMat(image, matImage)
-      val matImageGrey = Mat()
-      Imgproc.cvtColor(matImage, matImageGrey, Imgproc.COLOR_BGR2GRAY)
-
-      // Calculate the mean and standard deviation of pixel intensities
-      val mean = MatOfDouble()
-      val stdDev = MatOfDouble()
-      Core.meanStdDev(matImageGrey, mean, stdDev)
-
-      val variance = stdDev.get(0, 0)[0]
-
-      Log.d("FATAL", "checkCameraObstruction: ${stdDev.get(0, 0).asList()}")
-      Log.d("FATAL", "checkCameraObstruction: $variance")
-      // Compare with the threshold
-      return variance <= varianceThreshold
-    }
-
-    fun correctSkew(imagePath: Uri): Bitmap {
-      val photoFile = imagePath.toFile()
-      Log.d("FATAL", "correctSkew: ${photoFile.absoluteFile}")
-      var bitmap = BitmapFactory.decodeFile(photoFile.absolutePath)
-      if (!OpenCVLoader.initDebug()) throw Exception("Unable to load OpenCV")
-      val inputMat = Mat(bitmap.height, bitmap.width, CvType.CV_8UC4)
-      val grayMat = Mat()
-      Imgproc.cvtColor(inputMat, grayMat, Imgproc.COLOR_BGR2GRAY)
-
-      // Apply thresholding to obtain a binary image
-      val binaryMat = Mat()
-      Imgproc.threshold(grayMat, binaryMat, 0.0, 255.0, Imgproc.THRESH_BINARY_INV or Imgproc.THRESH_OTSU)
-
-      // Find contours in the binary image
-      val contours = ArrayList<MatOfPoint>()
-      Imgproc.findContours(binaryMat, contours, Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
-
-      // Find the contour with the maximum area (presumably the text region)
-      val maxContour = contours.maxByOrNull { Imgproc.contourArea(it) }
-
-      // Find the minimum area rectangle enclosing the text region
-      val rotatedRect = Imgproc.minAreaRect(MatOfPoint2f(*maxContour!!.toArray()))
-
-      // Determine the angle of rotation
-      var angle = rotatedRect.angle.toDouble()
-      if (rotatedRect.size.width < rotatedRect.size.height) {
-        angle += 90.0
-      }
-
-      // Rotate the image to correct the skew
-      val rotatedMat = Mat(inputMat.size(), CvType.CV_8UC3)
-      val rotationMatrix = Imgproc.getRotationMatrix2D(rotatedRect.center, angle, 1.0)
-      Imgproc.warpAffine(inputMat, rotatedMat, rotationMatrix, inputMat.size(), Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT)
-
-      bitmap = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
-      Utils.matToBitmap(rotatedMat, bitmap)
-
-      return bitmap
-    }
+//    fun correctSkew(imagePath: Uri): Bitmap {
+//      val photoFile = imagePath.toFile()
+//      Log.d("FATAL", "correctSkew: ${photoFile.absoluteFile}")
+//      var bitmap = BitmapFactory.decodeFile(photoFile.absolutePath)
+//      if (!OpenCVLoader.initDebug()) throw Exception("Unable to load OpenCV")
+//      val inputMat = Mat(bitmap.height, bitmap.width, CvType.CV_8UC4)
+//      val grayMat = Mat()
+//      Imgproc.cvtColor(inputMat, grayMat, Imgproc.COLOR_BGR2GRAY)
+//
+//      // Apply thresholding to obtain a binary image
+//      val binaryMat = Mat()
+//      Imgproc.threshold(grayMat, binaryMat, 0.0, 255.0, Imgproc.THRESH_BINARY_INV or Imgproc.THRESH_OTSU)
+//
+//      // Find contours in the binary image
+//      val contours = ArrayList<MatOfPoint>()
+//      Imgproc.findContours(binaryMat, contours, Mat(), Imgproc.RETR_EXTERNAL, Imgproc.CHAIN_APPROX_SIMPLE)
+//
+//      // Find the contour with the maximum area (presumably the text region)
+//      val maxContour = contours.maxByOrNull { Imgproc.contourArea(it) }
+//
+//      // Find the minimum area rectangle enclosing the text region
+//      val rotatedRect = Imgproc.minAreaRect(MatOfPoint2f(*maxContour!!.toArray()))
+//
+//      // Determine the angle of rotation
+//      var angle = rotatedRect.angle.toDouble()
+//      if (rotatedRect.size.width < rotatedRect.size.height) {
+//        angle += 90.0
+//      }
+//
+//      // Rotate the image to correct the skew
+//      val rotatedMat = Mat(inputMat.size(), CvType.CV_8UC3)
+//      val rotationMatrix = Imgproc.getRotationMatrix2D(rotatedRect.center, angle, 1.0)
+//      Imgproc.warpAffine(inputMat, rotatedMat, rotationMatrix, inputMat.size(), Imgproc.INTER_LINEAR, Core.BORDER_CONSTANT)
+//
+//      bitmap = Bitmap.createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
+//      Utils.matToBitmap(rotatedMat, bitmap)
+//
+//      return bitmap
+//    }
 
     fun Image.toBitmap(rotationDegrees: Int): Bitmap {
       val buffer = planes[0].buffer

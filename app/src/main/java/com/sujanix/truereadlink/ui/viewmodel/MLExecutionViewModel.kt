@@ -7,7 +7,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import com.sujanix.truereadlink.data.model.ModelExecutionResult
-import com.sujanix.truereadlink.OCRModelExecutor
+//import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.data.local.entity.Meter
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
@@ -71,24 +71,24 @@ class MLExecutionViewModel @Inject constructor(
      * @param ocrModel The OCR model to be applied.
      * @param inferenceThread The dispatcher to run the inference on.
      */
-    fun onApplyModel(
-        context: Context,
-        fileName: Bitmap,
-        ocrModel: OCRModelExecutor?,
-        inferenceThread: ExecutorCoroutineDispatcher,
-    ) {
-        viewModelScope.launch(inferenceThread) {
-
-            try {
-                val result = ocrModel?.execute(fileName)
-                _resultingBitmap.emit(result!!)
-                Log.d("ViewmodelOCR", result.toString())
-            } catch (e: Exception) {
-                Log.e(TAG, "Fail to execute OCRModelExecutor: ${e.message}")
-                _resultingBitmap.emit(null)
-            }
-        }
-    }
+//    fun onApplyModel(
+//        context: Context,
+//        fileName: Bitmap,
+//        ocrModel: OCRModelExecutor?,
+//        inferenceThread: ExecutorCoroutineDispatcher,
+//    ) {
+//        viewModelScope.launch(inferenceThread) {
+//
+//            try {
+//                val result = ocrModel?.execute(fileName)
+//                _resultingBitmap.emit(result!!)
+//                Log.d("ViewmodelOCR", result.toString())
+//            } catch (e: Exception) {
+//                Log.e(TAG, "Fail to execute OCRModelExecutor: ${e.message}")
+//                _resultingBitmap.emit(null)
+//            }
+//        }
+//    }
 
     /**
      * Inserts the provided [MeterData] into the repository.
@@ -97,6 +97,17 @@ class MLExecutionViewModel @Inject constructor(
      */
     fun insertConsumerData(meterData: MeterData) = viewModelScope.launch {
         repository.insert(meterData)
+    }
+
+    suspend fun saveSummaryAndSync(meterData: MeterData, consumerNo: String) {
+        repository.insert(meterData)
+        try {
+            val syncResult = userRepository.syncBulkData()
+            Log.d(TAG, "Summary record saved; bulk sync result: $syncResult")
+        } catch (e: Exception) {
+            Log.e(TAG, "Summary record saved, but bulk sync failed", e)
+        }
+        repository.tempDeleteAll(consumerNo)
     }
 
     /**

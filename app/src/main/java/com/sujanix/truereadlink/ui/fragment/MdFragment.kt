@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -32,6 +33,7 @@ import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.core.net.toUri
 import androidx.core.widget.addTextChangedListener
 import androidx.fragment.app.Fragment
@@ -49,7 +51,7 @@ import com.bumptech.glide.load.engine.GlideException
 import com.bumptech.glide.request.RequestListener
 import com.bumptech.glide.request.target.Target
 import com.google.android.material.bottomsheet.BottomSheetDialog
-import com.sujanix.truereadlink.OCRModelExecutor
+//import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.adapter.MenusAdapter
 import com.sujanix.truereadlink.data.local.entity.Meter
@@ -147,7 +149,6 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
     private val inferenceThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     private val mainScope = MainScope()
     private val mutex = Mutex()
-    private var ocrModel: OCRModelExecutor? = null
     private var reading = ""
     private var readingType = "MD"
     private var uri: Uri? = null
@@ -188,13 +189,15 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
     @RequiresApi(Build.VERSION_CODES.O)
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        Log.d("KWH_FRAGMENT", "KWH Fragment viewCreated called")
 
+        (requireActivity() as MainActivity).checkEngine()
         binding = FragmentMdBinding.bind(view)
 
         // instantiating the model instance in the start to avoid crash : ibshar
-        lifecycleScope.launch(Dispatchers.IO){
-            createModelExecutor()
-        }
+//        lifecycleScope.launch(Dispatchers.IO){
+//            createModelExecutor()
+//        }
 
         val args: MdFragmentArgs by navArgs()
         val allowManual = args.allowManual
@@ -503,7 +506,35 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
                     lifecycleScope.launch (Dispatchers.IO){
                         getParam(jpegFile)
                     }
+                    val imageUri = FileProvider.getUriForFile(
+                        requireContext(),
+                        "${requireContext().packageName}.fileprovider",
+                        jpegFile
+                    )
+                    requireContext().grantUriPermission(
+                        "com.sujanix.trueread.engine",
+                        imageUri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                    (requireActivity() as MainActivity).sendImageToEngine(
+                        imageUri.toString()
+                    ) { result ->
+                        Log.d("ENGINE_RESULT", "======================")
+                        Log.d("ENGINE_RESULT", "ENGINE RETURNED: $result")
+                        Log.d("ENGINE_RESULT", "======================")
 
+                        val response = com.sujanix.truereadlink.service.EngineReadingResponse.parse(result)
+                        val readingFromEngine = response?.takeIf { it.hasReading }?.reading ?: nrf
+                        Log.d("ENGINE_RESULT", "Parsed response=$response")
+                        exception = if (response?.spoof == true) "Image Spoofed" else ""
+                        requireActivity().runOnUiThread {
+                            if (!isAdded || binding == null)
+                            { return@runOnUiThread }
+
+                            showReading(readingFromEngine.toString())
+                        } // Your existing UI code goes here // using: // // meterStatus // exception // engineReading }
+//                        exceptionTemp = exception
+                    }
                     camera?.cameraControl?.enableTorch(false)
                     camDialog.dismiss()
                     uri = savedUri
@@ -556,7 +587,7 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
                 ): Boolean {
                     bitmap = resource!!
                     binding.ivKwh.setImageBitmap(bitmap)
-                    runOcr()
+//                    runOcr()
                     binding.progressBar.visible(true)
                     FileOutputStream(photoFile).use { fos ->
                         bitmap?.compress(Bitmap.CompressFormat.PNG, 100, fos)
@@ -636,7 +667,7 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
                 override fun onAnimationEnd(p0: Animator) {
                     val originalImageBitmap = BitmapFactory.decodeFile(cacheFile.path)
                     exception = if(ImageUtils.isBlurredImage(originalImageBitmap)) "Image blur" else ""
-                    getReadingType(cacheFile)
+//                    getReadingType(cacheFile)
 //                    getBarCodeData(cacheFile)
                     connDialog.dismiss()
 
@@ -652,32 +683,32 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
     /**
      * Runs OCR on the current bitmap using the [ocrModel] and updates the UI with the results.
      */
-    private fun runOcr() {
-
-        // commented to avoid the crash
-
-//        mainScope.async(inferenceThread) { createModelExecutor() }
-
-        mainScope.async(inferenceThread) {
-            mutex.withLock {
-                if (ocrModel != null) {
-                    Log.d("ModelImage", "sdfasdfadf")
-                    bitmap = bitmap?.copy(Bitmap.Config.ARGB_8888, true)
-
-//                    bitmap = Bitmap.createScaledBitmap(bitmap, 320, 320, true)
-
-                    viewModel.onApplyModel(requireContext(), bitmap!!, ocrModel, inferenceThread)
-                    //ocrModel!!.execute(bitmap)
-
-                } else {
-                    Log.d(
-                        MainActivity.TAG,
-                        "Skipping running OCR since the ocrModel has not been properly initialized ..."
-                    )
-                }
-            }
-        }
-    }
+//    private fun runOcr() {
+//
+//        // commented to avoid the crash
+//
+////        mainScope.async(inferenceThread) { createModelExecutor() }
+//
+//        mainScope.async(inferenceThread) {
+//            mutex.withLock {
+//                if (ocrModel != null) {
+//                    Log.d("ModelImage", "sdfasdfadf")
+//                    bitmap = bitmap?.copy(Bitmap.Config.ARGB_8888, true)
+//
+////                    bitmap = Bitmap.createScaledBitmap(bitmap, 320, 320, true)
+//
+//                    viewModel.onApplyModel(requireContext(), bitmap!!, ocrModel, inferenceThread)
+//                    //ocrModel!!.execute(bitmap)
+//
+//                } else {
+//                    Log.d(
+//                        MainActivity.TAG,
+//                        "Skipping running OCR since the ocrModel has not been properly initialized ..."
+//                    )
+//                }
+//            }
+//        }
+//    }
 
     /**
      * Shows the bottom sheet dialog for camera controls and starts the camera if permissions are granted.
@@ -743,77 +774,77 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
             }
         }
         camDialog.show()
-        lifecycleScope.launchWhenStarted {
-            viewModel.resultingBitmap.take(1).collectLatest { resultImage ->
-                camDialog.dismiss()
-                binding.btnRecapture.isEnabled = true
-                binding.progressBar.visible(false)
-                if (resultImage != null) {
-                    //btnOk.isEnabled = true
-                    if(isAnalogMeter) {
-                        MainActivity.getAnalogReading(
-                            photoFile!!,
-                            connDialog
-                        ){ reading ->
-                            showReading(reading)
-                        }
-                    }
-                    bottomSheetBinding.progressBar.visibility = View.INVISIBLE
-//                    showOcrExceptionBtmDialog()
-                    if (resultImage.reading != null) {
-//                        if(ocrModel?.classifyImage(bitmap!!)!!) {
-//                            reading = "${resultImage.reading}"
-//                            reading = if (reading.length > 3) {
-//                                reading.slice(0 until 2) + "." + reading.slice(2 until reading.length)
-//                            } else {
-//                                reading.slice(0 until 1) + "." + reading.slice(1 until reading.length)
-//                            }
-//                            radioGroup.isEnabled = true
+//        lifecycleScope.launchWhenStarted {
+//            viewModel.resultingBitmap.take(1).collectLatest { resultImage ->
+//                camDialog.dismiss()
+//                binding.btnRecapture.isEnabled = true
+//                binding.progressBar.visible(false)
+//                if (resultImage != null) {
+//                    //btnOk.isEnabled = true
+//                    if(isAnalogMeter) {
+//                        MainActivity.getAnalogReading(
+//                            photoFile!!,
+//                            connDialog
+//                        ){ reading ->
+//                            showReading(reading)
+//                        }
+//                    }
+//                    bottomSheetBinding.progressBar.visibility = View.INVISIBLE
+////                    showOcrExceptionBtmDialog()
+//                    if (resultImage.reading != null) {
+////                        if(ocrModel?.classifyImage(bitmap!!)!!) {
+////                            reading = "${resultImage.reading}"
+////                            reading = if (reading.length > 3) {
+////                                reading.slice(0 until 2) + "." + reading.slice(2 until reading.length)
+////                            } else {
+////                                reading.slice(0 until 1) + "." + reading.slice(1 until reading.length)
+////                            }
+////                            radioGroup.isEnabled = true
+////                        } else {
+////                            Log.d("FATAL", "showBottomSheet: wtf")
+////                            reading = nrf
+////                            binding.radioGroup.isChecked = false
+////                            radioGroup.isEnabled = false
+////                        }
+//                        reading = "${resultImage.reading}"
+//                        reading = if (reading.length > 3) {
+//                            reading.slice(0 until 2) + "." + reading.slice(2 until reading.length)
 //                        } else {
-//                            Log.d("FATAL", "showBottomSheet: wtf")
-//                            reading = nrf
-//                            binding.radioGroup.isChecked = false
-//                            radioGroup.isEnabled = false
+//                            reading.slice(0 until 1) + "." + reading.slice(1 until reading.length)
 //                        }
-                        reading = "${resultImage.reading}"
-                        reading = if (reading.length > 3) {
-                            reading.slice(0 until 2) + "." + reading.slice(2 until reading.length)
-                        } else {
-                            reading.slice(0 until 1) + "." + reading.slice(1 until reading.length)
-                        }
-                        try {
-                            reading = BigDecimal(reading)
-                                .setScale(2, RoundingMode.DOWN)
-                                .toPlainString()
-                        } catch (e: NumberFormatException) {
-                            e.printStackTrace()
-                            reading = ""
-                        }
-
-                        binding.radioGroup.isEnabled = true
-                    } else {
-                        reading = nrf
-//                        if(!isAnalogMeter) {
-//                            binding.radioGroup.isChecked = false
-//                            radioGroup.isEnabled = false
+//                        try {
+//                            reading = BigDecimal(reading)
+//                                .setScale(2, RoundingMode.DOWN)
+//                                .toPlainString()
+//                        } catch (e: NumberFormatException) {
+//                            e.printStackTrace()
+//                            reading = ""
 //                        }
-                    }
-                } else {
-                    Log.d("MAIN ACTIVITY", "result image is null")
-                    Toast.makeText(
-                        requireContext(),
-                        "Error: Unable to connect to AI-model",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    reading = nrf
-                }
-                binding.progressBar.visible(false)
-                binding.btnMdNext.isEnabled = true
-                if(!isAnalogMeter) {
-                    showReading(reading)
-                }
-            }
-        }
+//
+//                        binding.radioGroup.isEnabled = true
+//                    } else {
+//                        reading = nrf
+////                        if(!isAnalogMeter) {
+////                            binding.radioGroup.isChecked = false
+////                            radioGroup.isEnabled = false
+////                        }
+//                    }
+//                } else {
+//                    Log.d("MAIN ACTIVITY", "result image is null")
+//                    Toast.makeText(
+//                        requireContext(),
+//                        "Error: Unable to connect to AI-model",
+//                        Toast.LENGTH_SHORT
+//                    ).show()
+//                    reading = nrf
+//                }
+//                binding.progressBar.visible(false)
+//                binding.btnMdNext.isEnabled = true
+//                if(!isAnalogMeter) {
+//                    showReading(reading)
+//                }
+//            }
+//        }
     }
 
     /**
@@ -823,23 +854,56 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
      */
     private fun showReading(readng: String){
         reading = readng
-        binding.etReading.setText(reading)
+//        binding.etReading.setText(reading)
+
+
         if (reading != "Not Found") {
+            reading = if (reading.length > 3) {
+                reading.slice(0 until 2) + "." + reading.slice(2 until reading.length)
+            } else {
+                reading.slice(0 until 1) + "." + reading.slice(1 until reading.length)
+            }
+            try {
+                reading = BigDecimal(reading)
+                    .setScale(2, RoundingMode.DOWN)
+                    .toPlainString()
+            } catch (e: NumberFormatException) {
+                e.printStackTrace()
+                reading = ""
+            }
+
+            try {
+                var value = BigDecimal(reading)
+
+                while (value > BigDecimal.ONE) {
+                    value = value.divide(BigDecimal.TEN)
+                }
+
+                reading = value.toPlainString()
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+            binding.etReading.setText(reading)
             binding.apply {
                 radioGroup.isEnabled = true
                 etReading.typeface = resources.getFont(R.font.digital_bold)
                 etReading.setTextColor(resources.getColor(R.color.green_400))
                 etReading.textSize = 35F
                 etManualReading.setText(reading)
+                binding.btnMdNext.isEnabled = true
+                binding.progressBar.visible(false)
             }
         } else {
             binding.apply {
                 radioGroup.isChecked = false
                 radioGroup.isEnabled = false
+                binding.btnMdNext.isEnabled = true
+                binding.progressBar.visible(false)
                 etReading.typeface = resources.getFont(R.font.montserrat_semibold)
                 tvOcrReadingTxt.boxStrokeColor = Color.RED
                 etReading.setTextColor(Color.RED)
                 etReading.textSize = 18F
+                binding.etReading.setText(reading)
             }
         }
     }
@@ -847,21 +911,21 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
     /**
      * Creates and initializes the OCR model executor.
      */
-    private suspend fun createModelExecutor() {
-        mutex.withLock {
-            if (ocrModel != null) {
-                ocrModel!!.close()
-                ocrModel = null
-            }
-            try {
-//                ocrModel = OCRModelExecutor(this)
-                ocrModel = OCRModelExecutor(requireContext())
-                Log.d("Model ", "Model Instance created")
-            } catch (e: Exception) {
-                Log.e(MainActivity.TAG, "Fail to create OCRModelExecutor: ${e.message}")
-            }
-        }
-    }
+//    private suspend fun createModelExecutor() {
+//        mutex.withLock {
+//            if (ocrModel != null) {
+//                ocrModel!!.close()
+//                ocrModel = null
+//            }
+//            try {
+////                ocrModel = OCRModelExecutor(this)
+//                ocrModel = OCRModelExecutor(requireContext())
+//                Log.d("Model ", "Model Instance created")
+//            } catch (e: Exception) {
+//                Log.e(MainActivity.TAG, "Fail to create OCRModelExecutor: ${e.message}")
+//            }
+//        }
+//    }
 
     /**
      * Shows a dialog for OCR exceptions.
@@ -932,47 +996,47 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
      *
      * @param originalPhoto The file of the original photo.
      */
-    fun getReadingType(originalPhoto: File) {
-
-        try{
-            ocrModel?.recognizeType(bitmap!!, originalPhoto.path){ text, _ ->
-
-                binding.btnMdNext.isEnabled = true
-                try{
-                    activity?.deleteFile(originalPhoto.name)
-                } catch (e: IOException) { e.printStackTrace() }
-
-                val isMDPresent = text.contains("MD")
-                val isPFPresent = text.contains("PF")
-                readingTypeException = if (readingType == "MD" && isMDPresent) {
-//                    showParameterUi()
-                    binding.apply {
-                        tvReadingTypeTxt.visible(true)
-                        tvReadingType.visible(true)
-                        tvReadingType.text = readingType
-                    }
-
-                    ""
-                } else if (readingType == "MD" && isPFPresent) {
-                    val alertBuilder = AlertDialog.Builder(context)
-                    alertBuilder.setTitle(getString(R.string.parameters_mismatch))
-//                        .setMessage("Parameter expected $readingType but found ${it.toList()[0]}")
-                        .setMessage("दर्ज किया गया पैरामीटर आवश्यक पैरामीटर $readingType से मेल नहीं खाता. कृपया समीक्षा करें और आगे बढ़ने के लिए सही पैरामीटर दर्ज करें।")
-                        .setCancelable(false)
-                        .setPositiveButton("Ok", null)
-                        .show()
-                    "Parameters Mismatch"
-                } else {
-                    "Parameters Unavailable"
-                }
-            }
-        } catch (e: Exception){
-            binding.progressBar.visible(false)
-            binding.btnMdNext.isEnabled = true
-            e.printStackTrace()
-            readingTypeException = "Parameters Unavailable"
-        }
-    }
+//    fun getReadingType(originalPhoto: File) {
+//
+//        try{
+//            ocrModel?.recognizeType(bitmap!!, originalPhoto.path){ text, _ ->
+//
+//                binding.btnMdNext.isEnabled = true
+//                try{
+//                    activity?.deleteFile(originalPhoto.name)
+//                } catch (e: IOException) { e.printStackTrace() }
+//
+//                val isMDPresent = text.contains("MD")
+//                val isPFPresent = text.contains("PF")
+//                readingTypeException = if (readingType == "MD" && isMDPresent) {
+////                    showParameterUi()
+//                    binding.apply {
+//                        tvReadingTypeTxt.visible(true)
+//                        tvReadingType.visible(true)
+//                        tvReadingType.text = readingType
+//                    }
+//
+//                    ""
+//                } else if (readingType == "MD" && isPFPresent) {
+//                    val alertBuilder = AlertDialog.Builder(context)
+//                    alertBuilder.setTitle(getString(R.string.parameters_mismatch))
+////                        .setMessage("Parameter expected $readingType but found ${it.toList()[0]}")
+//                        .setMessage("दर्ज किया गया पैरामीटर आवश्यक पैरामीटर $readingType से मेल नहीं खाता. कृपया समीक्षा करें और आगे बढ़ने के लिए सही पैरामीटर दर्ज करें।")
+//                        .setCancelable(false)
+//                        .setPositiveButton("Ok", null)
+//                        .show()
+//                    "Parameters Mismatch"
+//                } else {
+//                    "Parameters Unavailable"
+//                }
+//            }
+//        } catch (e: Exception){
+//            binding.progressBar.visible(false)
+//            binding.btnMdNext.isEnabled = true
+//            e.printStackTrace()
+//            readingTypeException = "Parameters Unavailable"
+//        }
+//    }
 
     private fun getParam(imageFile: File) {
         var timer: CountDownTimer? = null
@@ -1080,6 +1144,9 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
 
     override fun onResume() {
         super.onResume()
+        Log.d("KWH_FRAGMENT", "KWH Fragment viewCreated called")
+
+        (requireActivity() as MainActivity).checkEngine()
         val activity = activity as MainActivity
         activity.apply {
             checkDateTimeAutomatic()
@@ -1089,12 +1156,9 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
 
     override fun onDestroyView() {
         super.onDestroyView()
-        bitmap?.recycle()
-        bitmap = null
         camera = null
         imageCapture = null
-        ocrModel?.close()
-        ocrModel = null
+        bitmap = null
         paramtimer?.cancel()
         paramtimer = null
     }

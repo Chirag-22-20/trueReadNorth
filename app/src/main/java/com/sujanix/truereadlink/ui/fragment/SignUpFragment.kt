@@ -339,7 +339,7 @@ class SignUpFragment : Fragment(R.layout.fragment_sign_up), View.OnTouchListener
         smsBroadcastReceiver!!.smsBroadcastReceiverListener = object  :
             SmsBroadcastReceiver.SmsBroadcastReceiverListener {
             override fun onSuccess(intent: Intent?) {
-                startActivityForResult(intent,REQ_USER_CONSENT)
+//                startActivityForResult(intent,REQ_USER_CONSENT)
             }
             override fun onFailure() { }
         }
