@@ -3,6 +3,8 @@ package com.sujanix.trueread.engine.ui
 
 import android.app.Application
 import android.util.Log
+import com.sujanix.trueread.engine.ProcessingConfigRepository
+import com.sujanix.trueread.engine.ProcessingConfigUpdateScheduler
 import com.sujanix.trueread.engine.data.model.ModelUpdateScheduler
 import com.sujanix.trueread.engine.security.ModelSecurityTest
 import java.io.File
@@ -13,6 +15,9 @@ class TrueReadEngineApplication : Application() {
     }
     override fun onCreate() {
         super.onCreate()
+
+        ProcessingConfigRepository.getInstance(this).refreshIfDue()
+        ProcessingConfigUpdateScheduler.schedule(this)
 
 
             Log.d(

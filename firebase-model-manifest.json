@@ -1,0 +1,16 @@
+{
+  "modelSetVersion": 2,
+  "models": [
+    { "modelId": "svtrv2-long", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/svtrv2-long/download" },
+    { "modelId": "svtrv2-medium", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/svtrv2-medium/download" },
+    { "modelId": "svtrv2-short", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/svtrv2-short/download" },
+    { "modelId": "analog-ocr-long", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/analog-ocr-long/download" },
+    { "modelId": "analog-ocr-medium", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/analog-ocr-medium/download" },
+    { "modelId": "analog-ocr-short", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/analog-ocr-short/download" },
+    { "modelId": "dial-obb", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/dial-obb/download" },
+    { "modelId": "meter_classifier", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/meter-classifier/download" },
+    { "modelId": "meter_presence", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/meter-presence/download" },
+    { "modelId": "parameter_clf", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/parameter-clf/download" },
+    { "modelId": "spoof_clf", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/spoof-clf/download" }
+  ]
+}

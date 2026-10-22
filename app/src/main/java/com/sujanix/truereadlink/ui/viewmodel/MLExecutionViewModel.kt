@@ -21,6 +21,7 @@ import com.sujanix.truereadlink.data.remote.response.SpoofResponse
 import com.sujanix.truereadlink.data.remote.response.TriggerResponse
 import com.sujanix.truereadlink.data.repository.MeterRepository
 import com.sujanix.truereadlink.data.repository.UserRepository
+import com.sujanix.truereadlink.di.AppModule.ApplicationScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
@@ -44,6 +45,7 @@ private const val TAG = "MLExecutionViewModel"
 class MLExecutionViewModel @Inject constructor(
     val repository: MeterRepository,
     val userRepository: UserRepository,
+    @ApplicationScope private val applicationScope: CoroutineScope,
 ) : ViewModel() {
 
 //    private val _resultingBitmap = MutableLiveData<ModelExecutionResult?>()
@@ -100,7 +102,27 @@ class MLExecutionViewModel @Inject constructor(
     }
 
     suspend fun saveSummaryAndSync(meterData: MeterData, consumerNo: String) {
+        fun fileState(path: String): String {
+            if (path.isBlank()) return "blank"
+            val file = runCatching {
+                val uri = android.net.Uri.parse(path)
+                if (uri.scheme == "file") File(uri.path.orEmpty()) else File(path)
+            }.getOrNull() ?: return "invalid_path"
+            return "path=$path exists=${file.isFile} size=${file.length()} lastModified=${file.lastModified()}"
+        }
+
+        Log.i(
+            "METER_IMAGE_TRACE",
+            "stage=summary_save_start consumer=$consumerNo " +
+                "kwh{${fileState(meterData.kwhImage)}} " +
+                "md{${fileState(meterData.mdImage)}} " +
+                "pf{${fileState(meterData.pfImage)}} " +
+                "kvah{${fileState(meterData.Kvah_Image)}} " +
+                "ekwh{${fileState(meterData.eKwh_Image)}} " +
+                "ekvah{${fileState(meterData.eKvah_Image)}}"
+        )
         repository.insert(meterData)
+        Log.i("METER_IMAGE_TRACE", "stage=summary_save_complete consumer=$consumerNo")
         try {
             val syncResult = userRepository.syncBulkData()
             Log.d(TAG, "Summary record saved; bulk sync result: $syncResult")
@@ -135,9 +157,17 @@ class MLExecutionViewModel @Inject constructor(
         }
     }
 
-    fun tempMeterInsert(meter: Meter) = viewModelScope.launch {
-        repository.insertTempData(meter)
+    fun tempMeterInsert(meter: Meter) = applicationScope.launch {
+        try {
+            repository.insertTempData(meter)
+        } catch (error: Exception) {
+            Log.e(TAG, "Failed to persist temporary meter row for ${meter.consumerNo}/${meter.isKwhOrMD}", error)
+        }
 
+    }
+
+    suspend fun saveTempMeter(meter: Meter) {
+        repository.insertTempData(meter)
     }
 
     fun tempDeleteAll(cons:String) = viewModelScope.launch {

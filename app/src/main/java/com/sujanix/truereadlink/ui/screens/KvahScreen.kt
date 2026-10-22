@@ -56,6 +56,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -79,8 +80,6 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.local.entity.Meter
-import com.sujanix.truereadlink.data.remote.Resource
-import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
 import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.kwh.KwhCaptureProcessor
 import com.sujanix.truereadlink.ui.theme.Surface
@@ -100,10 +99,18 @@ fun KvahScreen(
     consumerNo: String,
     category: String,
     readings: List<String>,
-    contractedLoad: String
+    contractedLoad: String,
+    previousStatus: String = ""
 ) {
     val uiState by kvahViewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val isReadingEditRestricted = category.trim().equals("LTIS-I (D)", ignoreCase = true) ||
+            category.trim().equals("LTIS-II (D)", ignoreCase = true) ||
+            (contractedLoad.toDoubleOrNull()?.let { it > 7.0 } == true)
+    val canEditReading = uiState.attempts >= 3 &&
+            uiState.previousStatus == "Failed" &&
+            !uiState.isOfflineMode &&
+            !isReadingEditRestricted
     var captureGeneration by rememberSaveable { mutableStateOf(0) }
     LaunchedEffect(uiState.meterType) {
         if (uiState.meterType.isNotBlank()) {
@@ -114,9 +121,11 @@ fun KvahScreen(
     val mlViewModel: MLExecutionViewModel = hiltViewModel()
     val tempMeterList by mlViewModel.tempGetMeter.observeAsState()
     val activity = context as MainActivity
-    val pastStatusResponse by mlViewModel.pastStatusResponse.observeAsState()
-    var isEditMode by rememberSaveable {
+    var isEditMode by remember {
         mutableStateOf(false)
+    }
+    LaunchedEffect(canEditReading) {
+        if (!canEditReading) isEditMode = false
     }
 
     fun saveKvahReading() {
@@ -138,8 +147,9 @@ fun KvahScreen(
         // Final reading:
         // If user entered manual reading, use that.
         // Otherwise use OCR reading.
-        val finalReading = if (uiState.manualReading.isNotEmpty()) {
-            uiState.manualReading
+        val manualDigits = uiState.manualReading.filter { it.isDigit() }
+        val finalReading = if (manualDigits.isNotEmpty()) {
+            manualDigits
         } else {
             uiState.reading
         }
@@ -168,11 +178,10 @@ fun KvahScreen(
             return
         }
 
-        val kwhStatus = if (uiState.isOcrAccepted) {
-            "Passed"
-        } else {
-            "Failed"
-        }
+        val readingWasEditedThisVisit = isEditMode &&
+                manualDigits.isNotEmpty() &&
+                manualDigits != uiState.reading.filter { it.isDigit() }
+        val kwhStatus = if (readingWasEditedThisVisit) "Failed" else "Passed"
 
         val meter = Meter(
             meterStatus = uiState.meterStatus,
@@ -233,40 +242,8 @@ fun KvahScreen(
     LaunchedEffect(Unit) {
         activity.checkEngine()
     }
-    LaunchedEffect(consumerNo) {
-        mlViewModel.checkPastBillingStatus(
-            PastStatusRequest(consumerNo)
-        )
-    }
-    LaunchedEffect(pastStatusResponse) {
-
-        when (val response = pastStatusResponse) {
-            is Resource.Loading -> {
-                // Past-reading lookup must not control the OCR progress indicator.
-            }
-            is Resource.Success -> {
-                val previousStatus =
-                    if (response.value.status == "Passed") {
-                        "Passed"
-                    } else {
-                        "Failed"
-                    }
-
-                if (previousStatus == "Passed"){
-                    kvahViewModel.setOcrAccepted(true)
-                }
-                else{
-                    kvahViewModel.setOcrAccepted(false)
-                }
-
-                kvahViewModel.setPreviousStatus(previousStatus)
-            }
-            is Resource.Failure-> {
-                kvahViewModel.setOcrAccepted(true)
-            }
-
-            else -> Unit
-        }
+    LaunchedEffect(previousStatus) {
+        kvahViewModel.setPreviousStatus(previousStatus)
     }
 
     LaunchedEffect(tempMeterList, consumerNo) {
@@ -313,11 +290,10 @@ fun KvahScreen(
                         // EDIT
                         Button(
                             onClick = {
+                                kvahViewModel.setManualReading(uiState.reading.filter { it.isDigit() })
                                 isEditMode = true
                             },
-                            enabled = uiState.attempts >= 3 &&
-                                    !uiState.isOcrAccepted &&
-                                    !uiState.isOfflineMode,
+                            enabled = canEditReading,
                             modifier = Modifier
                                 .weight(0.4f)
                                 .height(48.dp),
@@ -597,9 +573,8 @@ fun KvahScreen(
 
                         } else {
 
-                            if (isEditMode) {
+                            if (isEditMode && canEditReading) {
 
-                                uiState.manualReading = uiState.reading
                                 Column(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -620,7 +595,6 @@ fun KvahScreen(
                                     ) {
 
                                         uiState.manualReading
-                                            .filter { it.isDigit() }
                                             .forEachIndexed { index, digit ->
 
                                                 Box(
@@ -638,7 +612,7 @@ fun KvahScreen(
                                                 ) {
 
                                                     BasicTextField(
-                                                        value = digit.toString(),
+                                                        value = digit.takeIf { it.isDigit() }?.toString().orEmpty(),
 
                                                         onValueChange = { newValue ->
 
@@ -646,18 +620,12 @@ fun KvahScreen(
                                                                 .filter { it.isDigit() }
                                                                 .takeLast(1)
 
-                                                            if (newDigit.isNotEmpty()) {
-
-                                                                val chars =
-                                                                    uiState.manualReading
-                                                                        .filter { it.isDigit() }
-                                                                        .toCharArray()
-
-                                                                chars[index] = newDigit[0]
-
-                                                                kvahViewModel.setManualReading(
-                                                                    String(chars)
-                                                                )
+                                                            if (newDigit.isNotEmpty() || newValue.isEmpty()) {
+                                                                val chars = uiState.manualReading.toCharArray()
+                                                                if (index < chars.size) {
+                                                                    chars[index] = newDigit.firstOrNull() ?: ' '
+                                                                    kvahViewModel.setManualReading(String(chars))
+                                                                }
                                                             }
                                                         },
 
@@ -905,10 +873,7 @@ fun KvahScreen(
                             )
 
                             if (generation == captureGeneration) {
-                                if (!kvahViewModel.handleEngineResult(result, "kvah")) {
-                                    Log.i("API_FALLBACK_REASON", "parameter=KVAH capture=${jpegFile.name} reason=local_unavailable_or_invalid")
-                                    kvahViewModel.processApiReading(jpegFile)
-                                }
+                                kvahViewModel.handleEngineResult(result, "kvah")
                             } else {
                                 Log.d("LOCAL_INFERENCE", "Ignoring stale response capture=${jpegFile.name}")
                             }

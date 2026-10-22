@@ -66,8 +66,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.sujanix.truereadlink.data.local.entity.Meter
-import com.sujanix.truereadlink.data.remote.Resource
-import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
 import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.kwh.KwhCaptureProcessor
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
@@ -83,7 +81,8 @@ fun KwhScreen(
     consumerNo: String,
     category : String,
     contractLoad : String,
-    readings : List<String>
+    readings : List<String>,
+    previousStatus: String = ""
 
 ) {
     val context = LocalContext.current
@@ -92,14 +91,24 @@ fun KwhScreen(
     val tempMeterList by mlViewModel.tempGetMeter.observeAsState()
     val activity = context as MainActivity
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isReadingEditRestricted = category.trim().equals("LTIS-I (D)", ignoreCase = true) ||
+            category.trim().equals("LTIS-II (D)", ignoreCase = true) ||
+            (contractLoad.toDoubleOrNull()?.let { it > 7.0 } == true)
+    val canEditReading = uiState.attempts >= 3 &&
+            uiState.previousStatus == "Failed" &&
+            !uiState.isOfflineMode &&
+            !isReadingEditRestricted
     LaunchedEffect(uiState.meterType) {
         if (uiState.meterType.isNotBlank()) {
             context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 .edit().putString("meter_type", uiState.meterType).apply()
         }
     }
-    var isEditMode by rememberSaveable {
+    var isEditMode by remember {
         mutableStateOf(false)
+    }
+    LaunchedEffect(canEditReading) {
+        if (!canEditReading) isEditMode = false
     }
 
     LaunchedEffect(tempMeterList, consumerNo) {
@@ -150,8 +159,9 @@ fun KwhScreen(
         // Final reading:
         // If user entered manual reading, use that.
         // Otherwise use OCR reading.
-        val finalReading = if(uiState.manualReading.isNotEmpty()){
-            uiState.manualReading
+        val manualDigits = uiState.manualReading.filter { it.isDigit() }
+        val finalReading = if(manualDigits.isNotEmpty()){
+            manualDigits
         }
         else{
             uiState.reading
@@ -181,11 +191,10 @@ fun KwhScreen(
             return
         }
 
-        val kwhStatus = if (uiState.isOcrAccepted) {
-            "Passed"
-        } else {
-            "Failed"
-        }
+        val readingWasEditedThisVisit = isEditMode &&
+                manualDigits.isNotEmpty() &&
+                manualDigits != uiState.reading.filter { it.isDigit() }
+        val kwhStatus = if (readingWasEditedThisVisit) "Failed" else "Passed"
 
         val jpegFile = File(uiState.imageFilePath)
 
@@ -231,62 +240,25 @@ fun KwhScreen(
             "KWH Meter inserted: $meter"
         )
     }
-    val pastStatusResponse by mlViewModel.pastStatusResponse.observeAsState()
-    LaunchedEffect(consumerNo) {
-        mlViewModel.checkPastBillingStatus(
-            PastStatusRequest(consumerNo)
-        )
-    }
-    LaunchedEffect(pastStatusResponse) {
-
-        when (val response = pastStatusResponse) {
-            is Resource.Loading -> {
-                // Past-reading lookup must not control the OCR progress indicator.
-            }
-            is Resource.Success -> {
-                val previousStatus =
-                    if (response.value.status == "Passed") {
-                        "Passed"
-                    } else {
-                        "Failed"
-                    }
-
-                if (previousStatus == "Passed"){
-                    viewModel.setOcrAccepted(true)
-                }
-                else{
-                    viewModel.setOcrAccepted(false)
-                }
-
-                viewModel.setPreviousStatus(previousStatus)
-            }
-            is Resource.Failure-> {
-                viewModel.setOcrAccepted(false)
-            }
-
-            else -> Unit
-        }
+    LaunchedEffect(previousStatus) {
+        viewModel.setPreviousStatus(previousStatus)
     }
 
     fun handleAnalogMeter() {
         val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        val kvahReading = if (uiState.manualReading.isNotEmpty()) {
-            uiState.manualReading
+        val manualDigits = uiState.manualReading.filter { it.isDigit() }
+        val kvahReading = if (manualDigits.isNotEmpty()) {
+            manualDigits
         } else {
             uiState.reading
         }
         prefs.edit().putString("KWH_Reading", kvahReading).commit()
 
-        if (uiState.meterType == "analog") {
+        if (uiState.meterType.equals("analog", ignoreCase = true)) {
 
             if (readings.contains("KVAH")) {
 
-                context.getSharedPreferences(
-                    "app_prefs",
-                    Context.MODE_PRIVATE
-                ).edit()
-                    .putString("meter_kvah", "KVAHNOT")
-                    .commit()
+                prefs.edit().putString("meter_kvah", "KVAHNOT").apply()
 
                 val meter = Meter(
                     meterStatus = "",
@@ -309,12 +281,10 @@ fun KwhScreen(
 
             if (readings.contains("KVA")) {
 
-                context.getSharedPreferences(
-                    "app_prefs",
-                    Context.MODE_PRIVATE
-                ).edit()
+                prefs.edit()
                     .putString("meter_kva_cal", "KVANOT")
-                    .commit()
+                    .putString("meter_kva", "KVANOT")
+                    .apply()
 
                 val meter = Meter(
                     meterStatus = "",
@@ -337,12 +307,10 @@ fun KwhScreen(
 
             if (readings.contains("KW")) {
 
-                context.getSharedPreferences(
-                    "app_prefs",
-                    Context.MODE_PRIVATE
-                ).edit()
+                prefs.edit()
                     .putString("meter_kva_cal", "KVANOT")
-                    .commit()
+                    .putString("meter_kva", "KVANOT")
+                    .apply()
 
                 val meter = Meter(
                     meterStatus = "",
@@ -365,12 +333,7 @@ fun KwhScreen(
 
             if (readings.contains("PF")) {
 
-                context.getSharedPreferences(
-                    "app_prefs",
-                    Context.MODE_PRIVATE
-                ).edit()
-                    .putString("meter_pf", "PFNOT")
-                    .commit()
+                prefs.edit().putString("meter_pf", "PFNOT").apply()
 
                 val meter = Meter(
                     meterStatus = "",
@@ -416,12 +379,11 @@ fun KwhScreen(
                     // EDIT
                     Button(
                         onClick = {
+                            viewModel.setManualReading(uiState.reading.filter { it.isDigit() })
 //                            viewModel.setOcrAccepted(false)
                             isEditMode = true
                         },
-                        enabled =   uiState.attempts >= 3 &&
-                                !uiState.isOcrAccepted &&
-                                !uiState.isOfflineMode,
+                        enabled = canEditReading,
                         modifier = Modifier
                             .weight(0.4f)
                             .height(48.dp),
@@ -695,9 +657,8 @@ fun KwhScreen(
 
                         } else {
 
-                            if (isEditMode) {
+                            if (isEditMode && canEditReading) {
 
-                                uiState.manualReading = uiState.reading
                                 Column(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -718,7 +679,6 @@ fun KwhScreen(
                                     ) {
 
                                         uiState.manualReading
-                                            .filter { it.isDigit() }
                                             .forEachIndexed { index, digit ->
 
                                                 Box(
@@ -736,7 +696,7 @@ fun KwhScreen(
                                                 ) {
 
                                                     BasicTextField(
-                                                        value = digit.toString(),
+                                                        value = digit.takeIf { it.isDigit() }?.toString().orEmpty(),
 
                                                         onValueChange = { newValue ->
 
@@ -744,18 +704,12 @@ fun KwhScreen(
                                                                 .filter { it.isDigit() }
                                                                 .takeLast(1)
 
-                                                            if (newDigit.isNotEmpty()) {
-
-                                                                val chars =
-                                                                    uiState.manualReading
-                                                                        .filter { it.isDigit() }
-                                                                        .toCharArray()
-
-                                                                chars[index] = newDigit[0]
-
-                                                                viewModel.setManualReading(
-                                                                    String(chars)
-                                                                )
+                                                            if (newDigit.isNotEmpty() || newValue.isEmpty()) {
+                                                                val chars = uiState.manualReading.toCharArray()
+                                                                if (index < chars.size) {
+                                                                    chars[index] = newDigit.firstOrNull() ?: ' '
+                                                                    viewModel.setManualReading(String(chars))
+                                                                }
                                                             }
                                                         },
 
@@ -1006,10 +960,7 @@ fun KwhScreen(
                         )
 
                         if (generation == captureGeneration) {
-                            if (!viewModel.handleEngineResult(result, "kwh")) {
-                                Log.i("API_FALLBACK_REASON", "parameter=kWh capture=${jpegFile.name} reason=local_unavailable_or_invalid")
-                                viewModel.processApiReading(jpegFile)
-                            }
+                            viewModel.handleEngineResult(result, "kwh")
                         } else {
                             Log.d("LOCAL_INFERENCE", "Ignoring stale response capture=${jpegFile.name}")
                         }

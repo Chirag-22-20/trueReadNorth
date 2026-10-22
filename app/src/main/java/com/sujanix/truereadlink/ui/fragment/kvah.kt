@@ -31,6 +31,7 @@ import android.view.Surface
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.view.inputmethod.InputMethodManager
 import android.widget.ImageView
 import android.widget.SeekBar
 import android.widget.Toast
@@ -79,6 +80,7 @@ import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.fragment.KwhFragment
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.utils.ImageUtils
+import com.sujanix.truereadlink.utils.SavedMeterImage
 import com.sujanix.truereadlink.utils.ImageUtils.Companion.toBitmap
 import com.sujanix.truereadlink.utils.changeColor
 import com.sujanix.truereadlink.utils.copyImage
@@ -256,7 +258,7 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
 
 
 
-        if(!isInternetAvailable(requireContext())) isOflineMode = true
+        isOflineMode = !isInternetAvailable(requireContext())
 
         val extra = (activity as MainActivity).intent.extras
         isSBPDCL = extra?.getString("BOARD_CODE") == "SBPDCL"
@@ -312,81 +314,23 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
             val currentConsumerData = list.filter {
                 it.consumerNo == consumerNo
             }
-            val count = 1
-            if (count == 0) {
-                val kwhList = currentConsumerData.filter { it.isKwhOrMD == "KWH" || it.isKwhOrMD == "KVAH" }
-                if (kwhList.isNotEmpty()) {
+            run {
+                val saved = currentConsumerData.lastOrNull { it.isKwhOrMD == "KVAH" }
+                if (saved != null) {
+                    val savedUri = SavedMeterImage.resolve(requireContext(), saved.imageKwhOrMd)
                     binding.apply {
-                        uri = kwhList.last().imageKwhOrMd.toUri()
-                        photoFile = File(kwhList.last().imageKwhOrMd)
+                        uri = savedUri
+                        photoFile = savedUri?.path?.let(::File)
                         ivKwh.scaleType = ImageView.ScaleType.CENTER_CROP
-                        ivKwh.setImageURI(uri)
-                        etReading.setText(kwhList.last().readingKwh)
-                        ACTExceptions.setText(kwhList.last().exceptions)
-                        etManualReading.setText(kwhList.last().manual)
-                        radioGroup.isChecked = kwhList.last().kwhStatus == "Passed"
+                        if (savedUri != null) ivKwh.setImageURI(savedUri)
+                        etReading.setText(saved.readingKwh)
+                        ACTExceptions.setText(saved.exceptions)
+                        etManualReading.setText(saved.manual)
+                        radioGroup.isChecked = savedUri != null && saved.kwhStatus == "Passed"
                         exception = ACTExceptions.text.toString()
+                        btnNext.isEnabled = savedUri != null &&
+                            (saved.readingKwh.isNotBlank() || saved.manual.isNotBlank())
                     }
-
-                    lifecycleScope.launch(Dispatchers.IO) {
-
-                        val file = File(uri!!.path!!)
-
-                        Log.e("UPLOAD", "path=${file.absolutePath}")
-                        Log.e("UPLOAD", "exists=${file.exists()}")
-                        uploadImageToApii(file)
-                    }
-                    viewModel.pastStatusResponse.observe(viewLifecycleOwner) {
-                        when (it) {
-                            is Resource.Success -> {
-                                pastReadingStatus = it.value.status == "Passed"
-//                    pastReadingStatus = true
-                                Log.i("PASTSTATUS101", "STAUS: $pastReadingStatus")
-                                if (pastReadingStatus == true) {
-                                    binding.apply {
-                                        btnNext.isEnabled = true
-                                        btnNext.isClickable = true
-
-                                        Log.i("PASTSTATUS", pastReadingStatus.toString())
-                                        if (pastReadingStatus == false) {
-                                            if (!isOflineMode) {
-                                                radioGroup.isEnabled = true
-                                                radioGroup.isClickable = true
-                                                radioGroup.changeColor(requireContext())
-                                            }
-                                        } else {
-                                            radioGroup.isEnabled = false
-                                            radioGroup.isClickable = false
-                                        }
-                                    }
-                                } else {
-                                    Log.i("PASTSTATUS101", "STAUS: $pastReadingStatus")
-                                    binding.apply {
-                                        btnNext.isEnabled = true
-                                        btnNext.isClickable = true
-
-                                        Log.i("PASTSTATUS", pastReadingStatus.toString())
-                                        if (pastReadingStatus == false) {
-                                            if(!isOflineMode) {
-                                                radioGroup.isEnabled = true
-                                                radioGroup.isClickable = true
-                                                radioGroup.changeColor(requireContext())
-                                            }
-                                        } else {
-                                            radioGroup.isEnabled = false
-                                            radioGroup.isClickable = false
-                                        }
-                                    }
-                                }
-                            }
-
-                            else -> {
-                                //pastReadingStatus = null
-                            }
-                        }
-                    }
-
-                    isOflineMode = false
                 }
 
 
@@ -905,9 +849,7 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
             }
 
             etManualReading.setOnFocusChangeListener { view, focus ->
-
                 if (!focus) view.hideKeyboard()
-                else etManualReading.text?.clear()
             }
 
             if (radioGroup.isChecked) {
@@ -1001,6 +943,22 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
 //                }
 
 
+            }
+
+            // The displayed result stays unchanged; edits are entered in the
+            // manual field so both readings remain available for persistence.
+            etReading.isEnabled = true
+            etReading.isFocusable = false
+            etReading.setOnClickListener {
+                radioGroup.isChecked = false
+                tilAbnormalities.visible(true)
+                tilManualReading.visible(true)
+                etManualReading.post {
+                    etManualReading.requestFocus()
+                    etManualReading.setSelection(etManualReading.text?.length ?: 0)
+                    (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                        ?.showSoftInput(etManualReading, InputMethodManager.SHOW_IMPLICIT)
+                }
             }
 
 
@@ -1225,10 +1183,6 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
                         out.flush()
                         out.fd.sync()
                     }
-                    viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                        getParam(jpegFile)
-                    }
-
                     val imageUri = FileProvider.getUriForFile(
                         requireContext(),
                         "${requireContext().packageName}.fileprovider",
@@ -1258,11 +1212,19 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
 
                         val response = com.sujanix.truereadlink.service.EngineReadingResponse.parse(result)
                         Log.d("ENGINE_RESULT", "Parsed response=$response")
+                        if (response == null || !response.hasReading) {
+                            Log.i("API_FALLBACK_REASON", "parameter=KVAH reason=local_result_unavailable")
+                            uploadImageToApii(jpegFile)
+                        }
                         engineReading = response?.takeIf { it.hasReading }?.reading ?: nrf
+                        paramValue = response?.parameter.orEmpty()
                         meterStatus = if (response?.hasReading == true) "YES" else "NO"
                         spoof = response?.spoof == true
                         exception = if (spoof) "Image Spoofed" else ""
                         exceptionTemp = exception
+                        if (response?.hasReading == true) {
+                            useEngineReading(response.reading)
+                        }
 
                         requireActivity().runOnUiThread {
                             if (!isAdded || _binding == null) {
@@ -1274,6 +1236,9 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
                             binding.tvContractedLoadTxt.visible(true)
                             binding.tvContractedLoad.visible(true)
                             binding.tvContractedLoad.text = contractedLoad
+                            binding.ParameterTxT.visible(true)
+                            binding.param.visible(true)
+                            binding.ParameterTxT.text = paramValue.uppercase()
 
                             if (meterStatus == "YES") {
                                 binding.tvMeterStatus.background = ContextCompat.getDrawable(
@@ -1304,10 +1269,6 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
 
                         useEngineReading(engineReading!!)
                     }
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        uploadImageToApii(jpegFile)
-                    }
-
 //                    binding.btnNext.isEnabled = true
 
                     camera?.cameraControl?.enableTorch(false)
@@ -2352,8 +2313,6 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
                 }
             }
 
-            viewModel.checkPastBillingStatus(PastStatusRequest(consumerNo))
-            Log.d("FATAL", "onViewCreated: ${PastStatusRequest(consumerNo)}")
             viewModel.pastStatusResponse.observe(viewLifecycleOwner) {
                 when (it) {
                     is Resource.Success -> {
@@ -2516,7 +2475,7 @@ class kvah : Fragment(R.layout.fragment_kvah), MenusAdapter.OnItemClickListener 
 
         //working one
         val request = Request.Builder()
-            .url("https://mdl.true-read.com")
+            .url("https://bihar-router.true-read.com")
             .post(requestBody)
             .build()
 

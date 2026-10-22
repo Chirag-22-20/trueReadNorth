@@ -66,8 +66,6 @@ import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.local.entity.Meter
-import com.sujanix.truereadlink.data.remote.Resource
-import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
 import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.kwh.KwhCaptureProcessor
 import com.sujanix.truereadlink.ui.viewmodel.KwhViewModel
@@ -85,6 +83,7 @@ fun PfScreen(
     category: String,
     contractedLoad: String,
     reqReadingValues: List<String>,
+    previousStatus: String = "",
     viewModel: PfViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -92,6 +91,9 @@ fun PfScreen(
     val activity = context as MainActivity
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isReadingEditRestricted = category.trim().equals("LTIS-I (D)", ignoreCase = true) ||
+            category.trim().equals("LTIS-II (D)", ignoreCase = true) ||
+            (contractedLoad.toDoubleOrNull()?.let { it > 7.0 } == true)
     LaunchedEffect(uiState.meterType) {
         if (uiState.meterType.isNotBlank()) {
             context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
@@ -103,42 +105,12 @@ fun PfScreen(
     var isEditMode by rememberSaveable {
         mutableStateOf(false)
     }
-
-    val pastStatusResponse by mlViewModel.pastStatusResponse.observeAsState()
-    LaunchedEffect(consumerNo) {
-        mlViewModel.checkPastBillingStatus(
-            PastStatusRequest(consumerNo)
-        )
+    LaunchedEffect(isReadingEditRestricted) {
+        if (isReadingEditRestricted) isEditMode = false
     }
-    LaunchedEffect(pastStatusResponse) {
 
-        when (val response = pastStatusResponse) {
-            is Resource.Loading -> {
-                // Past-reading lookup must not control the OCR progress indicator.
-            }
-            is Resource.Success -> {
-                val previousStatus =
-                    if (response.value.status == "Passed") {
-                        "Passed"
-                    } else {
-                        "Failed"
-                    }
-
-                if (previousStatus == "Passed"){
-                    viewModel.setOcrAccepted(true)
-                }
-                else{
-                    viewModel.setOcrAccepted(false)
-                }
-
-                viewModel.setPreviousStatus(previousStatus)
-            }
-            is Resource.Failure-> {
-                viewModel.setOcrAccepted(false)
-            }
-
-            else -> Unit
-        }
+    LaunchedEffect(previousStatus) {
+        viewModel.setPreviousStatus(previousStatus)
     }
 
     LaunchedEffect(tempMeterList, consumerNo) {
@@ -178,8 +150,9 @@ fun PfScreen(
         // Final reading:
         // If user entered manual reading, use that.
         // Otherwise use OCR reading.
-        val finalReading = if (uiState.manualReading.isNotEmpty()) {
-            uiState.manualReading
+        val editedReading = uiState.manualReading.trim()
+        val finalReading = if (editedReading.isNotEmpty()) {
+            editedReading
         } else {
             uiState.reading
         }
@@ -208,11 +181,10 @@ fun PfScreen(
             return
         }
 
-        val mdStatus = if (uiState.isOcrAccepted) {
-            "Passed"
-        } else {
-            "Failed"
-        }
+        val readingWasEditedThisVisit = isEditMode &&
+                editedReading.isNotEmpty() &&
+                editedReading != uiState.reading.trim()
+        val mdStatus = if (readingWasEditedThisVisit) "Failed" else "Passed"
 
         val meter = Meter(
             meterStatus = uiState.meterStatus,
@@ -291,9 +263,13 @@ fun PfScreen(
                         // EDIT
                         Button(
                             onClick = {
+                                viewModel.setManualReading(uiState.reading)
                                 isEditMode = true
                             },
-                            enabled = !uiState.isOfflineMode,
+                            enabled = uiState.attempts >= 1 &&
+                                    uiState.previousStatus in setOf("Passed", "Failed") &&
+                                    !uiState.isOfflineMode &&
+                                    !isReadingEditRestricted,
                             modifier = Modifier
                                 .weight(0.4f)
                                 .height(48.dp),
@@ -560,7 +536,6 @@ fun PfScreen(
 
                             if (isEditMode) {
 
-                                uiState.manualReading = uiState.reading
                                 Column(
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
@@ -575,76 +550,46 @@ fun PfScreen(
 
                                     Spacer(modifier = Modifier.height(10.dp))
 
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(76.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(Color(0xFFF0F8F4))
+                                            .border(
+                                                width = 1.dp,
+                                                color = Color(0xFFA9D8C1),
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .padding(horizontal = 12.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
-
-                                        uiState.manualReading
-                                            .filter { it.isDigit() }
-                                            .forEachIndexed { index, digit ->
-
-                                                Box(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .height(76.dp)
-                                                        .clip(RoundedCornerShape(10.dp))
-                                                        .background(Color(0xFFF0F8F4))
-                                                        .border(
-                                                            width = 1.dp,
-                                                            color = Color(0xFFA9D8C1),
-                                                            shape = RoundedCornerShape(10.dp)
-                                                        ),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-
-                                                    BasicTextField(
-                                                        value = digit.toString(),
-
-                                                        onValueChange = { newValue ->
-
-                                                            val newDigit = newValue
-                                                                .filter { it.isDigit() }
-                                                                .takeLast(1)
-
-                                                            if (newDigit.isNotEmpty()) {
-
-                                                                val chars =
-                                                                    uiState.manualReading
-                                                                        .filter { it.isDigit() }
-                                                                        .toCharArray()
-
-                                                                chars[index] = newDigit[0]
-
-                                                                viewModel.setManualReading(
-                                                                    String(chars)
-                                                                )
-                                                            }
-                                                        },
-
-                                                        modifier = Modifier.fillMaxWidth(),
-
-                                                        textStyle = LocalTextStyle.current.copy(
-                                                            fontSize = 32.sp,
-                                                            fontWeight = FontWeight.Medium,
-                                                            color = Color(0xFF102331),
-                                                            textAlign = TextAlign.Center
-                                                        ),
-
-                                                        keyboardOptions = KeyboardOptions(
-                                                            keyboardType = KeyboardType.Number
-                                                        ),
-
-                                                        singleLine = true
-                                                    )
+                                        BasicTextField(
+                                            value = uiState.manualReading,
+                                            onValueChange = { newValue ->
+                                                val normalized = newValue.filter { it.isDigit() || it == '.' }
+                                                if (normalized.count { it == '.' } <= 1) {
+                                                    viewModel.setManualReading(normalized)
                                                 }
-                                            }
+                                            },
+                                            modifier = Modifier.fillMaxWidth(),
+                                            textStyle = LocalTextStyle.current.copy(
+                                                fontSize = 32.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = Color(0xFF102331),
+                                                textAlign = TextAlign.Center
+                                            ),
+                                            keyboardOptions = KeyboardOptions(
+                                                keyboardType = KeyboardType.Decimal
+                                            ),
+                                            singleLine = true
+                                        )
                                     }
 
                                     Spacer(modifier = Modifier.height(12.dp))
 
                                     Text(
-                                        text = "Edit the digits to match the meter display",
+                                        text = "Edit the reading; use the decimal key when needed",
                                         fontSize = 11.sp,
                                         color = Color(0xFF707570)
                                     )
@@ -976,10 +921,7 @@ fun PfScreen(
                             "PF"
                         ) { result ->
                             if (generation == captureGeneration) {
-                                if (!viewModel.handleEngineResult(result)) {
-                                    Log.i("API_FALLBACK_REASON", "parameter=PF capture=${jpegFile.name} reason=local_unavailable_or_invalid")
-                                    viewModel.processApiReading(jpegFile)
-                                }
+                                viewModel.handleEngineResult(result)
                             } else {
                                 Log.d("LOCAL_INFERENCE", "Ignoring stale response capture=${jpegFile.name}")
                             }

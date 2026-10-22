@@ -30,28 +30,24 @@ fun MainNavigation() {
             StatusRoute(
                 activity = activity,
 
-                onKwhClick = {
-                    navController.navigate("kwh")
+                onKwhClick = { previousStatus ->
+                    navController.navigate("kwh?previousStatus=$previousStatus")
                 },
 
-                onMdClick = {
-                    navController.navigate("md")
+                onMdClick = { previousStatus ->
+                    navController.navigate("md?previousStatus=$previousStatus")
                 },
 
-                onPfClick = {
-                    navController.navigate("pf")
+                onPfClick = { previousStatus ->
+                    navController.navigate("pf?previousStatus=$previousStatus")
                 },
 
-                onKvahClick = {
-                    navController.navigate("kvah")
+                onKvahClick = { previousStatus ->
+                    navController.navigate("kvah?previousStatus=$previousStatus")
                 },
 
                 onNext = {
                     navController.navigate("summary")
-                },
-
-                onSaveForLater = {
-                    // later
                 },
 
                 onCaptureImage = {
@@ -60,47 +56,51 @@ fun MainNavigation() {
             )
         }
 
-        composable("kwh") {
+        composable("kwh?previousStatus={previousStatus}") { backStackEntry ->
             KwhRoute(
                 navController = navController,
                 consumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: "",
                 category = activity.intent.extras?.getString("CATEGORY") ?: "",
                 contractLoad = activity.intent.extras?.getDouble("CONTRACTED_LOAD").toString() ?: "0",
-                readings = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList()
+                readings = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList(),
+                previousStatus = backStackEntry.arguments?.getString("previousStatus").orEmpty()
 
             )
         }
 
-        composable("md") { backStackEntry ->
+        composable("md?previousStatus={previousStatus}") { backStackEntry ->
 
             MdScreen(
                 navController = navController,
                 consumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: "",
                 category = activity.intent.extras?.getString("CATEGORY") ?: "",
                 contractedLoad = activity.intent.extras?.getDouble("CONTRACTED_LOAD").toString() ?: "0",
-                reqReadingValues = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList()
+                reqReadingValues = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList(),
+                previousStatus = backStackEntry.arguments?.getString("previousStatus").orEmpty()
             )
         }
 
-        composable("pf") { backStackEntry ->
+        composable("pf?previousStatus={previousStatus}") { backStackEntry ->
 
             PfScreen(
                 navController = navController,
                 consumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: "",
                 category = activity.intent.extras?.getString("CATEGORY") ?: "",
                 contractedLoad = activity.intent.extras?.getDouble("CONTRACTED_LOAD").toString() ?: "0",
-                reqReadingValues = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList()
+                reqReadingValues = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList(),
+                previousStatus = backStackEntry.arguments?.getString("previousStatus").orEmpty()
             )
         }
 
-        composable("kvah") { backStackEntry ->
+        composable("kvah?previousStatus={previousStatus}") { backStackEntry ->
 
             KvahScreen(
                 navController = navController,
                 consumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: "",
                 category = activity.intent.extras?.getString("CATEGORY") ?: "",
                 contractedLoad = activity.intent.extras?.getDouble("CONTRACTED_LOAD").toString() ?: "0",
-                readings = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList()
+                readings = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList(),
+                previousStatus = backStackEntry.arguments?.getString("previousStatus").orEmpty()
 
             )
         }

@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.lifecycle.lifecycleScope
 import androidx.navigation.fragment.findNavController
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.gms.common.api.ResolvableApiException
@@ -139,6 +140,8 @@ class StatusFragment : Fragment(R.layout.fragment_status),
     private var isClickable : Boolean = true
     private var isClick : Boolean = true
     private var isOflineMode : Boolean = false
+    private val isOfflineWorkflow: Boolean
+        get() = isOflineMode || isOfline
 
     @Inject
     lateinit var preferences: UserPreferences
@@ -181,8 +184,7 @@ class StatusFragment : Fragment(R.layout.fragment_status),
         super.onViewCreated(view, savedInstanceState)
 
 //        getLocation()
-        observeTempData()
-        if(!isInternetAvailable(requireContext())) isOflineMode = true
+        isOflineMode = !isInternetAvailable(requireContext())
 
         Log.d("POS_INFO", "Manufacturer: ${Build.MANUFACTURER}")
         Log.d("POS_INFO", "Brand: ${Build.BRAND}")
@@ -295,8 +297,12 @@ class StatusFragment : Fragment(R.layout.fragment_status),
 
 
             btnSaveForLater.setOnClickListener {
-                Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
-                requireActivity().finishAffinity()
+                if (status == "Door Locked" || status == "Meter Defective") {
+                    saveSpecialStatusForLater()
+                } else {
+                    Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
+                    requireActivity().finishAffinity()
+                }
             }
 
 
@@ -349,6 +355,13 @@ class StatusFragment : Fragment(R.layout.fragment_status),
 
             btnNext.setOnClickListener {
 
+                // Keep the offline special-status action on this screen even if this
+                // click listener was reached before the observer updated button visibility.
+                if (isOfflineWorkflow && (status == "Door Locked" || status == "Meter Defective")) {
+                    saveSpecialStatusForLater()
+                    return@setOnClickListener
+                }
+
 
 
                 val evOk = if (switchOk.isChecked) "Everything is Ok" else "No"
@@ -397,7 +410,10 @@ class StatusFragment : Fragment(R.layout.fragment_status),
             }
 
             etremark.setOnFocusChangeListener { view, focus ->
-                if (!focus) view.hideKeyboard()
+                if (!focus) {
+                    view.hideKeyboard()
+                    persistSpecialStatusDraftIfReady()
+                }
             }
             tilAbnormalities.setEndIconOnClickListener {
                 showAbBtmDialog()
@@ -407,9 +423,15 @@ class StatusFragment : Fragment(R.layout.fragment_status),
             outputDirectory = (activity as MainActivity).getOutputDirectory()
 
             rbOk.setOnClickListener {
+                if (!isClick) {
+                    binding.radioGroup.check(
+                        if (status == "Door Locked") R.id.rbLocked else R.id.rbDefective
+                    )
+                    Toast.makeText(requireContext(), "Saved meter status cannot be changed", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
                 status = "Ok"
                 uri = null
-                observeTempData()
                 switchOk.isChecked = true
                 clCamera.visibility = View.GONE
                 llReading.visible(true)
@@ -422,65 +444,16 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                     showDataLostWarning()
                 }
 //                viewModel.tempDeleteAll()
-                observeTempData()
                 btnNext.isEnabled = true
                 switchOk.isChecked = false
                 switchOk.isClickable = false
                 clCamera.visibility = View.VISIBLE
                 llReading.visible(false)
                 if(status == "Door Locked" || status == "Meter Defective"){
-                    if(isOflineMode == true){
+                    if(isOfflineWorkflow){
                         btnSaveForLater.visibility = View.VISIBLE
                         btnSaveForLater.isEnabled = true
                         btnNext.visibility = View.GONE
-                        btnSaveForLater.setOnClickListener {
-                            val evOk = if (switchOk.isChecked) "Everything is Ok" else "No"
-                            val meter = Meter(
-                                meterStatus = status,
-                                abnormalities = if (evOk == "Everything is Ok") evOk else abnormalities,
-                                remark = etremark.text.toString().trim(),
-                                imageKwhOrMd = uri.toString(),
-                                consumerNo = consumerNo!!,
-                                isKwhOrMD = "E",
-                                isOflineMode = true
-                            )
-                            if (status == "Ok") {
-                                viewModel.tempMeterInsert(meter)
-                                val bundle = Bundle().apply {
-                                    putString("LAT" , latitude)
-                                    putString("LONG" , longitude)
-                                }
-                                Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
-                                requireActivity().finishAffinity()
-                            } else {
-                                if (uri != null) {
-                                    if (abnormalities != "") {
-//                            viewModel.insertMeterStatus(
-//                                consumerNo,
-//                                status,
-//                                if(evOk == "Everything is Ok") evOk else abnormalities,
-//                                etremark.text.toString().trim(),
-//                                uri.toString()
-//                            )
-                                        viewModel.tempMeterInsert(meter)
-                                        val bundle = Bundle().apply {
-                                            putString("LAT" , latitude)
-                                            putString("LONG" , longitude)
-                                        }
-                                        Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
-                                        requireActivity().finishAffinity()
-                                    } else {
-//                            showDialog(message = "Please select abnormality to proceed.", context = requireContext())
-                                        switchOk.isChecked = false
-                                        clCamera.visibility = View.VISIBLE
-                                        tilAbnormalities.error = getString(R.string.select_abnormality)
-                                    }
-                                } else showDialog(
-                                    message = getString(R.string.capture_image),
-                                    context = requireContext()
-                                )
-                            }
-                        }
                     }
                     else{
                         btnSaveForLater.visibility = View.GONE
@@ -496,65 +469,16 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                     showDataLostWarning()
                 }
 //                viewModel.tempDeleteAll()
-                observeTempData()
                 switchOk.isClickable = false
                 btnNext.isEnabled = true
                 switchOk.isChecked = false
                 clCamera.visibility = View.VISIBLE
                 llReading.visible(false)
                 if(status == "Door Locked" || status == "Meter Defective"){
-                    if(isOflineMode == true){
+                    if(isOfflineWorkflow){
                         btnSaveForLater.visibility = View.VISIBLE
                         btnSaveForLater.isEnabled = true
                         btnNext.visibility = View.GONE
-                        btnSaveForLater.setOnClickListener {
-                            val evOk = if (switchOk.isChecked) "Everything is Ok" else "No"
-                            val meter = Meter(
-                                meterStatus = status,
-                                abnormalities = if (evOk == "Everything is Ok") evOk else abnormalities,
-                                remark = etremark.text.toString().trim(),
-                                imageKwhOrMd = uri.toString(),
-                                consumerNo = consumerNo!!,
-                                isKwhOrMD = "E",
-                                isOflineMode = true
-                            )
-                            if (status == "Ok") {
-                                viewModel.tempMeterInsert(meter)
-                                val bundle = Bundle().apply {
-                                    putString("LAT" , latitude)
-                                    putString("LONG" , longitude)
-                                }
-                                Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
-                                requireActivity().finishAffinity()
-                            } else {
-                                if (uri != null) {
-                                    if (abnormalities != "") {
-//                            viewModel.insertMeterStatus(
-//                                consumerNo,
-//                                status,
-//                                if(evOk == "Everything is Ok") evOk else abnormalities,
-//                                etremark.text.toString().trim(),
-//                                uri.toString()
-//                            )
-                                        viewModel.tempMeterInsert(meter)
-                                        val bundle = Bundle().apply {
-                                            putString("LAT" , latitude)
-                                            putString("LONG" , longitude)
-                                        }
-                                        Toast.makeText(requireContext(), "Data Saved !!", Toast.LENGTH_LONG).show()
-                                        requireActivity().finishAffinity()
-                                    } else {
-//                            showDialog(message = "Please select abnormality to proceed.", context = requireContext())
-                                        switchOk.isChecked = false
-                                        clCamera.visibility = View.VISIBLE
-                                        tilAbnormalities.error = getString(R.string.select_abnormality)
-                                    }
-                                } else showDialog(
-                                    message = getString(R.string.capture_image),
-                                    context = requireContext()
-                                )
-                            }
-                        }
                     }
                     else{
                         btnSaveForLater.visibility = View.GONE
@@ -639,6 +563,8 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                 }
 
         }
+
+        observeTempData()
     }
 
     /**
@@ -657,8 +583,17 @@ class StatusFragment : Fragment(R.layout.fragment_status),
             val eKwhList = currentConsumerData.filter { it.isKwhOrMD == "EKWH" }
             val eKvahList = currentConsumerData.filter { it.isKwhOrMD == "EKVAH" }
             val powerFactorList = currentConsumerData.filter { it.isKwhOrMD == "PF" }
-            val md = currentConsumerData.filter { it.meterStatus == "Meter Defective" }
-            val dl = currentConsumerData.filter { it.meterStatus == "Door Locked" }
+            val specialStatus = currentConsumerData.lastOrNull {
+                it.isKwhOrMD == "E" &&
+                    (it.meterStatus == "Meter Defective" || it.meterStatus == "Door Locked") &&
+                    it.abnormalities.isNotBlank()
+            }
+            val md = currentConsumerData.filter {
+                it.isKwhOrMD == "E" && it.meterStatus == "Meter Defective"
+            }
+            val dl = currentConsumerData.filter {
+                it.isKwhOrMD == "E" && it.meterStatus == "Door Locked"
+            }
             isOfline = data.any {
                 it.consumerNo == consumerNo && it.isOflineMode
             }
@@ -682,19 +617,39 @@ class StatusFragment : Fragment(R.layout.fragment_status),
 //                }
 
                 Log.i("STATU112", status)
-                isClick = md.isEmpty() && dl.isEmpty()
+                isClick = specialStatus == null
+                rbOk.isEnabled = isClick
+                switchOk.isEnabled = isClick
+
+                val isSpecialStatusSelected =
+                    specialStatus != null || status == "Door Locked" || status == "Meter Defective"
+                if (specialStatus != null) {
+                    status = specialStatus.meterStatus
+                    abnormalities = specialStatus.abnormalities
+                    mrRemarks = specialStatus.remark
+                    etremark.setText(specialStatus.remark)
+                    radioGroup.check(
+                        if (status == "Door Locked") R.id.rbLocked else R.id.rbDefective
+                    )
+                    switchOk.isChecked = false
+                    clCamera.visibility = View.VISIBLE
+                    llReading.visible(false)
+                    btnNext.visibility = if (isOfflineWorkflow) View.GONE else View.VISIBLE
+                    btnSaveForLater.visibility = if (isOfflineWorkflow) View.VISIBLE else View.GONE
+                    btnSaveForLater.isEnabled = isOfflineWorkflow
+                }
 
                 if (status == "Meter Defective") {
                     if (md.isNotEmpty()) {
-                        ivImage.setImageURI(md.last().imageKwhOrMd.toUri())
-                        uri = md.last().imageKwhOrMd.toUri()
+                        uri = SavedMeterImage.resolve(requireContext(), md.last().imageKwhOrMd)
+                        if (uri != null) ivImage.setImageURI(uri) else ivImage.setImageResource(R.drawable.addimage)
                         val abnormality = md.last().abnormalities
                         Log.i("abnormality", abnormality)
                         ACTAbnormalities.post {
                             ACTAbnormalities.setText(abnormality)
                         }
                         list.forEach { item ->
-                            item.isSelected = item.content == abnormality
+                            item.isSelected = item.postContent == abnormality || item.content == abnormality
                         }
 
                         myAdapter.submitList(list)
@@ -702,15 +657,15 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                 }
                 else if(status == "Door Locked"){
                     if (dl.isNotEmpty()) {
-                        ivImage.setImageURI(dl.last().imageKwhOrMd.toUri())
-                        uri = dl.last().imageKwhOrMd.toUri()
+                        uri = SavedMeterImage.resolve(requireContext(), dl.last().imageKwhOrMd)
+                        if (uri != null) ivImage.setImageURI(uri) else ivImage.setImageResource(R.drawable.addimage)
                         val abnormality = dl.last().abnormalities
                         Log.i("abnormality", abnormality)
                         ACTAbnormalities.post {
                             ACTAbnormalities.setText(abnormality)
                         }
                         list.forEach { item ->
-                            item.isSelected = item.content == abnormality
+                            item.isSelected = item.postContent == abnormality || item.content == abnormality
                         }
 
                         myAdapter.submitList(list)
@@ -718,25 +673,30 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                 }
 
 
-                val hasKwh = kwhList.isNotEmpty()
-                val hasMd = !showMd || mdList.isNotEmpty()
-                val hasPf = !showPf || powerFactorList.isNotEmpty()
-                val hasEKwh = !showEKWH || eKwhList.isNotEmpty()
-                val hasEKvah = !showEKVAH || eKvahList.isNotEmpty()
-                val hasKvah = !showKVAH || kvahList.isNotEmpty()
+                val hasKwh = kwhList.any(::hasValidSavedReading)
+                val hasMd = !showMd || mdList.any(::hasValidSavedReading)
+                val hasPf = !showPf || powerFactorList.any(::hasValidSavedReading)
+                val hasEKwh = !showEKWH || eKwhList.any(::hasValidSavedReading)
+                val hasEKvah = !showEKVAH || eKvahList.any(::hasValidSavedReading)
+                val hasKvah = !showKVAH || kvahList.any(::hasValidSavedReading)
 
                 // only enable Next when status==Ok *and* every visible row is done
-                if(isOfline) {
+                if (isSpecialStatusSelected) {
+                    btnNext.isEnabled = !isOfflineWorkflow
+                    btnNext.visibility = if (isOfflineWorkflow) View.GONE else View.VISIBLE
+                    btnSaveForLater.visibility = if (isOfflineWorkflow) View.VISIBLE else View.GONE
+                    btnSaveForLater.isEnabled = isOfflineWorkflow
+                } else if (isOfflineWorkflow) {
 
                     btnNext.isEnabled = false
                     btnNext.visibility = View.GONE
                     btnSaveForLater.visibility = View.VISIBLE
-                    btnSaveForLater.isEnabled = hasKwh
-                            && hasMd
-                            && hasPf
-                            && hasEKwh
-                            && hasEKvah
-                            && hasKvah
+                    btnSaveForLater.isEnabled = kwhList.isNotEmpty()
+                            && (!showMd || mdList.isNotEmpty())
+                            && (!showPf || powerFactorList.isNotEmpty())
+                            && (!showEKWH || eKwhList.isNotEmpty())
+                            && (!showEKVAH || eKvahList.isNotEmpty())
+                            && (!showKVAH || kvahList.isNotEmpty())
 
 
 
@@ -839,7 +799,6 @@ class StatusFragment : Fragment(R.layout.fragment_status),
             .setMessage(getString(R.string.warning_message))
             .setPositiveButton("Ok") { box, _ ->
                 viewModel.tempDeleteAll(consumerNo!!)
-                observeTempData()
                 box.dismiss()
             }
             .setNegativeButton("cancel") { box, _ ->
@@ -848,6 +807,72 @@ class StatusFragment : Fragment(R.layout.fragment_status),
                 box.dismiss()
             }
         dataLostDialog.show()
+    }
+
+    private fun saveSpecialStatusForLater() {
+        if (!isOfflineWorkflow) {
+            Toast.makeText(requireContext(), "Save for Later is available offline", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val consumer = consumerNo?.trim().orEmpty()
+        val selectedReason = binding.ACTAbnormalities.text.toString().trim()
+        val imageUri = uri
+        if (consumer.isEmpty()) {
+            Toast.makeText(requireContext(), "Consumer number is missing", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (status != "Door Locked" && status != "Meter Defective") {
+            Toast.makeText(requireContext(), "Select Door Locked or Meter Defective", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (selectedReason.isEmpty()) {
+            binding.tilAbnormalities.error = getString(R.string.select_abnormality)
+            return
+        }
+        if (imageUri == null || SavedMeterImage.resolve(requireContext(), imageUri.toString()) == null) {
+            Toast.makeText(requireContext(), "Capture a valid premises photo before saving", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val pending = createSpecialStatusRecord(selectedReason, imageUri)
+        binding.btnSaveForLater.isEnabled = false
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                viewModel.saveTempMeter(pending)
+                Toast.makeText(requireContext(), "Saved for later", Toast.LENGTH_SHORT).show()
+                requireActivity().finish()
+            } catch (error: Exception) {
+                if (_binding != null) binding.btnSaveForLater.isEnabled = true
+                Log.e("StatusFragment", "Unable to save special status locally", error)
+                context?.let {
+                    Toast.makeText(it, "Could not save locally. Please try again", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun persistSpecialStatusDraftIfReady() {
+        if (!isOfflineWorkflow || (status != "Door Locked" && status != "Meter Defective")) return
+        if (consumerNo.isNullOrBlank()) return
+        val reason = binding.ACTAbnormalities.text.toString().trim()
+        val imageUri = uri ?: return
+        if (reason.isEmpty() || SavedMeterImage.resolve(requireContext(), imageUri.toString()) == null) return
+        viewModel.tempMeterInsert(createSpecialStatusRecord(reason, imageUri))
+    }
+
+    private fun createSpecialStatusRecord(reason: String, imageUri: Uri) = Meter(
+        meterStatus = status,
+        abnormalities = reason,
+        remark = binding.etremark.text.toString().trim(),
+        imageKwhOrMd = imageUri.toString(),
+        consumerNo = consumerNo?.trim().orEmpty(),
+        isKwhOrMD = "E",
+        isOflineMode = true
+    )
+
+    private fun hasValidSavedReading(meter: Meter): Boolean {
+        val hasValue = meter.readingKwh.isNotBlank() || meter.manual.isNotBlank()
+        return hasValue && SavedMeterImage.hasReadableFile(requireContext(), meter.imageKwhOrMd)
     }
 
     // what are the resons that we
@@ -938,6 +963,7 @@ class StatusFragment : Fragment(R.layout.fragment_status),
 //                        true
 //                    )
                     updateUi()
+                    persistSpecialStatusDraftIfReady()
                 }
             })
     }
@@ -1068,6 +1094,7 @@ class StatusFragment : Fragment(R.layout.fragment_status),
 //        Toast.makeText(requireContext(), myAbnormalitiesData.content, Toast.LENGTH_SHORT).show()
         binding.ACTAbnormalities.setText(myAbnormalitiesData.postContent)
         dialog.dismiss()
+        persistSpecialStatusDraftIfReady()
     }
 
     fun isInternetAvailable(context: Context): Boolean {

@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -23,6 +25,7 @@ import android.util.Size
 import android.view.Gravity
 import android.view.View
 import android.view.Window
+import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.SeekBar
@@ -63,6 +66,7 @@ import com.sujanix.truereadlink.databinding.DialogMenusLayoutBinding
 import com.sujanix.truereadlink.databinding.FragmentPowerFactorBinding
 //import com.sujanix.truereadlink.utils.ImageUtils
 import com.sujanix.truereadlink.utils.changeColor
+import com.sujanix.truereadlink.utils.SavedMeterImage
 import com.sujanix.truereadlink.utils.copyImage
 import com.sujanix.truereadlink.utils.hideKeyboard
 import com.sujanix.truereadlink.utils.showDialog
@@ -156,6 +160,7 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
     private var attempts = 0
     private var readingTypeException = ""
     private var consumerNo = ""
+    private var isOflineMode = false
     private var contractedLoad = "0"
 
     private val okHttpClient by lazy {
@@ -180,6 +185,7 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
 
         (requireActivity() as MainActivity).checkEngine()
         binding = FragmentPowerFactorBinding.bind(view)
+        isOflineMode = !isInternetAvailable(requireContext())
 
         // instantiating the model instance in the start to avoid crash : ibshar
 
@@ -202,16 +208,17 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                 it.consumerNo == consumerNo
             }
             val list1 = currentConsumerData.filter { it.isKwhOrMD == "PF" }
-            if (list1.isNotEmpty()) {
-                uri = list1.last().imageKwhOrMd.toUri()
-                photoFile = File(list1.last().imageKwhOrMd)
+            val saved = list1.lastOrNull()
+            if (saved != null) {
+                uri = SavedMeterImage.resolve(requireContext(), saved.imageKwhOrMd)
+                photoFile = uri?.path?.let(::File)
                 binding.ivKwh.scaleType = ImageView.ScaleType.CENTER_CROP
-                binding.ivKwh.setImageURI(uri)
-                binding.etReading.setText(list1.last().readingKwh)
-                binding.ACTExceptions.setText(list1.last().exceptions)
-                binding.etManualReading.setText(list1.last().manual)
+                if (uri != null) binding.ivKwh.setImageURI(uri)
+                binding.etReading.setText(saved.readingKwh)
+                binding.ACTExceptions.setText(saved.exceptions)
+                binding.etManualReading.setText(saved.manual)
                 exception = binding.ACTExceptions.text.toString()
-                binding.radioGroup.isChecked = list1.last().kwhStatus == "Passed"
+                binding.radioGroup.isChecked = uri != null && saved.kwhStatus == "Passed"
             }
         }
 
@@ -237,7 +244,6 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
 //            }
             etManualReading.setOnFocusChangeListener { view, focus ->
                 if (!focus) view.hideKeyboard()
-                else etManualReading.text?.clear()
             }
             if (radioGroup.isChecked) {
                 radioGroup.changeColor(requireContext())
@@ -253,6 +259,22 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                 } else {
                     tilAbnormalities.visible(false)
                     tilManualReading.visible(false)
+                }
+            }
+
+            // Tapping the detected result starts editing its manual copy;
+            // the original OCR/model value remains visible and unchanged.
+            etReading.isEnabled = true
+            etReading.isFocusable = false
+            etReading.setOnClickListener {
+                radioGroup.isChecked = false
+                tilAbnormalities.visible(true)
+                tilManualReading.visible(true)
+                etManualReading.post {
+                    etManualReading.requestFocus()
+                    etManualReading.setSelection(etManualReading.text?.length ?: 0)
+                    (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                        ?.showSoftInput(etManualReading, InputMethodManager.SHOW_IMPLICIT)
                 }
             }
             tilAbnormalities.setEndIconOnClickListener {
@@ -300,15 +322,13 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                                 exceptions = exception,
                                 manual = reading,
                                 isKwhOrMD = "PF",
+                                isOflineMode = isOflineMode,
                                 consumerNo = consumerNo
                             )
 //                            viewModel.insertPfData(
 //                                consumerNo, kwhStatus, uri.toString(), etReading.text.toString().trim(), etManualReading.text.toString().trim(), exception, readingTypeException
 //                            )
-                            viewModel.tempMeterInsert(meter)
-
-//                        findNavController().navigate(R.id.action_powerFactorFragment_to_summaryFragment)
-                        findNavController().navigateUp()
+                            persistReadingAndReturn(meter)
                     } else {
                         Log.i("KWH", "KWH NOT PASSED")
                         if (exception != "") {
@@ -321,14 +341,13 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                                     exceptions = exception,
                                     manual = etManualReading.text.toString().trim(),
                                     isKwhOrMD = "PF",
+                                    isOflineMode = isOflineMode,
                                     consumerNo = consumerNo
                                 )
 //                                viewModel.insertPfData(
 //                                    consumerNo, kwhStatus, uri.toString(), etReading.text.toString().trim(), etManualReading.text.toString().trim(), exception, readingTypeException
 //                                )
-                                viewModel.tempMeterInsert(meter)
-//                                findNavController().navigate(R.id.action_powerFactorFragment_to_summaryFragment)
-                                findNavController().navigateUp()
+                                persistReadingAndReturn(meter)
                             } else tilManualReading.error =
                                 getString(R.string.enter_manual_reading)                                           //showDialog(message = "Please enter reading manually.", context = requireContext())
                         } else tilAbnormalities.error =
@@ -396,12 +415,11 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                             exceptions = "",
                             manual = "0.9",
                             isKwhOrMD = "PF",
+                            isOflineMode = isOflineMode,
                             consumerNo = consumerNo
                         )
 
-                        viewModel.tempMeterInsert(meter)
-
-                        findNavController().navigateUp()
+                        persistReadingAndReturn(meter)
                     }
                 }
 
@@ -497,10 +515,6 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
 
 
 
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        getParam(jpegFile)
-                    }
-
                     val imageUri = FileProvider.getUriForFile(
                         requireContext(),
                         "${requireContext().packageName}.fileprovider",
@@ -521,12 +535,16 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                         val response = com.sujanix.truereadlink.service.EngineReadingResponse.parse(result)
                         val readingFromEngine = response?.takeIf { it.hasReading }?.reading ?: nrf
                         Log.d("ENGINE_RESULT", "Parsed response=$response")
+                        paramValue = response?.parameter.orEmpty()
                         exception = if (response?.spoof == true) "Image Spoofed" else ""
                         requireActivity().runOnUiThread {
                             if (!isAdded || binding == null) {
                                 return@runOnUiThread
                             }
 
+                            binding.ParameterTxT.visibility = View.VISIBLE
+                            binding.param.visibility = View.VISIBLE
+                            binding.ParameterTxT.text = paramValue.uppercase()
                             showReading(readingFromEngine.toString())
                         } // Your existing UI code goes here // using: // // meterStatus // exception // engineReading }
 //                        exceptionTemp = exception
@@ -1038,6 +1056,29 @@ class PowerFactorFragment : Fragment(R.layout.fragment_power_factor),
                 binding.etReading.setText(reading)
             }
         }
+    }
+
+    private fun persistReadingAndReturn(meter: Meter) {
+        binding.btnMdNext.isEnabled = false
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                viewModel.saveTempMeter(meter)
+                if (isAdded) findNavController().navigateUp()
+            } catch (error: Exception) {
+                Log.e("PowerFactorFragment", "Failed to persist PF reading", error)
+                if (isAdded) {
+                    binding.btnMdNext.isEnabled = true
+                    Toast.makeText(requireContext(), "Could not save reading locally", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun isInternetAvailable(context: Context): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     override fun onDestroyView() {

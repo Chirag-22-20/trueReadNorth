@@ -4,7 +4,12 @@ package com.sujanix.trueread.engine.data.model
 import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -18,6 +23,11 @@ class ModelManager(
         private const val MODEL_SET_ID = "trueread"
         private const val CHUNK_SIZE = 2L * 1024L * 1024L
         private const val MODEL_SET_VERSION = 2
+        private const val MAX_PARALLEL_MODEL_DOWNLOADS = 3
+
+        // Initial and periodic WorkManager jobs can overlap; never let two syncs
+        // write to the same temporary model files at the same time.
+        private val syncMutex = Mutex()
 
         private val REQUIRED_MODELS = setOf(
             "svtrv2-long.int8.onnx",
@@ -51,7 +61,8 @@ class ModelManager(
 
     private val downloader = ModelDownloader(client, storage)
 
-    suspend fun syncModels(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun syncModels(): Boolean = syncMutex.withLock {
+        withContext(Dispatchers.IO) {
         try {
             Log.d(TAG, "Starting ${REQUIRED_MODELS.size}-model ONNX synchronization")
 
@@ -73,7 +84,6 @@ class ModelManager(
                 return@withContext false
             }
 
-            val installedByHash = mutableMapOf<String, ModelManifestItem>()
             for (model in manifest.models) {
                 if (model.size <= 0L ||
                     model.sha256.isBlank() ||
@@ -83,33 +93,105 @@ class ModelManager(
                     Log.e(TAG, "Invalid metadata for ${model.fileName}")
                     return@withContext false
                 }
+            }
 
+            val readyModelIds = mutableSetOf<String>()
+            val installedByHash = mutableMapOf<String, ModelManifestItem>()
+            for (model in manifest.models) {
                 if (isModelAlreadyReady(model)) {
                     Log.d(TAG, "Already installed: ${model.fileName}")
-                    installedByHash[model.sha256.lowercase()] = model
-                    continue
+                    readyModelIds += model.modelId
+                    installedByHash.putIfAbsent(model.sha256.lowercase(), model)
+                }
+            }
+
+            val pendingByHash = manifest.models
+                .filterNot { it.modelId in readyModelIds }
+                .groupBy { it.sha256.lowercase() }
+
+            // Reuse installed bytes when the manifest contains identical models.
+            for ((hash, models) in pendingByHash) {
+                val installedSource = installedByHash[hash] ?: continue
+                for (model in models) {
+                    if (!activateFromExisting(installedSource, model)) {
+                        Log.e(TAG, "Could not reuse installed model for ${model.fileName}")
+                        return@withContext false
+                    }
+                    readyModelIds += model.modelId
+                }
+            }
+
+            val groupsToDownload = pendingByHash
+                .filterKeys { it !in installedByHash }
+                .values
+                .toList()
+
+            // Download a bounded batch concurrently, verify every file, then
+            // activate that batch sequentially. This preserves the existing
+            // encryption/activation path and limits temporary plaintext files.
+            for (batch in groupsToDownload.chunked(MAX_PARALLEL_MODEL_DOWNLOADS)) {
+                Log.i(
+                    TAG,
+                    "Downloading ${batch.size} models concurrently " +
+                            "(limit=$MAX_PARALLEL_MODEL_DOWNLOADS)"
+                )
+                val results = try {
+                    coroutineScope {
+                        batch.map { models ->
+                            val model = models.first()
+                            async {
+                                model to downloadAndVerify(model)
+                            }
+                        }.awaitAll()
+                    }
+                } catch (error: Exception) {
+                    batch.forEach { models ->
+                        storage.getPartFile(models.first()).delete()
+                    }
+                    throw error
                 }
 
-                val identicalModel = installedByHash[model.sha256.lowercase()]
-                if (identicalModel != null && installer.activateFromExisting(identicalModel, model)) {
-                    val totalChunks = ((model.size + CHUNK_SIZE - 1L) / CHUNK_SIZE).toInt()
-                    saveState(
-                        model,
-                        totalChunks,
-                        (0 until totalChunks).toSet(),
-                        ModelState.READY.name,
-                        null
-                    )
-                    installedByHash[model.sha256.lowercase()] = model
-                    Log.i(TAG, "Reused verified identical model bytes: ${model.fileName}")
-                    continue
-                }
-
-                if (!downloadAndActivate(model)) {
-                    Log.e(TAG, "Installation failed: ${model.fileName}")
+                if (results.any { !it.second }) {
+                    // Do not retain plaintext downloads from a partially failed
+                    // batch; a retry will request those models again.
+                    results.forEach { (model, success) ->
+                        storage.getPartFile(model).delete()
+                        if (success) {
+                            val totalChunks = ((model.size + CHUNK_SIZE - 1L) / CHUNK_SIZE).toInt()
+                            saveFailure(
+                                model,
+                                totalChunks,
+                                emptySet(),
+                                "Parallel download batch failed"
+                            )
+                        }
+                    }
                     return@withContext false
                 }
-                installedByHash[model.sha256.lowercase()] = model
+
+                for (models in batch) {
+                    val source = models.first()
+                    if (!activateDownloaded(source)) {
+                        Log.e(TAG, "Installation failed: ${source.fileName}")
+                        batch.forEach { pendingModels ->
+                            storage.getPartFile(pendingModels.first()).delete()
+                        }
+                        return@withContext false
+                    }
+                    installedByHash[source.sha256.lowercase()] = source
+                    readyModelIds += source.modelId
+
+                    for (model in models.drop(1)) {
+                        if (!activateFromExisting(source, model)) {
+                            Log.e(TAG, "Could not reuse downloaded model for ${model.fileName}")
+                            batch.forEach { pendingModels ->
+                                storage.getPartFile(pendingModels.first()).delete()
+                            }
+                            return@withContext false
+                        }
+                        readyModelIds += model.modelId
+                    }
+                }
             }
 
             val allReady = manifest.models.all { isModelAlreadyReady(it) }
@@ -118,6 +200,7 @@ class ModelManager(
         } catch (e: Exception) {
             Log.e(TAG, "Model synchronization failed", e)
             false
+        }
         }
     }
 
@@ -139,31 +222,31 @@ class ModelManager(
                 entity.fileName == model.fileName
     }
 
-    private suspend fun downloadAndActivate(
+    private suspend fun downloadAndVerify(
         model: ModelManifestItem
     ): Boolean {
+        val totalChunksLong = (model.size + CHUNK_SIZE - 1L) / CHUNK_SIZE
+        if (totalChunksLong <= 0L || totalChunksLong > Int.MAX_VALUE) {
+            Log.e(TAG, "Invalid chunk count for ${model.fileName}")
+            saveFailure(model, 0, emptySet(), "Invalid chunk count")
+            return false
+        }
+        val totalChunks = totalChunksLong.toInt()
+
         val url = manifestProvider.getSignedDownloadUrl(model)
 
         if (url.isBlank()) {
             Log.e(TAG, "Download URL is empty for ${model.fileName}")
+            saveFailure(model, totalChunks, emptySet(), "Download URL is empty")
             return false
         }
-
-        val totalChunksLong =
-            (model.size + CHUNK_SIZE - 1L) / CHUNK_SIZE
-
-        if (totalChunksLong <= 0L || totalChunksLong > Int.MAX_VALUE) {
-            Log.e(TAG, "Invalid chunk count for ${model.fileName}")
-            return false
-        }
-
-        val totalChunks = totalChunksLong.toInt()
         val partFile = storage.getPartFile(model)
 
         // Safe initial implementation: restart incomplete downloads.
         // Do not trust persisted chunk indexes without verifying their bytes.
         if (partFile.exists() && !partFile.delete()) {
             Log.e(TAG, "Cannot delete incomplete file: ${model.fileName}")
+            saveFailure(model, totalChunks, emptySet(), "Cannot delete incomplete file")
             return false
         }
 
@@ -192,13 +275,7 @@ class ModelManager(
         }
 
         if (!downloaded) {
-            saveState(
-                model,
-                totalChunks,
-                completedChunks,
-                ModelState.FAILED.name,
-                "Download failed"
-            )
+            saveFailure(model, totalChunks, completedChunks, "Download failed")
             return false
         }
 
@@ -206,35 +283,28 @@ class ModelManager(
             Log.e(TAG, "Size or SHA-256 verification failed: ${model.fileName}")
             partFile.delete()
 
-            saveState(
-                model,
-                totalChunks,
-                emptySet(),
-                ModelState.FAILED.name,
-                "Size or SHA-256 verification failed"
-            )
+            saveFailure(model, totalChunks, emptySet(), "Size or SHA-256 verification failed")
             return false
         }
 
-        // Installer must encrypt the verified .part file, validate the
-        // encrypted result, and activate only the encrypted model.
+        Log.i(TAG, "Downloaded and verified: ${model.fileName}")
+        return true
+    }
+
+    private suspend fun activateDownloaded(model: ModelManifestItem): Boolean {
+        val totalChunks = ((model.size + CHUNK_SIZE - 1L) / CHUNK_SIZE).toInt()
         if (!installer.activate(model)) {
             Log.e(TAG, "Encryption/activation failed: ${model.fileName}")
-            partFile.delete()
-
-            saveState(
-                model,
-                totalChunks,
-                emptySet(),
-                ModelState.FAILED.name,
-                "Encryption or activation failed"
-            )
+            storage.getPartFile(model).delete()
+            saveFailure(model, totalChunks, emptySet(), "Encryption or activation failed")
             return false
         }
 
         // Do not leave the plaintext download behind.
+        val partFile = storage.getPartFile(model)
         if (partFile.exists() && !partFile.delete()) {
             Log.e(TAG, "WARNING: Could not delete plaintext ${model.fileName}")
+            saveFailure(model, totalChunks, emptySet(), "Could not delete plaintext download")
             return false
         }
 
@@ -248,6 +318,38 @@ class ModelManager(
 
         Log.d(TAG, "Encrypted model activated: ${model.fileName}")
         return true
+    }
+
+    private suspend fun activateFromExisting(
+        source: ModelManifestItem,
+        target: ModelManifestItem
+    ): Boolean {
+        if (!installer.activateFromExisting(source, target)) return false
+        val totalChunks = ((target.size + CHUNK_SIZE - 1L) / CHUNK_SIZE).toInt()
+        saveState(
+            target,
+            totalChunks,
+            (0 until totalChunks).toSet(),
+            ModelState.READY.name,
+            null
+        )
+        Log.i(TAG, "Reused verified identical model bytes: ${target.fileName}")
+        return true
+    }
+
+    private suspend fun saveFailure(
+        model: ModelManifestItem,
+        totalChunks: Int,
+        completedChunks: Set<Int>,
+        message: String
+    ) {
+        saveState(
+            model,
+            totalChunks,
+            completedChunks,
+            ModelState.FAILED.name,
+            message
+        )
     }
 
     private suspend fun saveState(

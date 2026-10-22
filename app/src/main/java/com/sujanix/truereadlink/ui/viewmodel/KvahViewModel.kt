@@ -289,35 +289,32 @@ class KvahViewModel @Inject constructor(
                 if (ocrResult != null) {
                     val reading = ocrResult.reading
                     val meterType = ocrResult.meterType
+                    val hasReading = reading.isNotBlank() &&
+                            !reading.equals("No dials found", ignoreCase = true) &&
+                            !reading.equals("Not Found", ignoreCase = true)
+                    val displayedReading = if (hasReading) removeDecimalFromReading(reading) else "Not Found"
 
-                    if (reading == "No dials found") {
-                        _uiState.update {
-                            it.copy(
-                                reading = "Not Found",
-                                isLoading = false,
-                                isNextEnabled = false,
-                                isApiReading = true,
-                                meterType = meterType
-                            )
-                        }
-                        Log.e("API_FALLBACK_FAILED", "parameter=KVAH capture=${imageFile.name} reason=no_reading")
-                    } else if (reading.isNotBlank()) {
-
-                        _uiState.update {
-                            it.copy(
-                                reading = removeDecimalFromReading(reading),
-                                isLoading = false,
-                                isNextEnabled = true,
-                                isApiReading = true,
-                                isEngineReading = false,
-                                meterType = meterType
-                            )
-                        }
+                    _uiState.update {
+                        it.copy(
+                            reading = displayedReading,
+                            manualReading = if (hasReading) displayedReading else "",
+                            meterType = meterType,
+                            paramValue = ocrResult.parameter,
+                            spoofDetected = ocrResult.spoof,
+                            exception = if (ocrResult.spoof) "Image Spoofed" else "",
+                            isMeterFound = hasReading,
+                            meterStatus = if (hasReading) "YES" else "NO",
+                            isLoading = false,
+                            isNextEnabled = hasReading,
+                            isApiReading = true,
+                            isEngineReading = false
+                        )
+                    }
+                    if (hasReading) {
                         Log.i("API_FALLBACK_SUCCESS", "parameter=KVAH capture=${imageFile.name}")
                         Log.i("BILLING_RESULT_SOURCE", "parameter=KVAH source=api")
                     } else {
-                        _uiState.update { it.copy(reading = "Not Found", isLoading = false, isNextEnabled = false) }
-                        Log.e("API_FALLBACK_FAILED", "parameter=KVAH capture=${imageFile.name} reason=empty_reading")
+                        Log.e("API_FALLBACK_FAILED", "parameter=KVAH capture=${imageFile.name} reason=no_reading")
                     }
                 } else {
                     _uiState.update { it.copy(reading = "Not Found", isLoading = false, isNextEnabled = false) }
@@ -379,6 +376,18 @@ class KvahViewModel @Inject constructor(
         val response = EngineReadingResponse.parse(result)
         if (response == null || !response.isUsable()) {
             Log.w("LOCAL_INFERENCE_INVALID_RESULT", "parameter=$expectedParameter result=$result")
+            _uiState.update {
+                it.copy(
+                    reading = "Not Found",
+                    manualReading = "",
+                    meterStatus = "NO",
+                    isMeterFound = false,
+                    isLoading = false,
+                    isNextEnabled = false,
+                    isEngineReading = false,
+                    isApiReading = false
+                )
+            }
             return false
         }
 

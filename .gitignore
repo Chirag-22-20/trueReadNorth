@@ -30,3 +30,12 @@ render.experimental.xml
 
 # Android Profiling
 *.hprof
+
+# Local backups / build outputs / JVM crash dumps
+*.zip
+*.aab
+app/debug/
+app/release/
+hs_err_pid*.log
+replay_pid*.log
+documentation/

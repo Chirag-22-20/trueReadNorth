@@ -5,6 +5,8 @@ import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.app.Dialog
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -23,6 +25,7 @@ import android.util.Size
 import android.view.Gravity
 import android.view.View
 import android.view.Window
+import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.SeekBar
@@ -63,6 +66,7 @@ import com.sujanix.truereadlink.databinding.FragmentMdBinding
 import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.utils.ImageUtils
+import com.sujanix.truereadlink.utils.SavedMeterImage
 import com.sujanix.truereadlink.utils.changeColor
 import com.sujanix.truereadlink.utils.copyImage
 import com.sujanix.truereadlink.utils.hideKeyboard
@@ -165,6 +169,7 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
     private lateinit var camDialog : BottomSheetDialog
     private val list = mutableListOf<CategoryData>()
     private var attempts = 0
+    private var isOflineMode = false
     private var readingTypeException = "Parameters Unavailable"
     private var isAnalogMeter: Boolean = false
     private var contractedLoad = "0"
@@ -193,6 +198,7 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
 
         (requireActivity() as MainActivity).checkEngine()
         binding = FragmentMdBinding.bind(view)
+        isOflineMode = !isInternetAvailable(requireContext())
 
         // instantiating the model instance in the start to avoid crash : ibshar
 //        lifecycleScope.launch(Dispatchers.IO){
@@ -236,16 +242,17 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
                 it.consumerNo == consumerNo
             }
             val list = currentConsumerData.filter { it.isKwhOrMD == "MD" }
-            if(list.isNotEmpty()){
-                uri = list.last().imageKwhOrMd.toUri()
-                photoFile = File(list.last().imageKwhOrMd)
+            val saved = list.lastOrNull()
+            if(saved != null){
+                uri = SavedMeterImage.resolve(requireContext(), saved.imageKwhOrMd)
+                photoFile = uri?.path?.let(::File)
                 binding.ivKwh.scaleType = ImageView.ScaleType.CENTER_CROP
-                binding.ivKwh.setImageURI(uri)
-                binding.etReading.setText(list.last().readingKwh)
-                binding.ACTExceptions.setText(list.last().exceptions)
-                binding.etManualReading.setText(list.last().manual)
+                if (uri != null) binding.ivKwh.setImageURI(uri)
+                binding.etReading.setText(saved.readingKwh)
+                binding.ACTExceptions.setText(saved.exceptions)
+                binding.etManualReading.setText(saved.manual)
                 exception = binding.ACTExceptions.text.toString()
-                binding.radioGroup.isChecked = list.last().kwhStatus == "Passed"
+                binding.radioGroup.isChecked = uri != null && saved.kwhStatus == "Passed"
             }
         }
         (activity as MainActivity).supportActionBar?.title = title
@@ -276,6 +283,22 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
                     tilManualReading.visible(false)
                 }
             }
+
+            // Route correction taps to the editable manual reading while
+            // preserving the original OCR/model value above.
+            binding.etReading.isEnabled = true
+            binding.etReading.isFocusable = false
+            binding.etReading.setOnClickListener {
+                binding.radioGroup.isChecked = false
+                binding.tilAbnormalities.visible(true)
+                binding.tilManualReading.visible(true)
+                binding.etManualReading.post {
+                    binding.etManualReading.requestFocus()
+                    binding.etManualReading.setSelection(binding.etManualReading.text?.length ?: 0)
+                    (requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
+                        ?.showSoftInput(binding.etManualReading, InputMethodManager.SHOW_IMPLICIT)
+                }
+            }
             tilAbnormalities.setEndIconOnClickListener {
 //                showOcrExceptionBtmDialog()
             }
@@ -298,7 +321,6 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
             })
             etManualReading.setOnFocusChangeListener { view, focus ->
                 if (!focus) view.hideKeyboard()
-                else etManualReading.text?.clear()
             }
             btnMdNext.setOnClickListener {
                 val kwhStatus = if(radioGroup.isChecked)"Passed" else "Failed"
@@ -317,10 +339,11 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
                             exceptions = exception,
                             manual = reading,
                             isKwhOrMD = "MD",
+                            isOflineMode = isOflineMode,
                             consumerNo = consumerNo
 
                         )
-                        viewModel.tempMeterInsert(meter)
+                        persistReadingAndReturn(meter)
 //                        if (!isReadingPf) {
 //                            findNavController().navigate(
 //                                MdFragmentDirections.actionMdFragmentToPowerFactorFragment(
@@ -343,12 +366,13 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
                                     exceptions = exception,
                                     manual = etManualReading.text.toString().trim(),
                                     isKwhOrMD = "MD",
+                                    isOflineMode = isOflineMode,
                                     consumerNo = consumerNo
                                 )
 //                                viewModel.insertMdData(
 //                                    consumerNo, kwhStatus, uri.toString(), etReading.text.toString().trim(), etManualReading.text.toString().trim(), exception, readingTypeException
 //                                )
-                                viewModel.tempMeterInsert(meter)
+                                persistReadingAndReturn(meter)
 //                                if(!isReadingPf) {
 ////                                    findNavController().navigate(MdFragmentDirections.actionMdFragmentToPowerFactorFragment(allowManual))
 //                                    findNavController().navigateUp()
@@ -503,9 +527,6 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
                         out.fd.sync()
                     }
 
-                    lifecycleScope.launch (Dispatchers.IO){
-                        getParam(jpegFile)
-                    }
                     val imageUri = FileProvider.getUriForFile(
                         requireContext(),
                         "${requireContext().packageName}.fileprovider",
@@ -526,11 +547,15 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
                         val response = com.sujanix.truereadlink.service.EngineReadingResponse.parse(result)
                         val readingFromEngine = response?.takeIf { it.hasReading }?.reading ?: nrf
                         Log.d("ENGINE_RESULT", "Parsed response=$response")
+                        paramValue = response?.parameter.orEmpty()
                         exception = if (response?.spoof == true) "Image Spoofed" else ""
                         requireActivity().runOnUiThread {
                             if (!isAdded || binding == null)
                             { return@runOnUiThread }
 
+                            binding.ParameterTxT.visibility = View.VISIBLE
+                            binding.param.visibility = View.VISIBLE
+                            binding.ParameterTxT.text = paramValue.uppercase()
                             showReading(readingFromEngine.toString())
                         } // Your existing UI code goes here // using: // // meterStatus // exception // engineReading }
 //                        exceptionTemp = exception
@@ -1152,6 +1177,29 @@ class MdFragment: Fragment(R.layout.fragment_md), MenusAdapter.OnItemClickListen
             checkDateTimeAutomatic()
             checkInternetConnectivity()
         }
+    }
+
+    private fun persistReadingAndReturn(meter: Meter) {
+        binding.btnMdNext.isEnabled = false
+        viewLifecycleOwner.lifecycleScope.launch {
+            try {
+                viewModel.saveTempMeter(meter)
+                if (isAdded) findNavController().navigateUp()
+            } catch (error: Exception) {
+                Log.e("MdFragment", "Failed to persist MD reading", error)
+                if (isAdded) {
+                    binding.btnMdNext.isEnabled = true
+                    Toast.makeText(requireContext(), "Could not save reading locally", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun isInternetAvailable(context: Context): Boolean {
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork ?: return false
+        val capabilities = manager.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
     }
 
     override fun onDestroyView() {

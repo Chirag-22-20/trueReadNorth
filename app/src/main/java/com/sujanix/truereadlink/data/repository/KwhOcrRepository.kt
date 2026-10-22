@@ -28,7 +28,7 @@ class KwhOcrRepository @Inject constructor(){
         try {
 
             val imageRequestBody =
-                imageFile.asRequestBody("image/png".toMediaTypeOrNull())
+                imageFile.asRequestBody("image/jpeg".toMediaTypeOrNull())
 
             val requestBody = MultipartBody.Builder()
                 .setType(MultipartBody.FORM)
@@ -40,7 +40,7 @@ class KwhOcrRepository @Inject constructor(){
                 .build()
 
             val request = Request.Builder()
-                .url("https://mdl.true-read.com")
+                .url("https://bihar-router.true-read.com")
                 .post(requestBody)
                 .build()
 
@@ -51,8 +51,7 @@ class KwhOcrRepository @Inject constructor(){
 
             client.newCall(request).execute().use { response ->
 
-                val responseBody =
-                    response.body?.string()
+                val responseBody = response.body?.string().orEmpty()
 
                 if (!response.isSuccessful) {
 
@@ -73,22 +72,25 @@ class KwhOcrRepository @Inject constructor(){
                     "Upload successful: $responseBody"
                 )
 
-                val jsonArray =
-                    JSONArray(responseBody)
-
-                val firstObject =
-                    jsonArray.getJSONObject(0)
-
-                val reading =
-                    firstObject.getString("Reading")
-
-                val meterType =
-                    firstObject.getString("Meter Type")
+                val firstObject = JSONArray(responseBody).optJSONObject(0)
+                    ?: throw IOException("Reading API returned no result object")
+                val apiReading = firstObject.optString("Reading", "").trim()
+                    .takeUnless { it.equals("null", ignoreCase = true) }.orEmpty()
+                val reading = if (apiReading.equals("No dials found", ignoreCase = true)) {
+                    "Not Found"
+                } else {
+                    apiReading
+                }
+                val meterType = firstObject.optString("Meter Type", "").trim()
+                val parameter = firstObject.optString("Parameter", "").trim()
+                val spoof = firstObject.optBoolean("Spoof", false)
 
                 Result.success(
                     KwhOcrResult(
                         reading = reading,
-                        meterType = meterType
+                        meterType = meterType,
+                        parameter = parameter,
+                        spoof = spoof
                     )
                 )
             }

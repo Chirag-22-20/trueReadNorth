@@ -415,6 +415,17 @@ class PfViewModel @Inject constructor(
         val response = EngineReadingResponse.parse(result)
         if (response == null || !response.isUsable()) {
             Log.w("LOCAL_INFERENCE_INVALID_RESULT", "parameter=PF result=$result")
+            _uiState.update {
+                it.copy(
+                    reading = "Not Found",
+                    manualReading = "",
+                    meterStatus = "NO",
+                    parameterLoading = false,
+                    isEngineProcessing = false,
+                    isLoading = false,
+                    isNextEnabled = false
+                )
+            }
             return false
         }
         val reading = response.reading
@@ -450,12 +461,23 @@ class PfViewModel @Inject constructor(
                 return@launch
             }
             val ocr = result.getOrNull()
-            if (ocr == null || ocr.reading.isBlank() || ocr.reading.equals("No dials found", true)) {
+            if (ocr == null || ocr.reading.isBlank() ||
+                ocr.reading.equals("No dials found", true) || ocr.reading.equals("Not Found", true)
+            ) {
                 Log.e("API_FALLBACK_FAILED", "parameter=PF capture=${imageFile.name}", result.exceptionOrNull())
                 _uiState.update { it.copy(isLoading = false, reading = "Not Found", isNextEnabled = false) }
                 return@launch
             }
-            _uiState.update { it.copy(meterType = ocr.meterType, meterStatus = "YES", paramValue = "pf") }
+            _uiState.update {
+                it.copy(
+                    meterType = ocr.meterType,
+                    meterStatus = "YES",
+                    parameter = ocr.parameter,
+                    paramValue = ocr.parameter,
+                    spoofDetected = ocr.spoof,
+                    exception = if (ocr.spoof) "Image Spoofed" else ""
+                )
+            }
             setReading(ocr.reading, fromApi = true)
             Log.i("API_FALLBACK_SUCCESS", "parameter=PF capture=${imageFile.name}")
             Log.i("BILLING_RESULT_SOURCE", "parameter=PF source=api")

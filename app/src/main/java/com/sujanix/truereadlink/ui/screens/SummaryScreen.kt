@@ -67,6 +67,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import android.widget.Toast
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -125,11 +127,32 @@ fun SummaryScreen(
     val context = LocalContext.current
     val activity = context as MainActivity
     val submitScope = rememberCoroutineScope()
+    val meterPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    val kvaIsCalculated = meterPrefs.getString("meter_kva", "") == "KVANOT"
+    val kvahIsCalculated = meterPrefs.getString("meter_kvah", "") == "KVAHNOT"
+    val pfIsCalculated = meterPrefs.getString("meter_pf", "") == "PFNOT"
 
     val tempMeters by viewModel.tempGetMeter.observeAsState(emptyList())
 
     val currentConsumerData = tempMeters.filter {
         it.consumerNo == consumerNo
+    }
+
+    LaunchedEffect(currentConsumerData) {
+        currentConsumerData.forEach { meter ->
+            val storedPath = meter.imageKwhOrMd
+            val imageFile = runCatching {
+                val uri = Uri.parse(storedPath)
+                if (uri.scheme == "file") File(uri.path.orEmpty()) else File(storedPath)
+            }.getOrNull()
+            Log.i(
+                "METER_IMAGE_TRACE",
+                "stage=summary_restore type=${meter.isKwhOrMD} " +
+                    "path=$storedPath exists=${imageFile?.isFile == true} " +
+                    "size=${imageFile?.length() ?: -1L} " +
+                    "lastModified=${imageFile?.lastModified() ?: 0L}"
+            )
+        }
     }
 
     val kwhMeter = currentConsumerData
@@ -246,7 +269,7 @@ fun SummaryScreen(
     val images = if (isSpecialStatus) {
         listOfNotNull(kwhImage.takeIf { it.isNotBlank() })
     } else {
-        listOf(kwhImage, mdImage, pfImage).filter { it.isNotBlank() }
+        listOf(kwhImage, kvahImage, mdImage, pfImage).filter { it.isNotBlank() }
     }
 
     // ---------------------------------------------------------
@@ -289,38 +312,15 @@ fun SummaryScreen(
         mutableStateOf(false)
     }
 
-    fun copyAssetImageToCache(
-        assetFileName: String = "img_not_available.png"
-    ): Uri? {
-        return try {
-
-            val dir = (activity as MainActivity).getOutputDirectory()
-
-
-
-            if (!dir.exists()) {
-                dir.mkdirs()
-            }
-
-            val file = File(dir, assetFileName)
-
-            activity.assets.open(assetFileName).use { input ->
-                FileOutputStream(file).use { output ->
-                    input.copyTo(output)
-                }
-            }
-
-            // ✅ Proper URI using FileProvider
-            FileProvider.getUriForFile(
-                context,
-                "com.sujanix.truereadlink.fileprovider",
-                file
-            )
-
-        } catch (e: Exception) {
-            e.printStackTrace()
-            null
+    fun resolveStoredImage(path: String): File? {
+        if (path.isBlank()) return null
+        val uri = Uri.parse(path)
+        val file = when (uri.scheme) {
+            "file" -> uri.path?.let(::File)
+            null, "" -> File(path)
+            else -> null
         }
+        return file?.takeIf { it.isFile && it.length() > 0L }
     }
 
     fun addLatLongToImageAtBottom(
@@ -1334,9 +1334,12 @@ fun SummaryScreen(
            5 = EKVAH
         */
 
-        val dummyImageUri = copyAssetImageToCache()
-
-        val originalFile = File(kwhImage)
+        val originalFile = resolveStoredImage(kwhImage)
+        if (originalFile == null) {
+            Log.e("SUMMARY_IMAGE", "KWH image missing or unreadable: $kwhImage")
+            Toast.makeText(context, "KWH image not found. Please retake the image.", Toast.LENGTH_LONG).show()
+            return
+        }
 
         val outputDirectory = (activity as MainActivity).getOutputDirectory()
 
@@ -1382,17 +1385,14 @@ fun SummaryScreen(
         // 1. KWH image index at 0.
         //val kwh = if (readingType =="KWH") imageUri else dummyImageUri
         Log.d("KWHHIMGG", kwhImage.toString())
-        val kwh = if (kwhImage?.isNotEmpty() == true) imageUri else dummyImageUri!!
-
-
-        val kwhUri = resizeAndStoreImage(context, kwh)
+        val kwhUri = resizeAndStoreImage(context, imageUri)
         val clipData =
             ClipData.newUri((activity as MainActivity).contentResolver, "null", kwhUri)
 
         // at index 1
 
-        var kvahUri = if (kvahImage?.isNotEmpty() == true) {
-            val kvahOriginal = File(kvahImage)
+        var kvahUri = if (resolveStoredImage(kvahImage) != null) {
+            val kvahOriginal = resolveStoredImage(kvahImage)!!
 
             val kvahSafe = File(
                 outputDirectory,
@@ -1437,12 +1437,7 @@ fun SummaryScreen(
 
 
 //                clipData.addItem(ClipData.Item(imageUri2))
-        } else {
-            Log.i("Check for Image", "$dummyImageUri")
-//                resizeAndStoreImage(requireContext(), dummyImageUri)
-//                clipData.addItem(ClipData.Item(dummyImageUri))
-            null
-        }
+        } else null
         if (kvahUri != null) {
             clipData.addItem(ClipData.Item(kvahUri))
         } else {
@@ -1457,8 +1452,8 @@ fun SummaryScreen(
         ///// temporaray changes ibshar
 
 
-        val mdImages = if (mdImage?.isNotEmpty() == true) {
-            val mdOriginal = File(mdImage)
+        val mdImages = if (resolveStoredImage(mdImage) != null) {
+            val mdOriginal = resolveStoredImage(mdImage)!!
             val safeMDFile = File(
                 outputDirectory,
                 "upload_md${
@@ -1498,11 +1493,7 @@ fun SummaryScreen(
             mdImage
 //                resizeAndStoreImage(requireContext(),mdImage)
 //                clipData.addItem(ClipData.Item(mdImage))
-        } else {
-//                resizeAndStoreImage(requireContext(),dummyImageUri)
-//                clipData.addItem(ClipData.Item(dummyImageUri))
-            null
-        }
+        } else null
 
         if (mdImages != null) {
             clipData.addItem(ClipData.Item(mdImages))
@@ -1512,8 +1503,8 @@ fun SummaryScreen(
 
 
         // at index 3
-        val pfImages = if (pfImage?.isNotEmpty() == true) {
-            val pfOriginal = File(pfImage)
+        val pfImages = if (resolveStoredImage(pfImage) != null) {
+            val pfOriginal = resolveStoredImage(pfImage)!!
             val safePFFile = File(
                 outputDirectory,
                 "upload_pf${
@@ -1553,11 +1544,7 @@ fun SummaryScreen(
             pfImage
 //                resizeAndStoreImage(requireContext(),pfImage)
 //                clipData.addItem(ClipData.Item(pfImage))
-        } else {
-//                resizeAndStoreImage(requireContext(),dummyImageUri)
-//                clipData.addItem(ClipData.Item(dummyImageUri))
-            null
-        }
+        } else null
         if (pfImages != null) {
             clipData.addItem(ClipData.Item(pfImages))
         } else {
@@ -1615,7 +1602,7 @@ fun SummaryScreen(
                         meterNo = meterNo,
                         meterPhase = extras?.getString("PHASE").orEmpty(),
                         preReading = prevReading,
-                        preMdReading = kwhMeter?.readingType.orEmpty(),
+                        preMdReading = "",
                         prevPfReading = kwhMeter?.abnormalities.orEmpty(),
                         prevReadingDate = extras?.getString("PREV_READING_DATE").orEmpty(),
                         latitude = latitude,
@@ -1970,7 +1957,12 @@ fun SummaryScreen(
                     ) { imagePath ->
 
                         AsyncImage(
-                            model = imagePath,
+                            model = Uri.parse(imagePath).let { imageUri ->
+                                when (imageUri.scheme) {
+                                    "file", "content" -> imageUri
+                                    else -> File(imagePath)
+                                }
+                            },
                             contentDescription = "Meter image",
 
                             modifier = Modifier
@@ -2017,9 +2009,9 @@ fun SummaryScreen(
                 SummaryReadingCard(
                     icon = "ϟ",
                     title = "kWh",
-                    value = kwhReading,
+                    value = displayedReading(kwhReading, kwhManualReading),
                     unit = "kWh",
-                    isOcr = true,
+                    isOcr = isOcrReading(kwhReading, kwhManualReading),
 
                     onEdit = {
                         navController.navigate(
@@ -2042,9 +2034,10 @@ fun SummaryScreen(
                 SummaryReadingCard(
                     icon = "◉",
                     title = "Maximum demand",
-                    value = mdReading,
+                    value = displayedReading(mdReading, mdManualReading),
                     unit = "kW",
-                    isOcr = true,
+                    isOcr = isOcrReading(mdReading, mdManualReading),
+                    sourceLabel = if (kvaIsCalculated) "Calculated" else null,
 
                     onEdit = {
                         navController.navigate(
@@ -2067,10 +2060,11 @@ fun SummaryScreen(
                 SummaryReadingCard(
                     icon = "ƒx",
                     title = "Power factor",
-                    value = pfReading,
+                    value = displayedReading(pfReading, pfManualReading),
                     unit = "",
 
-                    isOcr = true,
+                    isOcr = isOcrReading(pfReading, pfManualReading),
+                    sourceLabel = if (pfIsCalculated) "Calculated" else null,
 
                     onEdit = {
                         navController.navigate(
@@ -2088,10 +2082,11 @@ fun SummaryScreen(
                 SummaryReadingCard(
                     icon = "ƒx",
                     title = "Kvah",
-                    value = kvahReading,
+                    value = displayedReading(kvahReading, kvahManualReading),
                     unit = "",
 
-                    isOcr = true,
+                    isOcr = isOcrReading(kvahReading, kvahManualReading),
+                    sourceLabel = if (kvahIsCalculated) "Calculated" else null,
 
                     onEdit = {
                         navController.navigate(
@@ -2385,12 +2380,20 @@ private fun SummaryStatusChip(
 }
 
 @Composable
+private fun displayedReading(ocrReading: String, manualReading: String): String =
+    manualReading.takeIf { it.isNotBlank() && it != ocrReading } ?: ocrReading
+
+private fun isOcrReading(ocrReading: String, manualReading: String): Boolean =
+    manualReading.isBlank() || manualReading == ocrReading
+
+@Composable
 private fun SummaryReadingCard(
     icon: String,
     title: String,
     value: String,
     unit: String,
     isOcr: Boolean,
+    sourceLabel: String? = null,
     onEdit: () -> Unit
 ) {
 
@@ -2513,10 +2516,10 @@ private fun SummaryReadingCard(
             }
 
             // ---------------------------------------------
-            // OCR BADGE
+            // Reading source badge
             // ---------------------------------------------
 
-            if (isOcr) {
+            if (isOcr && sourceLabel == null) {
 
                 Surface(
                     shape = RoundedCornerShape(5.dp),
@@ -2537,10 +2540,29 @@ private fun SummaryReadingCard(
                         )
                     )
                 }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = Color(0xFFFCE3E3)
+                ) {
+                    Text(
+                        text = "✎ ${sourceLabel ?: "Manual"}",
+                        fontSize = 9.sp,
+                        color = Color(0xFFC62828),
+                        modifier = Modifier.padding(
+                            horizontal = 7.dp,
+                            vertical = 4.dp
+                        )
+                    )
+                }
 
                 Spacer(
                     modifier = Modifier.width(8.dp)
                 )
+            }
+
+            if (isOcr) {
+                Spacer(modifier = Modifier.width(8.dp))
             }
 
             // ---------------------------------------------

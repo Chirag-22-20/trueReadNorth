@@ -1,0 +1,18 @@
+{
+  "parameters": {
+    "meter_processing_mode": {
+      "defaultValue": {
+        "value": "local"
+      },
+      "description": "Engine routing mode. Use local for ONNX first or api for API first.",
+      "valueType": "STRING"
+    },
+    "model_manifest": {
+      "defaultValue": {
+        "value": ""
+      },
+      "description": "JSON model manifest. Publish a higher model version or new SHA-256 to download only changed models.",
+      "valueType": "JSON"
+    }
+  }
+}

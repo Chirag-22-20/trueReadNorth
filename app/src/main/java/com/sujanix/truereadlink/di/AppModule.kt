@@ -2,16 +2,20 @@ package com.sujanix.truereadlink.di
 
 import android.content.Context
 import androidx.room.Room
+import com.sujanix.truereadlink.data.local.MeterDatabase
 import com.sujanix.truereadlink.data.local.dao.NotificationDao
+import com.sujanix.truereadlink.data.remote.RemoteDataSource
+import com.sujanix.truereadlink.data.remote.UserApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
-import com.sujanix.truereadlink.data.local.MeterDatabase
-import com.sujanix.truereadlink.data.remote.RemoteDataSource
-import com.sujanix.truereadlink.data.remote.UserApi
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import javax.inject.Singleton
+import javax.inject.Qualifier
 
 /**
  * AppModule provides application-level dependencies using Dagger-Hilt.
@@ -19,6 +23,16 @@ import javax.inject.Singleton
 @Module
 @InstallIn(SingletonComponent::class)
 object AppModule {
+    @Qualifier
+    @Retention(AnnotationRetention.BINARY)
+    annotation class ApplicationScope
+
+    @Provides
+    @Singleton
+    @ApplicationScope
+    fun provideApplicationScope(): CoroutineScope =
+        CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /**
      * Provides an instance of [UserApi] for network operations related to user and consumer data.
      *

@@ -139,6 +139,7 @@ import com.sujanix.truereadlink.ui.theme.AccentSoft
 import com.sujanix.truereadlink.ui.theme.PrimaryCharcoal
 import com.sujanix.truereadlink.ui.theme.Success
 import com.sujanix.truereadlink.ui.theme.SuccessBackground
+import com.sujanix.truereadlink.utils.SavedMeterImage
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -302,6 +303,11 @@ fun StatusScreen(
     val showKVAH =
         readings.contains("KVAH")
     val tempMeters by mlViewModel.tempGetMeter.observeAsState(emptyList())
+    val savedSpecialStatuses = tempMeters.filter { meter ->
+        meter.consumerNo == consumerNo &&
+                meter.isKwhOrMD == "E" &&
+                (meter.meterStatus == "Door Locked" || meter.meterStatus == "Meter Defective")
+    }
 
     LaunchedEffect(tempMeters, consumerNo) {
 
@@ -331,6 +337,23 @@ fun StatusScreen(
 
         val pfList = currentConsumerData.filter {
             it.isKwhOrMD == "PF"
+        }
+
+        // The temporary Room row is the source of truth when this consumer is reopened.
+        // Restore the special status and its saved photo/reason without launching the camera.
+        val savedSpecialStatus = currentConsumerData.lastOrNull {
+            it.isKwhOrMD == "E" &&
+                    (it.meterStatus == "Door Locked" || it.meterStatus == "Meter Defective")
+        }
+        if (savedSpecialStatus != null) {
+            viewModel.setEverythingOk(false)
+            viewModel.setStatus(savedSpecialStatus.meterStatus)
+            viewModel.setImageUri(
+                SavedMeterImage.resolve(context, savedSpecialStatus.imageKwhOrMd)
+            )
+            viewModel.setAbnormalities(savedSpecialStatus.abnormalities)
+            viewModel.setRemark(savedSpecialStatus.remark)
+            viewModel.setCameraOpen(false)
         }
 
         val kwhCompleted = kwhList.isNotEmpty()
@@ -540,7 +563,11 @@ fun StatusScreen(
             isKwhOrMD = "E"
         )
 
-        mlViewModel.tempMeterInsert(meter)
+        // Offline special statuses are written by StatusRoute's awaited Save For Later
+        // action so an un-awaited competing insert cannot replace that durable row.
+        if (!(currentState.isSpecialStatus && currentState.isOfflineMode)) {
+            mlViewModel.tempMeterInsert(meter)
+        }
 
         onNext()
     }
@@ -657,21 +684,51 @@ fun StatusScreen(
                         "Door Locked" -> {
                             viewModel.setEverythingOk(false)
                             viewModel.setStatus("Door Locked")
-                            viewModel.setImageUri(null)
-                            viewModel.setAbnormalities("")
-                            showAllSpecialReasons = false
-                            showSpecialReasonSheet = false
-                            viewModel.setCameraOpen(true)
+                            val saved = savedSpecialStatuses.lastOrNull {
+                                it.meterStatus == "Door Locked"
+                            }
+                            val savedImage = saved?.let {
+                                SavedMeterImage.resolve(context, it.imageKwhOrMd)
+                            }
+                            if (saved != null && savedImage != null && saved.abnormalities.isNotBlank()) {
+                                viewModel.setImageUri(savedImage)
+                                viewModel.setAbnormalities(saved.abnormalities)
+                                viewModel.setRemark(saved.remark)
+                                viewModel.setCameraOpen(false)
+                                showSpecialReasonSheet = false
+                            } else {
+                                viewModel.setImageUri(null)
+                                viewModel.setAbnormalities(saved?.abnormalities.orEmpty())
+                                viewModel.setRemark(saved?.remark.orEmpty())
+                                showAllSpecialReasons = false
+                                showSpecialReasonSheet = false
+                                viewModel.setCameraOpen(true)
+                            }
                         }
 
                         "Meter Defective" -> {
                             viewModel.setEverythingOk(false)
                             viewModel.setStatus("Meter Defective")
-                            viewModel.setImageUri(null)
-                            viewModel.setAbnormalities("")
-                            showAllSpecialReasons = false
-                            showSpecialReasonSheet = false
-                            viewModel.setCameraOpen(true)
+                            val saved = savedSpecialStatuses.lastOrNull {
+                                it.meterStatus == "Meter Defective"
+                            }
+                            val savedImage = saved?.let {
+                                SavedMeterImage.resolve(context, it.imageKwhOrMd)
+                            }
+                            if (saved != null && savedImage != null && saved.abnormalities.isNotBlank()) {
+                                viewModel.setImageUri(savedImage)
+                                viewModel.setAbnormalities(saved.abnormalities)
+                                viewModel.setRemark(saved.remark)
+                                viewModel.setCameraOpen(false)
+                                showSpecialReasonSheet = false
+                            } else {
+                                viewModel.setImageUri(null)
+                                viewModel.setAbnormalities(saved?.abnormalities.orEmpty())
+                                viewModel.setRemark(saved?.remark.orEmpty())
+                                showAllSpecialReasons = false
+                                showSpecialReasonSheet = false
+                                viewModel.setCameraOpen(true)
+                            }
                         }
                     }
                 }
@@ -739,6 +796,39 @@ fun StatusScreen(
                         }
                     }
                 }
+
+                uiState.imageUri?.let { savedImage ->
+                    AsyncImage(
+                        model = savedImage,
+                        contentDescription = "Saved ${uiState.status.lowercase()} photo",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(180.dp)
+                            .clip(RoundedCornerShape(12.dp)),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+
+                if (uiState.abnormalities.isNotBlank()) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F7F3))
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Text(
+                                text = "Reason",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TextSecondary
+                            )
+                            Text(
+                                text = uiState.abnormalities,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = TextPrimary
+                            )
+                        }
+                    }
+                }
             } else {
                 // ---------------------------------------------------------
                 // READING CARDS
@@ -764,7 +854,7 @@ fun StatusScreen(
                     title = "Maximum demand",
                     subtitle = "kW · required",
                     completed = uiState.hasMd,
-                    enabled = uiState.showMd,
+                    enabled = uiState.showMd && uiState.isClickable,
                     onClick = onMdClick
                 )
             }
@@ -779,7 +869,7 @@ fun StatusScreen(
                     title = "Power factor",
                     subtitle = "Required",
                     completed = uiState.hasPf,
-                    enabled = uiState.showPf,
+                    enabled = uiState.showPf && uiState.isClickable,
                     onClick = onPfClick
                 )
             }
@@ -794,7 +884,7 @@ fun StatusScreen(
                     title = "kVAh",
                     subtitle = "Energy · required",
                     completed = uiState.hasKvah,
-                    enabled = uiState.showKvah,
+                    enabled = uiState.showKvah && uiState.isClickable,
                     onClick = onKvahClick
                 )
             }
@@ -914,12 +1004,16 @@ fun StatusScreen(
                 SecondaryTrueReadButton(
                     text = "SAVE FOR LATER",
                     onClick = onSaveForLater,
-                    enabled = uiState.hasKwh &&
-                            uiState.hasMd &&
-                            uiState.hasPf &&
-                            uiState.hasEkwh &&
-                            uiState.hasEkvah &&
-                            uiState.hasKvah
+                    enabled = if (uiState.isSpecialStatus) {
+                        uiState.imageUri != null && uiState.abnormalities.isNotBlank()
+                    } else {
+                        uiState.hasKwh &&
+                                uiState.hasMd &&
+                                uiState.hasPf &&
+                                uiState.hasEkwh &&
+                                uiState.hasEkvah &&
+                                uiState.hasKvah
+                    }
                 )
             }
 

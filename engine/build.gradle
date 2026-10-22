@@ -2,6 +2,7 @@ plugins {
     id 'com.android.application'
     id 'org.jetbrains.kotlin.android'
     id 'org.jetbrains.kotlin.kapt'
+    id 'com.google.gms.google-services'
 }
 
 android {
@@ -92,4 +93,5 @@ dependencies {
     kapt "androidx.room:room-compiler:2.6.1"
 
     implementation "com.google.code.gson:gson:2.10.1"
+    implementation 'com.google.firebase:firebase-config-ktx:21.6.1'
 }

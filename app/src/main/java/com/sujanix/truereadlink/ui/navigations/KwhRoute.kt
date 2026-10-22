@@ -15,7 +15,8 @@ fun KwhRoute(
     consumerNo: String,
     category: String,
     contractLoad: String,
-    readings: List<String>
+    readings: List<String>,
+    previousStatus: String = ""
 ) {
     val viewModel: KwhViewModel = hiltViewModel()
 //    val mlViewModel: MLExecutionViewModel = hiltViewModel()
@@ -26,6 +27,7 @@ fun KwhRoute(
         consumerNo = consumerNo,
         category = category,
         contractLoad = contractLoad,
-        readings = readings
+        readings = readings,
+        previousStatus = previousStatus
     )
 }

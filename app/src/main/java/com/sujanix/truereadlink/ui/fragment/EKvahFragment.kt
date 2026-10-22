@@ -890,8 +890,6 @@ class EKvahFragment : Fragment(R.layout.fragment_e_kvah), MenusAdapter.OnItemCli
                 }
             }
 
-            viewModel.checkPastBillingStatus(PastStatusRequest(consumerNo))
-            Log.d("FATAL", "onViewCreated: ${PastStatusRequest(consumerNo)}")
             viewModel.pastStatusResponse.observe(viewLifecycleOwner) {
                 when (it) {
                     is Resource.Success -> {
@@ -995,7 +993,7 @@ class EKvahFragment : Fragment(R.layout.fragment_e_kvah), MenusAdapter.OnItemCli
 
         //working one
         val request = Request.Builder()
-            .url("https://mdl.true-read.com")
+            .url("https://bihar-router.true-read.com")
             .post(requestBody)
             .build()
 

@@ -58,7 +58,7 @@ class KwhCaptureProcessor(
 
             Log.d(
                 "KWH_CAPTURE",
-                "JPEG created: ${jpegFile.absolutePath}"
+                "JPEG created: path=${jpegFile.absolutePath}, exists=${jpegFile.isFile}, size=${jpegFile.length()}, lastModified=${jpegFile.lastModified()}"
             )
 
             // 5. Return the processed image

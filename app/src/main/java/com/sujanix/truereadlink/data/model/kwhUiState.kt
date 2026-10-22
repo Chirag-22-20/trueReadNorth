@@ -49,7 +49,9 @@ data class kwhUiState(
 
 data class KwhOcrResult(
     val reading: String,
-    val meterType: String
+    val meterType: String,
+    val parameter: String,
+    val spoof: Boolean
 )
 
 data class StatusUiState(

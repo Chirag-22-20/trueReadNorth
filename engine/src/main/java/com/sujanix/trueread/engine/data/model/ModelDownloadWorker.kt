@@ -46,7 +46,7 @@ class ModelDownloadWorker(
             val manager =
                 ModelManager(
                     applicationContext,
-                    StaticModelManifestProvider()
+                    FirebaseModelManifestProvider()
 
                 )
 
