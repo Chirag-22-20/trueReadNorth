@@ -1,152 +1,193 @@
 package com.sujanix.truereadlink.utils
 
 import android.app.DownloadManager
-import android.content.BroadcastReceiver
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
-import android.os.Handler
-import android.os.Looper
+import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.sujanix.truereadlink.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.*
+import java.util.Locale
 
-
+/**
+ * Downloads the app update APK with [DownloadManager] and opens the system installer.
+ *
+ * - Polls progress every 500 ms instead of busy-looping.
+ * - Does not register a broadcast receiver (that crashed on Android 14 without an export flag).
+ * - Verifies the APK is a newer build of this same app before handing it to the installer,
+ *   so a truncated or wrong file never reaches the "problem parsing the package" screen.
+ */
 class DownloadHelper(
     private val context: Context,
     private val url: String
-    ) {
-
-    companion object {
-        private const val FILE_NAME = "TrueRead Link.apk"
-        private const val FILE_BASE_PATH = "file://"
-        private const val MIME_TYPE = "application/vnd.android.package-archive"
-        private const val PROVIDER_PATH = ".provider"
-        private const val APP_INSTALL_PATH = "\"application/vnd.android.package-archive\""
-    }
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var job: Job? = null
 
     fun enqueueDownload() {
-        val downloadDialog = ProgressDialog(context, R.layout.progress_download)
-        downloadDialog.setTitle("Downloading APK...")
-        downloadDialog.show()
-        CoroutineScope(Dispatchers.IO).launch {
-            var destination =
-                context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS).toString() + "/"
-            destination += FILE_NAME
-            val uri = Uri.parse("$FILE_BASE_PATH$destination")
-            val file = File(destination)
-            if (file.exists()) file.delete()
-            val downloadManager =
-                context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
-            val downloadUri = Uri.parse(url)
-            val request = DownloadManager.Request(downloadUri)
-            request.setMimeType(MIME_TYPE)
-            request.setTitle("TrueRead Link")
-            request.setDescription("Downloading...")
-            // set destination
-            request.setDestinationUri(uri)
-            showInstallOption(destination, uri)
-            // Enqueue a new download and same the referenceId
-            val downloadId = downloadManager.enqueue(request)
+        if (job?.isActive == true) return
 
-            var downloading = true
-
-            // Loop until the download is complete or has failed
-            while (downloading) {
-                // Get the download progress
-                val query = DownloadManager.Query().setFilterById(downloadId)
-                val cursor = downloadManager.query(query)
-                cursor.moveToFirst()
-
-                val bytesDownloaded =
-                    cursor.getInt(cursor.getColumnIndex(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR))
-                val bytesTotal =
-                    cursor.getInt(cursor.getColumnIndex(DownloadManager.COLUMN_TOTAL_SIZE_BYTES))
-                val status = cursor.getInt(cursor.getColumnIndex(DownloadManager.COLUMN_STATUS))
-
-                if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                    // Download completed, install the apk
-                    val uri = Uri.fromFile(
-                        File(
-                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
-                            FILE_NAME
-                        )
-                    )
-                    Handler(Looper.getMainLooper()).post {
-                        // write your code here
-                        Toast.makeText(context, "downloading complete", Toast.LENGTH_LONG)
-                            .show()
-                        downloadDialog.dismiss()
-                    }
-//                    installApk(uri, context)
-                    downloading = false
-                } else if (status == DownloadManager.STATUS_FAILED) {
-                    // Download failed
-                    Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT).show()
-                    downloading = false
-                }
-
-                Handler(Looper.getMainLooper()).post {
-                    // write your code here
-                    val progress = (bytesDownloaded * 100f / bytesTotal).toInt()
-                    downloadDialog.setProgress(progress)
-                    downloadDialog.setSecondaryProgress(progress + 10)
-                    downloadDialog.setProgressText("$progress%")
-                    downloadDialog.setFileSize(
-                        String.format(
-                            Locale.getDefault(),
-                            "%.2f MB / %.2f MB",
-                            bytesDownloaded / 1024f / 1024f,
-                            bytesTotal / 1024f / 1024f
-                        )
-                    )
-
-                }
-                cursor.close()
-            }
-        }
-    }
-
-    private fun showInstallOption(
-        destination: String,
-        uri: Uri
-    ) {
-        // set BroadcastReceiver to install app when .apk is downloaded
-        val onComplete = object : BroadcastReceiver() {
-            override fun onReceive(
-                context: Context,
-                intent: Intent
-            ) {
-                val contentUri = FileProvider.getUriForFile(
-                    context,
-                    "com.sujanix.truereadlink.fileprovider",
-                    File(destination)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !context.packageManager.canRequestPackageInstalls()
+        ) {
+            toast("Allow installs from TrueRead Link, then tap UPDATE again.")
+            try {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:${context.packageName}")
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-                val install = Intent(Intent.ACTION_VIEW)
-                install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                install.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                install.putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
-                install.data = contentUri
-                context.startActivity(install)
-                context.unregisterReceiver(this)
-                // finish()
+            } catch (e: ActivityNotFoundException) {
+                Log.e(TAG, "Unknown-sources settings screen not available", e)
+            }
+            return
+        }
+
+        val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: context.filesDir
+        val apk = File(dir, FILE_NAME).also { if (it.exists()) it.delete() }
+
+        val dialog = ProgressDialog(context, R.layout.progress_download).apply {
+            setTitle("Downloading update…")
+            show()
+        }
+
+        val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+        val request = DownloadManager.Request(Uri.parse(url))
+            .setMimeType(MIME_TYPE)
+            .setTitle("TrueRead Link")
+            .setDescription("Downloading update…")
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
+            .setDestinationUri(Uri.fromFile(apk))
+        val downloadId = try {
+            manager.enqueue(request)
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to enqueue download", e)
+            dialog.dismiss()
+            toast("Unable to start the update. Please try again.")
+            return
+        }
+
+        job = scope.launch {
+            try {
+                when (val outcome = awaitDownload(manager, downloadId, dialog)) {
+                    Outcome.Success -> {
+                        dialog.dismiss()
+                        if (withContext(Dispatchers.IO) { isValidUpdate(apk) }) install(apk)
+                        else {
+                            apk.delete()
+                            toast("The downloaded update is not valid. Please try again.")
+                        }
+                    }
+                    is Outcome.Failed -> {
+                        dialog.dismiss()
+                        toast("Update download failed (${outcome.reason}). Please try again.")
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Update download crashed", e)
+                dialog.dismiss()
+                manager.remove(downloadId)
+                toast("Update download failed. Please try again.")
             }
         }
-        context.registerReceiver(onComplete, IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE))
     }
-fun installApk(uri: Uri, context: Context) {
-    val intent = Intent(Intent.ACTION_VIEW).apply {
-        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-        setDataAndType(uri, "application/vnd.android.package-archive")
+
+    private sealed interface Outcome {
+        object Success : Outcome
+        data class Failed(val reason: Int) : Outcome
     }
-    context.startActivity(intent)
-}
+
+    private suspend fun awaitDownload(
+        manager: DownloadManager,
+        id: Long,
+        dialog: ProgressDialog
+    ): Outcome {
+        while (scope.isActive) {
+            val snapshot = withContext(Dispatchers.IO) {
+                manager.query(DownloadManager.Query().setFilterById(id))?.use { c ->
+                    if (!c.moveToFirst()) return@use null
+                    Triple(
+                        c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS)),
+                        c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR)),
+                        c.getLong(c.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES)) to
+                            c.getInt(c.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))
+                    )
+                }
+            } ?: return Outcome.Failed(-1) // download was cancelled from the notification
+
+            val (status, done, totalAndReason) = snapshot
+            val (total, reason) = totalAndReason
+            when (status) {
+                DownloadManager.STATUS_SUCCESSFUL -> return Outcome.Success
+                DownloadManager.STATUS_FAILED -> return Outcome.Failed(reason)
+            }
+            if (total > 0) {
+                val progress = (done * 100 / total).toInt().coerceIn(0, 100)
+                dialog.setProgress(progress)
+                dialog.setProgressText("$progress%")
+                dialog.setFileSize(
+                    String.format(Locale.US, "%.2f MB / %.2f MB", done / MB, total / MB)
+                )
+            }
+            delay(POLL_MS)
+        }
+        return Outcome.Failed(-1)
+    }
+
+    /** Only open the installer for a complete APK of this same app with a higher version code. */
+    @Suppress("DEPRECATION")
+    private fun isValidUpdate(apk: File): Boolean {
+        if (!apk.isFile || apk.length() == 0L) return false
+        val pm = context.packageManager
+        val archive = pm.getPackageArchiveInfo(apk.absolutePath, 0) ?: return false
+        if (archive.packageName != context.packageName) {
+            Log.e(TAG, "Update APK has package ${archive.packageName}")
+            return false
+        }
+        val installed = pm.getPackageInfo(context.packageName, 0)
+        val newCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) archive.longVersionCode else archive.versionCode.toLong()
+        val oldCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) installed.longVersionCode else installed.versionCode.toLong()
+        if (newCode <= oldCode) Log.w(TAG, "Update APK version $newCode is not newer than $oldCode")
+        return newCode > oldCode
+    }
+
+    private fun install(apk: File) {
+        val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", apk)
+        val intent = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, MIME_TYPE)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(intent)
+        } catch (e: ActivityNotFoundException) {
+            Log.e(TAG, "No package installer available", e)
+            toast("Unable to open the installer.")
+        }
+    }
+
+    private fun toast(message: String) {
+        scope.launch { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
+    }
+
+    companion object {
+        private const val TAG = "DownloadHelper"
+        private const val FILE_NAME = "TrueReadLink-update.apk"
+        private const val MIME_TYPE = "application/vnd.android.package-archive"
+        private const val POLL_MS = 500L
+        private const val MB = 1024f * 1024f
+    }
 }

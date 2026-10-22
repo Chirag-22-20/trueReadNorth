@@ -17,7 +17,6 @@ apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 apply plugin: 'kotlin-kapt'
 apply plugin: 'dagger.hilt.android.plugin'
-apply plugin: 'androidx.navigation.safeargs.kotlin'
 apply plugin: 'org.jetbrains.dokka'
 
 android {
@@ -49,29 +48,18 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
-            shrinkResources true
             minifyEnabled true
+            shrinkResources true
             crunchPngs false
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
-    }
-    aaptOptions {
-        noCompress "tflite"
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    dataBinding {
-        enabled = true
-    }
     lintOptions {
         abortOnError false
-    }
-    buildFeatures {
-        viewBinding true
-        mlModelBinding true
     }
 
     packagingOptions {
@@ -238,7 +226,6 @@ dependencies {
     implementation platform('com.google.firebase:firebase-bom:31.1.1')
     implementation 'com.google.firebase:firebase-auth-ktx'
     implementation "io.coil-kt:coil-compose:2.6.0"
-    implementation 'com.google.firebase:firebase-appcheck-safetynet:'
     def aws_version = "2.69.0"
     implementation "com.amazonaws:aws-android-sdk-s3:$aws_version"
     implementation "androidx.compose.material:material-icons-extended"

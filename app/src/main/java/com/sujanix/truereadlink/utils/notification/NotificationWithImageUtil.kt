@@ -11,7 +11,7 @@ import android.text.Html
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import androidx.navigation.NavDeepLinkBuilder
+import android.app.PendingIntent
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.ui.activity.StartActivity
 import java.net.URL
@@ -23,16 +23,17 @@ class NotificationWithImageUtil(private val context: Context) {
     fun showNotification(title: String, message: String, image: String) {
         val intent = Intent(context, StartActivity::class.java)
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
-//        val pendingIntent = PendingIntent.getActivity(
-//            context,0, intent,
-//            PendingIntent.FLAG_MUTABLE
-//        )
-
-        val pendingIntent = NavDeepLinkBuilder(context)
-            .setGraph(R.navigation.nav_graph_auth)
-            .setDestination(R.id.notificationFragment)
-            .setComponentName(StartActivity::class.java)
-            .createPendingIntent()
+        val pendingIntent = PendingIntent.getActivity(
+            context, 0, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        // A broken or slow image URL must not drop the notification itself.
+        val picture = runCatching {
+            URL(image).openConnection().apply {
+                connectTimeout = 10_000
+                readTimeout = 10_000
+            }.getInputStream().use { BitmapFactory.decodeStream(it) }
+        }.getOrNull()
 
         val channelId = context.getString(R.string.default_notification_channel_id)
         val defaultSoundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
@@ -41,9 +42,9 @@ class NotificationWithImageUtil(private val context: Context) {
             .setSmallIcon(R.drawable.logo)
             .setContentTitle(title)
             .setContentText(Html.fromHtml(message,Html.FROM_HTML_MODE_LEGACY))
-            .setStyle(NotificationCompat.BigPictureStyle().bigPicture(
-                BitmapFactory.decodeStream(URL(image).openStream()))
-            )
+            .apply {
+                if (picture != null) setStyle(NotificationCompat.BigPictureStyle().bigPicture(picture))
+            }
             .setAutoCancel(true)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setSound(defaultSoundUri)
