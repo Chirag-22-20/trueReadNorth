@@ -195,18 +195,10 @@ class ReadingCaptureViewModel @Inject constructor(
             }
             return
         }
-        // kWh / kVAh are whole numbers: an analog reading such as "09759.4" keeps its whole part.
-        // Kept as-is, the digit boxes saved "097594" as the reading, which no longer matched the
-        // OCR value and the summary showed it as a manual edit (the old API path did the same).
-        val reading = if (parameter.input == ReadingInput.DIGIT_BOXES) {
-            response.reading.substringBefore('.').ifEmpty { response.reading }
-        } else {
-            response.reading
-        }
         _state.update {
             it.copy(
-                reading = reading,
-                manualReading = reading,
+                reading = response.reading,
+                manualReading = response.reading,
                 meterType = response.meterType,
                 paramValue = response.parameter,
                 ocrConfidence = response.ocrConfidence,
