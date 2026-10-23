@@ -85,6 +85,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.sujanix.truereadlink.data.model.MeterData
@@ -94,7 +95,9 @@ import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.session.ConsumerSession
 import com.sujanix.truereadlink.session.consumerSession
 import com.sujanix.truereadlink.ui.summary.SummaryCalculator
+import com.sujanix.truereadlink.ui.summary.SummaryImagePreparer
 import com.sujanix.truereadlink.ui.summary.SummaryInputs
+import com.sujanix.truereadlink.ui.summary.SummaryViewModel
 import com.sujanix.truereadlink.ui.theme.Surface
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import java.io.File
@@ -130,7 +133,6 @@ fun SummaryScreen(
 ) {
     val context = LocalContext.current
     val activity = context as MainActivity
-    val submitScope = rememberCoroutineScope()
     val session = context.consumerSession()
     val kvaIsCalculated = session.isKvaCalculated
     val kvahIsCalculated = session.isKvahCalculated
@@ -312,122 +314,13 @@ fun SummaryScreen(
     var showSpecialRetakeCamera by rememberSaveable {
         mutableStateOf(false)
     }
-    var isSubmitting by rememberSaveable {
-        mutableStateOf(false)
-    }
-
-    fun resolveStoredImage(path: String): File? {
-        if (path.isBlank()) return null
-        val uri = Uri.parse(path)
-        val file = when (uri.scheme) {
-            "file" -> uri.path?.let(::File)
-            null, "" -> File(path)
-            else -> null
-        }
-        return file?.takeIf { it.isFile && it.length() > 0L }
-    }
-
-    fun addLatLongToImageAtBottom(
-        imagePath: String,
-        lat: String,
-        lng: String
-    ): String {
-
-        return try {
-            val file = File(URI(imagePath))
-            val original = BitmapFactory.decodeFile(file.absolutePath)
-
-            val bitmap = original.copy(Bitmap.Config.ARGB_8888, true)
-            val canvas = Canvas(bitmap)
-
-            val sdf = SimpleDateFormat("dd-MM-yyyy HH:mm:ss", Locale.getDefault())
-            val dateTime = sdf.format(Date())
-
-            val text = "$dateTime|$lat|$lng|$consumerNo"
-
-            val paintText = Paint().apply {
-                color = android.graphics.Color.BLUE
-                textSize = 12f
-                typeface = Typeface.DEFAULT
-                isAntiAlias = true
-            }
-
-            val paintBg = Paint().apply {
-                color = android.graphics.Color.parseColor("#00FFFFFF")  // semi-transparent black
-            }
-
-            // Calculate text size & background height
-            val padding = 20f
-            val textWidth = paintText.measureText(text)
-            val textHeight = paintText.fontMetrics.bottom - paintText.fontMetrics.top
-            val bgTop = bitmap.height - textHeight - 2 * padding
-
-            // Draw bottom bar
-            canvas.drawRect(
-                0f,
-                bgTop,
-                bitmap.width.toFloat(),
-                bitmap.height.toFloat(),
-                paintBg
-            )
-
-            // Draw text inside bar
-            canvas.drawText(
-                text,
-                padding,
-                bitmap.height - padding,
-                paintText
-            )
-            val output = (activity as MainActivity).getOutputDirectory()
-            val tempFile = File(output, file.name)
-
-            FileOutputStream(tempFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, fos)
-            }
-
-            return tempFile.toURI().toString()
-
-        } catch (e: Exception) {
-            e.printStackTrace()
-            imagePath
-        }
-    }
-
-    fun resizeAndStoreImage(
-        context: Context,
-        srcUri: Uri,
-        size: Int = 320
-    ): Uri {
-
-        val inputStream = context.contentResolver.openInputStream(srcUri)
-            ?: throw IllegalArgumentException("Cannot open input stream")
-
-        val original = BitmapFactory.decodeStream(inputStream)
-        inputStream.close()
-
-        val resized = Bitmap.createScaledBitmap(original, size, size, true)
-
-        // ✅ INTERNAL STORAGE (filesDir)
-        val dir = (activity as MainActivity).getOutputDirectory()
-
-        val fileName = "resized_${System.currentTimeMillis()}.jpg"
-        val outFile = File(dir, fileName)
-
-        FileOutputStream(outFile).use { fos ->
-            resized.compress(Bitmap.CompressFormat.JPEG, 90, fos)
-        }
-
-        // ✅ FileProvider with internal path
-        return FileProvider.getUriForFile(
-            context,
-            "${context.packageName}.fileprovider",
-            outFile
-        )
-
-//        FileLogger.logFileState("RESIZED", outFile.toURI().toString())
-    }
+    val summaryViewModel: SummaryViewModel = hiltViewModel()
+    val isSubmitting by summaryViewModel.isSubmitting.collectAsStateWithLifecycle()
 
     fun sendDataBack() {
+
+        // One submit at a time: a second tap is ignored while the first is running.
+        if (!summaryViewModel.tryStartSubmit()) return
 
         Log.d("SUMMARY_SUBMIT", "Starting sendDataBack()")
 
@@ -529,330 +422,123 @@ fun SummaryScreen(
            5 = EKVAH
         */
 
-        val originalFile = resolveStoredImage(kwhImage)
-        if (originalFile == null) {
-            Log.e("SUMMARY_IMAGE", "KWH image missing or unreadable: $kwhImage")
-            Toast.makeText(context, "KWH image not found. Please retake the image.", Toast.LENGTH_LONG).show()
-            return
-        }
+        summaryViewModel.submit(
+            preparer = SummaryImagePreparer(context, consumerNo) {
+                (activity as MainActivity).getOutputDirectory()
+            },
+            kwhImage = kwhImage,
+            kvahImage = kvahImage,
+            mdImage = mdImage,
+            pfImage = pfImage,
+            latitude = latitude,
+            longitude = longitude,
+            onImageMissing = {
+                Toast.makeText(context, "KWH image not found. Please retake the image.", Toast.LENGTH_LONG).show()
+            },
+            onImagesReady = { prepared ->
+                // Stamped photo paths go into the upload record, as before.
+                kwhImage = prepared.kwhImage
+                kvahImage = prepared.kvahImage
+                mdImage = prepared.mdImage
+                pfImage = prepared.pfImage
 
-        val outputDirectory = (activity as MainActivity).getOutputDirectory()
+                resultIntent.clipData = prepared.clipData
 
-        val safeFile = File(
-            outputDirectory,
-            "upload_kwh${
-                java.text.SimpleDateFormat(
-                    "yyyy-MM-dd-HH-mm-ss-SSS",
-                    Locale.getDefault()
-                ).format(Date())
-            }.jpg"
-        )
-        originalFile.copyTo(safeFile, overwrite = true)
+                resultIntent.flags =
+                    Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+            },
+            buildAndSave = {
+                val extras = activity.intent.extras
+                val sectionCode = extras?.getString("SECTION_CODE").orEmpty()
+                val section = viewModel.userRepository.getSectionData()
+                    .firstOrNull { it.sectionCode == sectionCode }
+                val mrPhone = activity.userPref.accessUserData.first()?.mrPhone.orEmpty()
+                val meterType = session.meterType
 
-        kwhImage = if (safeFile.exists()) addLatLongToImageAtBottom(
-            safeFile.toURI().toString(),
-            latitude!!,
-            longitude!!
-        )
-        else addLatLongToImageAtBottom(originalFile.toURI().toString(), latitude!!, longitude!!)
-
-        Log.i("NEW_PATH", kwhImage.toString())
-
-        val shareFile = File(
-            outputDirectory,
-            "share_kwh${
-                java.text.SimpleDateFormat(
-                    "yyyy-MM-dd-HH-mm-ss-SSS",
-                    Locale.getDefault()
-                ).format(Date())
-            }.jpg"
-        )
-        safeFile.copyTo(shareFile, overwrite = true)
-
-        val imageUri = FileProvider.getUriForFile(
-            context,
-            "com.sujanix.truereadlink.fileprovider",
-            shareFile
-        )
-        val readings = readings
-
-
-        // 1. KWH image index at 0.
-        //val kwh = if (readingType =="KWH") imageUri else dummyImageUri
-        Log.d("KWHHIMGG", kwhImage.toString())
-        val kwhUri = resizeAndStoreImage(context, imageUri)
-        val clipData =
-            ClipData.newUri((activity as MainActivity).contentResolver, "null", kwhUri)
-
-        // at index 1
-
-        var kvahUri = if (resolveStoredImage(kvahImage) != null) {
-            val kvahOriginal = resolveStoredImage(kvahImage)!!
-
-            val kvahSafe = File(
-                outputDirectory,
-                "upload_kvah_${
-                    java.text.SimpleDateFormat(
-                        "yyyy-MM-dd-HH-mm-ss-SSS",
-                        Locale.getDefault()
-                    ).format(Date())
-                }.jpg"
-            )
-            kvahOriginal.copyTo(kvahSafe, overwrite = true)
-
-            kvahImage =
-                if (kvahSafe.exists()) addLatLongToImageAtBottom(
-                    kvahSafe.toURI().toString(),
-                    latitude!!,
-                    longitude!!
-                )  // ⭐ store safe path
-                else addLatLongToImageAtBottom(
-                    kvahOriginal.toURI().toString(),
-                    latitude!!,
-                    longitude!!
+                val meterData = MeterData(
+                    descom = extras?.getString("BOARD_CODE") ?: "N/A",
+                    zone = section?.zone.orEmpty(),
+                    circle = section?.circleName.orEmpty(),
+                    division = section?.divisionName.orEmpty(),
+                    BA_PreviousReadingStatus = kvahMeter?.kwhStatus.orEmpty(),
+                    BA_Bill_DATE = meterType,
+                    BA_Div = section?.divisionCode.orEmpty(),
+                    BA_AgencyID = extras?.getString("AGENCY_ID").orEmpty(),
+                    subDivision = section?.subDivOrTown.orEmpty(),
+                    subDivisionCode = extras?.getString("SUB_DIVISION_CODE").orEmpty(),
+                    section = sectionCode,
+                    mrUnit = extras?.getString("AREA_CODE").orEmpty(),
+                    areaCode = extras?.getString("AREA_CODE").orEmpty(),
+                    billingAgencyName = section?.agencyName.orEmpty(),
+                    billingAgencyType = section?.agencyCode.orEmpty(),
+                    mrId = extras?.getString("METER_READER_ID").orEmpty(),
+                    mrPhone = mrPhone,
+                    consumerAcNo = consumerNo,
+                    consumerName = consumerName,
+                    tariffCategory = extras?.getString("CATEGORY").orEmpty(),
+                    meterNo = meterNo,
+                    meterPhase = extras?.getString("PHASE").orEmpty(),
+                    preReading = prevReading,
+                    preMdReading = "",
+                    prevPfReading = kwhMeter?.abnormalities.orEmpty(),
+                    prevReadingDate = extras?.getString("PREV_READING_DATE").orEmpty(),
+                    latitude = latitude,
+                    longitude = longitude,
+                    presentMeterStatus = status,
+                    abnormality = abnormality,
+                    mrRemark = remarks,
+                    ocrKwhStatus = kwhMeter?.kwhStatus.orEmpty(),
+                    ocrKwhReading = kwhReading,
+                    kwhManualReading = kwhManualReading,
+                    kwhOcrException = kwhMeter?.exceptions.orEmpty(),
+                    kwhImage = kwhImage,
+                    ocrMdStatus = mdMeter?.kwhStatus.orEmpty(),
+                    ocrMdReading = mdReading,
+                    mdManualReading = kvaManual,
+                    mdOcrException = mdMeter?.exceptions.orEmpty(),
+                    mdImage = mdImage,
+                    ocrPfStatus = pfMeter?.kwhStatus.orEmpty(),
+                    presentPf = pfReading,
+                    pfManualReading = pfManualReading,
+                    pfOcrException = pfMeter?.exceptions.orEmpty(),
+                    pfImage = pfImage,
+                    modelVersion = "7.2.13 SB",
+                    phone_maker = Build.MANUFACTURER + Build.MODEL,
+                    androidVersion = Build.VERSION.RELEASE.orEmpty(),
+                    readingDate = readingDate,
+                    cameraResolution = "3.1",
+                    qcRequired = "Yes",
+                    preReadingUnit = extras?.getString("SCAN_TYPE") ?: "KWH",
+                    dtc = kwhMeter?.meterStatus.orEmpty(),
+                    feederName = kwhMeter?.remark.orEmpty(),
+                    consumerAddress = kwhMeter?.evOk.orEmpty(),
+                    consumerPhone = mdMeter?.evOk.orEmpty(),
+                    villageName = pfMeter?.evOk.orEmpty(),
+                    Kvah_Reading = kvahReading,
+                    Kvah_Image = kvahImage,
+                    isSpoof = kwhMeter?.isSpoof ?: false,
+                    eKwh_Image = eKwhImage,
+                    ekwhManualReading = eKwhManualReading,
+                    ocrEKwhReading = eKwhReading,
+                    eKvah_Image = eKvahImage,
+                    eKvahManualReading = eKvahManualReading,
+                    ocrEKvahReading = eKvahReading,
+                    manualKvah = kvahManual,
+                    calculatedKva = calculatedKva,
+                    calculatedKvah = calculatedKvahh
                 )
 
-            val kvahShare = File(
-                outputDirectory,
-                "share_kvah_${
-                    java.text.SimpleDateFormat(
-                        "yyyy-MM-dd-HH-mm-ss-SSS",
-                        Locale.getDefault()
-                    ).format(Date())
-                }.jpg"
-            )
-            kvahSafe.copyTo(kvahShare, overwrite = true)
-
-            val imageUri2 = FileProvider.getUriForFile(
-                context,
-                "com.sujanix.truereadlink.fileprovider",
-                kvahShare
-            )
-            resizeAndStoreImage(context, imageUri2)
-
-
-//                clipData.addItem(ClipData.Item(imageUri2))
-        } else null
-        if (kvahUri != null) {
-            clipData.addItem(ClipData.Item(kvahUri))
-        } else {
-            clipData.addItem(ClipData.Item(null as Uri?))
-        }
-
-
-//            val kvahIm = readings.contains("KVAH")
-//            val kvah = if (kvahIm) imageUri2 else dummyImageUri
-
-        // at index 2
-        ///// temporaray changes ibshar
-
-
-        val mdImages = if (resolveStoredImage(mdImage) != null) {
-            val mdOriginal = resolveStoredImage(mdImage)!!
-            val safeMDFile = File(
-                outputDirectory,
-                "upload_md${
-                    java.text.SimpleDateFormat(
-                        "yyyy-MM-dd-HH-mm-ss-SSS",
-                        Locale.getDefault()
-                    ).format(Date())
-                }.jpg"
-            )
-            mdOriginal.copyTo(safeMDFile, overwrite = true)
-
-            mdImage = if (safeMDFile.exists()) addLatLongToImageAtBottom(
-                safeMDFile.toURI().toString(), latitude!!, longitude!!
-            )
-            else addLatLongToImageAtBottom(
-                mdOriginal.toURI().toString(),
-                latitude!!,
-                longitude!!
-            )
-            Log.i("NEW_PATH", mdImage.toString())
-
-            val shareMDFile = File(
-                outputDirectory,
-                "share_md${
-                    java.text.SimpleDateFormat(
-                        "yyyy-MM-dd-HH-mm-ss-SSS",
-                        Locale.getDefault()
-                    ).format(Date())
-                }.jpg"
-            )
-            safeMDFile.copyTo(shareMDFile, overwrite = true)
-            val mdImage = FileProvider.getUriForFile(
-                context,
-                "com.sujanix.truereadlink.fileprovider",
-                shareMDFile
-            )
-            mdImage
-//                resizeAndStoreImage(requireContext(),mdImage)
-//                clipData.addItem(ClipData.Item(mdImage))
-        } else null
-
-        if (mdImages != null) {
-            clipData.addItem(ClipData.Item(mdImages))
-        } else {
-            clipData.addItem(ClipData.Item(null as Uri?))
-        }
-
-
-        // at index 3
-        val pfImages = if (resolveStoredImage(pfImage) != null) {
-            val pfOriginal = resolveStoredImage(pfImage)!!
-            val safePFFile = File(
-                outputDirectory,
-                "upload_pf${
-                    java.text.SimpleDateFormat(
-                        "yyyy-MM-dd-HH-mm-ss-SSS",
-                        Locale.getDefault()
-                    ).format(Date())
-                }.jpg"
-            )
-            pfOriginal.copyTo(safePFFile, overwrite = true)
-
-            pfImage = if (safePFFile.exists()) addLatLongToImageAtBottom(
-                safePFFile.toURI().toString(), latitude!!, longitude!!
-            )
-            else addLatLongToImageAtBottom(
-                pfOriginal.toURI().toString(),
-                latitude!!,
-                longitude!!
-            )
-            Log.i("NEW_PATH", pfImage.toString())
-
-            val sharePFFile = File(
-                outputDirectory,
-                "share_pf${
-                    java.text.SimpleDateFormat(
-                        "yyyy-MM-dd-HH-mm-ss-SSS",
-                        Locale.getDefault()
-                    ).format(Date())
-                }.jpg"
-            )
-            safePFFile.copyTo(sharePFFile, overwrite = true)
-            val pfImage = FileProvider.getUriForFile(
-                context,
-                "com.sujanix.truereadlink.fileprovider",
-                sharePFFile
-            )
-            pfImage
-//                resizeAndStoreImage(requireContext(),pfImage)
-//                clipData.addItem(ClipData.Item(pfImage))
-        } else null
-        if (pfImages != null) {
-            clipData.addItem(ClipData.Item(pfImages))
-        } else {
-            clipData.addItem(ClipData.Item(null as Uri?))
-        }
-
-
-        resultIntent.clipData = clipData
-
-        resultIntent.flags =
-            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-
-        // ---------------------------------------------------------
-        // RETURN TO CALLING APPLICATION
-        // ---------------------------------------------------------
-
-        if (isSubmitting) return
-        isSubmitting = true
-
-        submitScope.launch {
-            try {
-                withContext(Dispatchers.IO) {
-                    val extras = activity.intent.extras
-                    val sectionCode = extras?.getString("SECTION_CODE").orEmpty()
-                    val section = viewModel.userRepository.getSectionData()
-                        .firstOrNull { it.sectionCode == sectionCode }
-                    val mrPhone = activity.userPref.accessUserData.first()?.mrPhone.orEmpty()
-                    val meterType = session.meterType
-
-                    val meterData = MeterData(
-                        descom = extras?.getString("BOARD_CODE") ?: "N/A",
-                        zone = section?.zone.orEmpty(),
-                        circle = section?.circleName.orEmpty(),
-                        division = section?.divisionName.orEmpty(),
-                        BA_PreviousReadingStatus = kvahMeter?.kwhStatus.orEmpty(),
-                        BA_Bill_DATE = meterType,
-                        BA_Div = section?.divisionCode.orEmpty(),
-                        BA_AgencyID = extras?.getString("AGENCY_ID").orEmpty(),
-                        subDivision = section?.subDivOrTown.orEmpty(),
-                        subDivisionCode = extras?.getString("SUB_DIVISION_CODE").orEmpty(),
-                        section = sectionCode,
-                        mrUnit = extras?.getString("AREA_CODE").orEmpty(),
-                        areaCode = extras?.getString("AREA_CODE").orEmpty(),
-                        billingAgencyName = section?.agencyName.orEmpty(),
-                        billingAgencyType = section?.agencyCode.orEmpty(),
-                        mrId = extras?.getString("METER_READER_ID").orEmpty(),
-                        mrPhone = mrPhone,
-                        consumerAcNo = consumerNo,
-                        consumerName = consumerName,
-                        tariffCategory = extras?.getString("CATEGORY").orEmpty(),
-                        meterNo = meterNo,
-                        meterPhase = extras?.getString("PHASE").orEmpty(),
-                        preReading = prevReading,
-                        preMdReading = "",
-                        prevPfReading = kwhMeter?.abnormalities.orEmpty(),
-                        prevReadingDate = extras?.getString("PREV_READING_DATE").orEmpty(),
-                        latitude = latitude,
-                        longitude = longitude,
-                        presentMeterStatus = status,
-                        abnormality = abnormality,
-                        mrRemark = remarks,
-                        ocrKwhStatus = kwhMeter?.kwhStatus.orEmpty(),
-                        ocrKwhReading = kwhReading,
-                        kwhManualReading = kwhManualReading,
-                        kwhOcrException = kwhMeter?.exceptions.orEmpty(),
-                        kwhImage = kwhImage,
-                        ocrMdStatus = mdMeter?.kwhStatus.orEmpty(),
-                        ocrMdReading = mdReading,
-                        mdManualReading = kvaManual,
-                        mdOcrException = mdMeter?.exceptions.orEmpty(),
-                        mdImage = mdImage,
-                        ocrPfStatus = pfMeter?.kwhStatus.orEmpty(),
-                        presentPf = pfReading,
-                        pfManualReading = pfManualReading,
-                        pfOcrException = pfMeter?.exceptions.orEmpty(),
-                        pfImage = pfImage,
-                        modelVersion = "7.2.13 SB",
-                        phone_maker = Build.MANUFACTURER + Build.MODEL,
-                        androidVersion = Build.VERSION.RELEASE.orEmpty(),
-                        readingDate = readingDate,
-                        cameraResolution = "3.1",
-                        qcRequired = "Yes",
-                        preReadingUnit = extras?.getString("SCAN_TYPE") ?: "KWH",
-                        dtc = kwhMeter?.meterStatus.orEmpty(),
-                        feederName = kwhMeter?.remark.orEmpty(),
-                        consumerAddress = kwhMeter?.evOk.orEmpty(),
-                        consumerPhone = mdMeter?.evOk.orEmpty(),
-                        villageName = pfMeter?.evOk.orEmpty(),
-                        Kvah_Reading = kvahReading,
-                        Kvah_Image = kvahImage,
-                        isSpoof = kwhMeter?.isSpoof ?: false,
-                        eKwh_Image = eKwhImage,
-                        ekwhManualReading = eKwhManualReading,
-                        ocrEKwhReading = eKwhReading,
-                        eKvah_Image = eKvahImage,
-                        eKvahManualReading = eKvahManualReading,
-                        ocrEKvahReading = eKvahReading,
-                        manualKvah = kvahManual,
-                        calculatedKva = calculatedKva,
-                        calculatedKvah = calculatedKvahh
-                    )
-
-                    viewModel.saveSummaryAndSync(meterData, consumerNo)
-                }
-
+                viewModel.saveSummaryAndSync(meterData, consumerNo)
+            },
+            onDone = {
                 activity.setResult(Activity.RESULT_OK, resultIntent)
                 activity.finish()
-            } catch (e: Exception) {
-                Log.e("SUMMARY_SUBMIT", "Failed to save or sync summary", e)
-                isSubmitting = false
+            },
+            onError = {
+                Toast.makeText(context, "Could not submit. Please try again.", Toast.LENGTH_LONG).show()
             }
-        }
+        )
     }
 
     Scaffold(
