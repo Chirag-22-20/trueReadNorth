@@ -11,7 +11,6 @@ import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.capture.ReadingArgs
 import com.sujanix.truereadlink.ui.capture.ReadingCaptureScreen
 import com.sujanix.truereadlink.ui.capture.ReadingParameters
-import com.sujanix.truereadlink.ui.screens.PfScreen
 import com.sujanix.truereadlink.ui.screens.SummaryScreen
 
 /** Consumer details for the reading screens, from the billing app's intent (same values as before). */
@@ -88,13 +87,10 @@ fun MainNavigation() {
 
         composable("pf?previousStatus={previousStatus}") { backStackEntry ->
 
-            PfScreen(
+            ReadingCaptureScreen(
                 navController = navController,
-                consumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: "",
-                category = activity.intent.extras?.getString("CATEGORY") ?: "",
-                contractedLoad = activity.intent.extras?.getDouble("CONTRACTED_LOAD").toString() ?: "0",
-                reqReadingValues = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList(),
-                previousStatus = backStackEntry.arguments?.getString("previousStatus").orEmpty()
+                parameter = ReadingParameters.PF,
+                args = activity.readingArgs(backStackEntry.arguments?.getString("previousStatus").orEmpty())
             )
         }
 
