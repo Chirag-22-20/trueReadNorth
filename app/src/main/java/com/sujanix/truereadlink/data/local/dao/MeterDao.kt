@@ -127,7 +127,7 @@ interface MeterDao {
      * @param path The path to the MD image.
      * @param consumerNo The consumer account number.
      */
-    @Query("UPDATE meter_table SET kwh_image = :path WHERE consumer_ac_no = :consumerNo")
+    @Query("UPDATE meter_table SET md_image = :path WHERE consumer_ac_no = :consumerNo")
     suspend fun updateMdImagePath(path: String, consumerNo: String)
 
     /**
@@ -136,7 +136,7 @@ interface MeterDao {
      * @param path The path to the PF image.
      * @param consumerNo The consumer account number.
      */
-    @Query("UPDATE meter_table SET kwh_image = :path WHERE consumer_ac_no = :consumerNo")
+    @Query("UPDATE meter_table SET pf_image = :path WHERE consumer_ac_no = :consumerNo")
     suspend fun updatePfImagePath(path: String, consumerNo: String)
 
     /**
@@ -296,5 +296,9 @@ interface MeterDao {
 
     @Query("SELECT * FROM meter_table WHERE reading_date < :cutoffTimestamp")
     suspend fun getOldData(cutoffTimestamp: Long): List<MeterData>
+
+    /** Old records that the server already has; only these are safe to delete. */
+    @Query("SELECT * FROM meter_table WHERE reading_date < :cutoffTimestamp AND isPushed = 1")
+    suspend fun getOldPushedData(cutoffTimestamp: Long): List<MeterData>
 
 }

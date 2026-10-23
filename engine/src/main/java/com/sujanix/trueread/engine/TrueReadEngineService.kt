@@ -2,27 +2,69 @@ package com.sujanix.trueread.engine
 
 import android.app.Service
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Binder
 import android.os.IBinder
+import android.os.Process
 import android.util.Log
+import java.util.concurrent.ConcurrentHashMap
 
-/** Android IPC boundary. Inference and model lifecycle live in [EngineRuntime]. */
+/**
+ * Android IPC boundary. Inference and model lifecycle live in [EngineRuntime].
+ *
+ * The service is exported so TrueReadLink can bind to it, but it used to answer *any* app on
+ * the device — including opening arbitrary content URIs the Engine can read. Every call is now
+ * checked: the caller must be TrueReadLink, signed with the same certificate as this Engine.
+ */
 class TrueReadEngineService : Service() {
     private lateinit var runtime: EngineRuntime
 
+    /** uid -> verdict; a uid's package and signature cannot change while it is running. */
+    private val callerVerdicts = ConcurrentHashMap<Int, Boolean>()
+
     private val binder = object : ITrueReadEngine.Stub() {
-        override fun healthCheck(): String = runtime.healthCheck()
+        override fun healthCheck(): String {
+            enforceTrustedCaller()
+            return runtime.healthCheck()
+        }
 
-        override fun processReading(imagePath: String): String =
-            runtime.processReading(imagePath)
+        override fun processReading(imagePath: String): String {
+            enforceTrustedCaller()
+            return runtime.processReading(imagePath)
+        }
 
-        override fun processReadingV2(imagePath: String): String =
-            runtime.processReadingV2(imagePath)
+        override fun processReadingV2(imagePath: String): String {
+            enforceTrustedCaller()
+            return runtime.processReadingV2(imagePath)
+        }
 
-        override fun classifyImage(imagePath: String): Boolean =
-            runtime.classifyImage(imagePath)
+        override fun classifyImage(imagePath: String): Boolean {
+            enforceTrustedCaller()
+            return runtime.classifyImage(imagePath)
+        }
 
-        override fun checkMeterDirty(imagePath: String): Boolean =
-            runtime.checkMeterDirty(imagePath)
+        override fun checkMeterDirty(imagePath: String): Boolean {
+            enforceTrustedCaller()
+            return runtime.checkMeterDirty(imagePath)
+        }
+    }
+
+    private fun enforceTrustedCaller() {
+        val uid = Binder.getCallingUid()
+        if (uid == Process.myUid()) return
+        val trusted = callerVerdicts.getOrPut(uid) { isTrustedClient(uid) }
+        if (!trusted) {
+            Log.w(TAG, "Rejected Engine call from uid $uid")
+            throw SecurityException("Caller is not authorised to use TrueRead Engine")
+        }
+    }
+
+    private fun isTrustedClient(uid: Int): Boolean {
+        val pm = packageManager
+        val packages = pm.getPackagesForUid(uid).orEmpty()
+        if (TRUSTED_CLIENT !in packages) return false
+        // Same signing certificate as the Engine: the same developer key signs both APKs.
+        return pm.checkSignatures(uid, Process.myUid()) == PackageManager.SIGNATURE_MATCH
     }
 
     override fun onCreate() {
@@ -50,5 +92,6 @@ class TrueReadEngineService : Service() {
 
     companion object {
         private const val TAG = "TrueReadEngineService"
+        private const val TRUSTED_CLIENT = "com.sujanix.truereadlink"
     }
 }

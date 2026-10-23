@@ -47,21 +47,26 @@ class ScheduledWorker(appContext: Context, workerParams: WorkerParameters) :
     override fun doWork(): Result {
         Log.d(TAG, "Work START")
 
-        // Get Notification Data
-        val title = inputData.getString(NOTIFICATION_TITLE)
-        val message = inputData.getString(NOTIFICATION_MESSAGE)
-        val image = inputData.getString(NOTIFICATION_IMAGE)
+        // A push without a title/message used to crash this worker with a NullPointerException.
+        val title = inputData.getString(NOTIFICATION_TITLE).orEmpty()
+        val message = inputData.getString(NOTIFICATION_MESSAGE).orEmpty()
+        val image = inputData.getString(NOTIFICATION_IMAGE).orEmpty()
+        if (title.isBlank() && message.isBlank()) {
+            Log.w(TAG, "Ignoring empty notification")
+            return Result.success()
+        }
 
         // Inserting the notification data into the database
         CoroutineScope(job).launch {
-            serviceRepository.insertNotification(title!!, message!!, image!!)
+            runCatching { serviceRepository.insertNotification(title, message, image) }
+                .onFailure { Log.e(TAG, "Failed to store notification", it) }
         }
 
         // Display the notification
-        if (image != "") {
-            NotificationWithImageUtil(applicationContext).showNotification(title!!, message!!, image!!)
+        if (image.isNotBlank()) {
+            NotificationWithImageUtil(applicationContext).showNotification(title, message, image)
         } else {
-            NotificationUtil(applicationContext).showNotification(title!!, message!!)
+            NotificationUtil(applicationContext).showNotification(title, message)
         }
 
         Log.d(TAG, "Work DONE")

@@ -1,6 +1,8 @@
 package com.sujanix.truereadlink.worker
 
 import android.content.Context
+import android.net.Uri
+import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -13,6 +15,12 @@ import dagger.assisted.AssistedInject
 import java.io.File
 import java.util.concurrent.TimeUnit
 
+/**
+ * Deletes readings (and their photos) older than 60 days **that have reached the server**.
+ *
+ * It used to delete every old record, so a reading that never synced (offline device, server
+ * rejection, failed image upload) was silently destroyed after 60 days.
+ */
 @HiltWorker
 class CleanupWorker @AssistedInject constructor(
     @Assisted context: Context,
@@ -21,39 +29,28 @@ class CleanupWorker @AssistedInject constructor(
 ) : CoroutineWorker(context, workerParams) {
 
     override suspend fun doWork(): Result {
-        // Get the timestamp for 60 days ago
-        val cutoffTimestamp = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(60)
-        // Get all the data older than 60 days
-        val oldDataList = repository.getOldData(cutoffTimestamp)
-
-        oldDataList.forEach { meterData ->
-            // Delete the image files
-            val readingImg = File(meterData.kwhImage)
-            if (readingImg.exists()) {
-                readingImg.delete()
-            }
-
-            if(meterData.mdImage != "") {
-                val mdImg = File(meterData.mdImage)
-                if (mdImg.exists()) {
-                    mdImg.delete()
-                }
-            }
-
-            if(meterData.pfImage != "") {
-                val pfImg = File(meterData.pfImage)
-                if (pfImg.exists()) {
-                    pfImg.delete()
-                }
-            }
-
+        val cutoff = System.currentTimeMillis() - TimeUnit.DAYS.toMillis(RETENTION_DAYS)
+        val old = repository.getOldPushedData(cutoff)
+        old.forEach { meterData ->
+            listOf(
+                meterData.kwhImage, meterData.mdImage, meterData.pfImage,
+                meterData.Kvah_Image, meterData.eKwh_Image, meterData.eKvah_Image
+            ).forEach(::deleteLocalImage)
             repository.delete(meterData)
         }
-
+        Log.d(TAG, "Removed ${old.size} synced readings older than $RETENTION_DAYS days")
         return Result.success()
     }
 
+    private fun deleteLocalImage(path: String) {
+        if (path.isBlank() || path.startsWith("http")) return
+        val file = if (path.startsWith("file:")) Uri.parse(path).path?.let(::File) else File(path)
+        if (file?.isFile == true) file.delete()
+    }
+
     companion object {
+        private const val TAG = "CleanupWorker"
+        private const val RETENTION_DAYS = 60L
 
         fun scheduleCleanupWorker(context: Context) {
             val cleanupWorkRequest = PeriodicWorkRequestBuilder<CleanupWorker>(1, TimeUnit.DAYS)

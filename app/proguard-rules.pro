@@ -1,23 +1,34 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# TrueReadLink release (R8) rules.
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Readable crash reports in Crashlytics.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Gson serialises these by reflection; renaming or stripping fields breaks the server contract.
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
+-keep class com.sujanix.truereadlink.data.model.** { *; }
+-keep class com.sujanix.truereadlink.data.remote.request.** { *; }
+-keep class com.sujanix.truereadlink.data.remote.response.** { *; }
+-keep class com.sujanix.truereadlink.data.local.entity.** { *; }
+-keepclassmembers,allowobfuscation class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
+-keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Retrofit interfaces and suspend signatures.
+-keep,allowobfuscation interface com.sujanix.truereadlink.data.remote.UserApi
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
 
--keep class com.sujanix.truereadlink.data.model.*
+# AIDL contract with the separately installed Engine APK (descriptor strings must match).
+-keep class com.sujanix.trueread.engine.ITrueReadEngine { *; }
+-keep class com.sujanix.trueread.engine.ITrueReadEngine$* { *; }
+
+# AWS SDK uses reflection for its config and transfer service.
+-keep class com.amazonaws.** { *; }
+-dontwarn com.amazonaws.**
+
+# OkHttp optional TLS providers that are not packaged on Android.
+-dontwarn org.bouncycastle.jsse.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**

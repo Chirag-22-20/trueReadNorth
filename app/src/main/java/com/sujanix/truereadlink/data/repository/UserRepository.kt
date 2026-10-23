@@ -69,6 +69,10 @@ import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.sujanix.truereadlink.data.remote.S3Uploader
+import com.sujanix.truereadlink.data.remote.response.ErrorConsumer
 
 /**
  * Repository for managing user-related operations and interacting with AWS S3 and local databases.
@@ -88,37 +92,17 @@ class UserRepository @Inject constructor(
     private val api: UserApi,
     private val meterDao: MeterDao,
     @ApplicationContext private val context: Context,
-    private val preferences: UserPreferences
+    private val preferences: UserPreferences,
+    private val s3Uploader: S3Uploader
 ) : BaseRepository() {
 
     private val TAG: String = "UserRepository"
 
-    /**
-     * Region of the AWS S3 bucket.
-     */
-    private val region = Region.getRegion(Regions.US_EAST_1)
+    private companion object {
+        const val TWO_HOURS_MS = 2 * 60 * 60 * 1000L
+        const val IMAGE_NOT_FOUND = "Image not found in phone"
+    }
 
-    /**
-     * AWS credentials provider for the S3 client.
-     */
-    private val credentials = BasicAWSCredentials(
-        Constants.ACCESS_KEY,
-        Constants.SECRET_KEY
-    )
-
-    /**
-     * AWS credentials provider for the S3 client.
-     */
-    private val provider = StaticCredentialsProvider(credentials)
-
-    /**
-     * Amazon S3 client for handling image uploads.
-     */
-    private val s3Client = AmazonS3Client(provider, region)
-
-    val calendar = Calendar.getInstance()
-    val sdf = SimpleDateFormat("MMMM-yyyy")
-    val readingMonth = sdf.format(calendar.time)
     var meterData: MeterData? = null
 
     /**
@@ -177,217 +161,131 @@ class UserRepository @Inject constructor(
      */
     suspend fun deleteAll() = meterDao.deleteAll()
 
+    /** Serialises sync runs: the worker, the summary screen and the billing observer can all trigger one. */
+    private val syncMutex = Mutex()
+
     /**
-     * Synchronizes meter data with the server and handles data upload in bulk.
+     * Pushes un-synced readings to the server in batches.
      *
-     * @param backGroundSync Boolean indicating if the sync is running in the background.
-     * @return A [Resource] representing the result of the sync operation.
+     * Foreground rule (unchanged): a batch is only sent once at least `batchSize` readings are
+     * pending or one is older than two hours. Background syncs always send.
+     *
+     * What changed:
+     *  - A reading is sent only after every one of its images is confirmed in S3; otherwise it
+     *    stays pending for the next run (images were previously "uploaded" fire-and-forget).
+     *  - Only consumers the server accepted are marked pushed. The old check
+     *    `failed_consumers.any { it != data }` marked every record pushed as soon as the server
+     *    reported two or more failures.
+     *  - Each record is tried once per run, so a record the server keeps rejecting can no longer
+     *    make the sync recurse forever.
+     *  - The returned [Resource] reflects what happened (it used to always say "pushed"), and the
+     *    data layer no longer shows Toasts (the background worker used to pop them too).
      */
-    @SuppressLint("SimpleDateFormat")
-    suspend fun syncBulkData(backGroundSync: Boolean = false): Resource<AddConsumerResponse> {
-        Log.d("Repo", "background function")
-//        val billingList = getBillingData()
-        val listALl = getMeterData().filter { !it.isPushed }
-        if (listALl.isEmpty() && !backGroundSync) {
-            return Resource.Success(
+    suspend fun syncBulkData(backGroundSync: Boolean = false): Resource<AddConsumerResponse> =
+        syncMutex.withLock {
+            val batchSize = getDataUploadBatchSize().coerceAtLeast(1)
+            val attempted = HashSet<String>()
+            val failed = mutableListOf<ErrorConsumer>()
+            var pushed = 0
+
+            while (true) {
+                val pending = getMeterData().filter { !it.isPushed && it.consumerAcNo !in attempted }
+                if (pending.isEmpty()) break
+                if (!backGroundSync && pending.size < batchSize &&
+                    pending.none { isOlderThan(it, TWO_HOURS_MS) }
+                ) break
+
+                val batch = pending.take(batchSize)
+                attempted += batch.map { it.consumerAcNo }
+
+                val prepared = prepareBatch(batch)
+                val preparedIds = prepared.map { it.consumerAcNo }.toSet()
+                batch.filter { it.consumerAcNo !in preparedIds }.forEach {
+                    failed += ErrorConsumer(it.consumerAcNo, "Image upload failed; will retry")
+                }
+                if (prepared.isEmpty()) continue
+
+                when (val response = safeApiCall { api.uploadBulkConsumer(prepared.map { it.toMeterDataRemote() }) }) {
+                    is Resource.Success -> {
+                        val body = response.value
+                        if (body.status == "true") {
+                            prepared.forEach { meterDao.dataPushed(true, it.consumerAcNo); pushed++ }
+                        } else {
+                            val rejected = body.failed_consumers.map { it.consumer_ac_no }.toSet()
+                            if (rejected.isEmpty()) {
+                                // Server said "failed" without naming records: keep the whole batch pending.
+                                prepared.forEach { failed += ErrorConsumer(it.consumerAcNo, body.message) }
+                            } else {
+                                prepared.filter { it.consumerAcNo !in rejected }.forEach {
+                                    meterDao.dataPushed(true, it.consumerAcNo); pushed++
+                                }
+                                failed += body.failed_consumers
+                            }
+                        }
+                    }
+                    // Network or server down: stop here, everything not yet pushed stays pending.
+                    is Resource.Failure -> {
+                        Log.w(TAG, "Bulk upload failed after pushing $pushed: ${response.message}")
+                        return@withLock response
+                    }
+                    Resource.Loading -> Unit
+                }
+            }
+
+            Log.i(TAG, "Sync finished: pushed=$pushed failed=${failed.size}")
+            Resource.Success(
                 AddConsumerResponse(
-                    status = "true",
-                    message = "pushed",
+                    status = if (failed.isEmpty()) "true" else "false",
+                    message = "pushed=$pushed failed=${failed.size}",
+                    failed_consumers = failed,
                     version = ""
                 )
             )
         }
 
-        val batchSize = getDataUploadBatchSize()
-        val twoHours = 2 * 60 * 60 * 1000L
-        val oneMint =  60 * 1000L
-        val currentTime = System.currentTimeMillis()
-        val hasRecordOlderThanTwoHours = listALl.any { data ->
+    /** Number of readings saved on this device that have not reached the server yet. */
+    suspend fun pendingCount(): Int = getMeterData().count { !it.isPushed }
 
-            val readingDate = data.readingDate
-                .toString()
-                .toLongOrNull()
-
-            readingDate != null &&
-                    currentTime - readingDate >= twoHours
-        }
-        if (listALl.size < batchSize && !hasRecordOlderThanTwoHours) {
-
-            if (!backGroundSync) {
-                return Resource.Success(
-                    AddConsumerResponse(
-                        status = "true",
-                        message = "pushed",
-                        version = ""
-                    )
-                )
-            }
-        }
-        val listAllRemote = listALl.take(batchSize)
-        val response = uploadBulkConsumer(listAllRemote)
-        when (response) {
-            is Resource.Success -> {
-                if (response.value.status == "true") {
-                    listAllRemote.forEach {
-                        meterDao.dataPushed(true, it.consumerAcNo)
-                    }
-                } else {
-                    Handler(Looper.getMainLooper()).post {
-                        // write your code here
-                        Toast.makeText(
-                            context,
-                            "Failed to push data", Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    try {
-                        listAllRemote.forEach { data ->
-                            if (response.value.failed_consumers.any { it.consumer_ac_no != data.consumerAcNo }) {
-                                meterDao.dataPushed(true, data.consumerAcNo)
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.d("FATAL", "syncBulkData: $e")
-                    }
-                }
-                syncBulkData()
-            }
-
-            is Resource.Failure -> {
-                Handler(Looper.getMainLooper()).post {
-                    // write your code here
-                    Toast.makeText(
-                        context,
-                        "Failed to push data",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                    Toast.makeText(
-                        context,
-                        "Please check your internet connection",
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-
-            Resource.Loading -> {
-                Handler(Looper.getMainLooper()).post {
-                    // write your code here
-                    Toast.makeText(
-                        context,
-                        "pushing data to server...",
-                        Toast.LENGTH_SHORT
-                    )
-                        .show()
-                }
-            }
-        }
-        return Resource.Success(
-            AddConsumerResponse(
-                status = "true",
-                message = "pushed",
-                version = ""
-            )
-        )
+    private fun isOlderThan(data: MeterData, ageMs: Long): Boolean {
+        val readingDate = data.readingDate.toString().toLongOrNull() ?: return false
+        return System.currentTimeMillis() - readingDate >= ageMs
     }
 
-    /**
-     * Uploads a list of meter data to the server.
-     *
-     * @param allConsumerData The list of meter data to be uploaded.
-     * @return A [Resource] representing the result of the upload operation.
-     */
-
-    private suspend fun uploadBulkConsumer(allConsumerData: List<MeterData>): Resource<AddConsumerResponse> {
-
-        val listAllRemote = allConsumerData.map { data ->
-            val path = "Image not found in phone"
-            Log.d("RMMFF" , data.ocrKwhReading+" " + data.kwhManualReading)
-            val ocrReadingDetails = if (data.ocrKwhReading != "") {
-
-                analyseReading(
-                    data.ocrKwhReading,
-                    data.kwhManualReading,
-                    data.kwhOcrException
-                )
-
-            } else {
-                Pair("", "")
-            }
-
-            val ocrMdDetails = if (data.ocrMdReading != "") {
-                analyseReading(
-                    data.ocrMdReading,
-                    data.mdManualReading,
-                    data.mdOcrException
-                )
-            } else {
-                Pair("", "")
-            }
-            val ocrPfDetails = if (data.presentPf != "") {
-                analyseReading(data.presentPf, data.pfManualReading, data.mdOcrException)
-            } else {
-                Pair("", "")
-            }
-
-            val abnormality =
-                if (data.kwhManualReading != "") "Everything is Ok" else data.abnormality
-
-            //TODO: check reading date in database after pushing data
-            data.apply {
-                ocrKwhStatus = ocrReadingDetails.first
-                kwhOcrException = ocrReadingDetails.second
-
-                ocrMdStatus = ocrMdDetails.first
-                mdOcrException = ocrMdDetails.second
-
-                ocrPfStatus = ocrPfDetails.first
-                pfOcrException = ocrPfDetails.second
-
-                this.abnormality = abnormality
-
-                presentMeterStatus =
-                    if (abnormality == "Everything is Ok") "Ok"
-                    else presentMeterStatus
-            }
-        }
-
-        val finalData: List<MeterData>  = processData(listAllRemote)
-        val remoteData = finalData.map { data ->
-            data.toMeterDataRemote()
-        }
-
-        return safeApiCall {
-            api.uploadBulkConsumer(remoteData)
-        }
-
-    }
-
-    /**
-     * Processes a batch of meter data, including image uploads.
-     *
-     * @param batch The list of meter data to be processed.
-     * @return A list of [MeterDataRemote] representing the processed data.
-     */
-
-//    private suspend fun processDataBatch(batch: List<MeterData>): List<MeterDataRemote> = coroutineScope {
-//        batch.map { data ->
-//            async {
-//                val updatedData = uploadImages(data)
-////                meterDao.updateMdImagePath(updatedData.mdImage, updatedData.consumerAcNo)
-////                meterDao.updatePfImagePath(updatedData.pfImage, updatedData.consumerAcNo)
-////                meterDao.updateKwhImagePath(updatedData.kwhImage, updatedData.consumerAcNo)
-//                updatedData.toMeterDataRemote()
-//            }
-//        }.awaitAll()
-//    }
-
-    private suspend fun processData(
-        batch: List<MeterData>
-    ): List<MeterData> = coroutineScope {
+    /** Prepares each record (OCR status + images in S3). Records that cannot be prepared are skipped this run. */
+    private suspend fun prepareBatch(batch: List<MeterData>): List<MeterData> = coroutineScope {
         batch.map { data ->
             async {
-                uploadImages(data)
+                runCatching { prepareRecord(data) }
+                    .onFailure { Log.w(TAG, "Not sending ${data.consumerAcNo} this run", it) }
+                    .getOrNull()
             }
-        }.awaitAll()
+        }.awaitAll().filterNotNull()
+    }
+
+    private suspend fun prepareRecord(data: MeterData): MeterData {
+        val kwh = if (data.ocrKwhReading != "") {
+            analyseReading(data.ocrKwhReading, data.kwhManualReading, data.kwhOcrException)
+        } else "" to ""
+        val md = if (data.ocrMdReading != "") {
+            analyseReading(data.ocrMdReading, data.mdManualReading, data.mdOcrException)
+        } else "" to ""
+        // PF used to be analysed with the MD exception field.
+        val pf = if (data.presentPf != "") {
+            analyseReading(data.presentPf, data.pfManualReading, data.pfOcrException)
+        } else "" to ""
+        val abnormality = if (data.kwhManualReading != "") "Everything is Ok" else data.abnormality
+
+        data.apply {
+            ocrKwhStatus = kwh.first
+            kwhOcrException = kwh.second
+            ocrMdStatus = md.first
+            mdOcrException = md.second
+            ocrPfStatus = pf.first
+            pfOcrException = pf.second
+            this.abnormality = abnormality
+            presentMeterStatus = if (abnormality == "Everything is Ok") "Ok" else presentMeterStatus
+        }
+        return uploadImages(data)
     }
 
     suspend fun getMrSubdiv(
@@ -403,116 +301,48 @@ class UserRepository @Inject constructor(
         }
     }
 
-//    private suspend fun processDataForS3(
-//        batch: List<MeterData>
-//    ): List<MeterData> = coroutineScope {
-//
-//        batch.map { data ->
-//            async {
-//                uploadImages(data)
-//            }
-//        }.awaitAll()
-//    }
-
     /**
-     * Uploads images associated with the meter data to AWS S3.
-     *
-     * @param data The meter data containing image paths.
-     * @return The updated meter data with image URLs.
+     * Uploads every image of [data] and returns a copy whose image fields hold the S3 URLs.
+     * Throws if an existing image fails to upload, so the record is not sent with a dead link.
+     * A file that no longer exists on the phone is reported as before ("Image not found in phone").
      */
-
     private suspend fun uploadImages(data: MeterData): MeterData = coroutineScope {
-        val path = "Image not found in phone"
+        val folder = "${S3Uploader.METER_IMAGE_BUCKET}/${S3Uploader.readingMonthFolder()}/${data.section}"
 
-        suspend fun uploadImageIfExists(
-            imagePath: String,
-            section: String
-        ): String {
-
-//            FileLogger.logFileState("UPLOAD_ORIGINAL", imagePath)
-
-            if (imagePath.isBlank()) {
-                return ""
+        suspend fun uploadImageIfExists(imagePath: String): String {
+            if (imagePath.isBlank()) return ""
+            var tempCopy: File? = null
+            val file = when {
+                imagePath.startsWith("file:") -> File(imagePath.removePrefix("file:"))
+                imagePath.startsWith("content://") -> getSafeFile(imagePath).also { tempCopy = it }
+                else -> File(imagePath)
             }
-
+            if (file == null || !file.isFile) {
+                Log.w(TAG, "Image missing on device for ${data.consumerAcNo}: $imagePath")
+                return IMAGE_NOT_FOUND
+            }
             return try {
-
-                val actualPath = when {
-                    imagePath.startsWith("file:") -> {
-                        imagePath.removePrefix("file:")
-                    }
-
-                    imagePath.startsWith("content://") -> {
-                        val safeFile = getSafeFile(imagePath)
-                        safeFile?.absolutePath ?: ""
-                    }
-
-                    else -> imagePath
-                }
-
-                val originalFile = File(actualPath)
-
-                Log.d(
-                    "UPLOAD_CHECK", """
-            section = $section
-            imagePath = $imagePath
-            actualPath = $actualPath
-            exists = ${originalFile.isFile}
-            size = ${originalFile.length()}
-            lastModified = ${originalFile.lastModified()}
-            canonicalPath = ${runCatching { originalFile.canonicalPath }.getOrDefault("<unavailable>")}
-        """.trimIndent()
-                )
-                val mrId = meterDao.getMrID()
-
-//                uploadLogsToServer(
-//                    "7.2.13_SBFG ${
-//                        SimpleDateFormat(
-//                            "yyyy-MM-dd-HH-mm-ss",
-//                            Locale.getDefault()
-//                        ).format(Date())
-//                    } : $imagePath, $actualPath, ${originalFile.exists()},  LAST_MODIFIED: ${
-//                        Date(
-//                            File(imagePath.removePrefix("file:")).lastModified()
-//                        )
-//                    }\n" +
-//                            "        DIR_CONTENTS: ${
-//                                File(imagePath.removePrefix("file:")).parentFile?.listFiles()
-//                                    ?.map { it.name }
-//                            }", mrId)
-                if (originalFile.exists()) {
-
-                    uploadImageToS3(originalFile, section, null)
-
-                } else {
-                    "Image not found in phone"
-                }
-
-            } catch (e: Exception) {
-
-                Log.e("UPLOAD_ERROR", e.stackTraceToString())
-
-                "Image not found in phone"
+                s3Uploader.upload(folder, file)
+            } finally {
+                tempCopy?.delete() // content:// images are copied to a temp file; don't leak it
             }
         }
 
-        val newMdImage = async { uploadImageIfExists(data.mdImage, data.section) }
-        val newPfImage = async { uploadImageIfExists(data.pfImage, data.section) }
-        val newKwhImage = async { uploadImageIfExists(data.kwhImage, data.section) }
-        val newKvahImage = async { uploadImageIfExists(data.Kvah_Image, data.section) }
-        val newEKwhImage = async { uploadImageIfExists(data.eKwh_Image, data.section) }
-        val newEKvahImage = async { uploadImageIfExists(data.eKvah_Image, data.section)}
+        val newMdImage = async { uploadImageIfExists(data.mdImage) }
+        val newPfImage = async { uploadImageIfExists(data.pfImage) }
+        val newKwhImage = async { uploadImageIfExists(data.kwhImage) }
+        val newKvahImage = async { uploadImageIfExists(data.Kvah_Image) }
+        val newEKwhImage = async { uploadImageIfExists(data.eKwh_Image) }
+        val newEKvahImage = async { uploadImageIfExists(data.eKvah_Image) }
 
-        val newMeterData = data.copy().apply {
+        data.copy().apply {
             mdImage = newMdImage.await()
             pfImage = newPfImage.await()
             kwhImage = newKwhImage.await()
             Kvah_Image = newKvahImage.await()
             eKwh_Image = newEKwhImage.await()
             eKvah_Image = newEKvahImage.await()
-
         }
-        newMeterData
     }
 
 
@@ -653,73 +483,16 @@ class UserRepository @Inject constructor(
         return today == lastDayOfMonthDateGivenDate.toString()
     }
 
-    /**
-     * Uploads an image file to AWS S3.
-     *
-     * @param file The image file to be uploaded.
-     * @param section The section name to be used in the S3 path.
-     * @param onUpload Callback to be invoked upon successful upload.
-     * @return The URL of the uploaded image.
-     */
-    suspend fun uploadImageToS3(
-        file: File,
-        section: String,
-        onUpload: (suspend (imgUrl: String) -> Unit)?
-    ): String {
-
-        val transferUtility = TransferUtility.builder()
-            .context(context)
-            .s3Client(AmazonS3Client(provider, region))
-            .awsConfiguration(AWSConfiguration(context))
-            .build()
-
-        val listener = object : TransferListener {
-            override fun onProgressChanged(id: Int, curr: Long, tot: Long) {}
-            override fun onStateChanged(id: Int, state: TransferState?) {
-                when (state) {
-                    TransferState.COMPLETED -> {
-                        Log.i("Demo", "Upload succeeded.")
-
-                        CoroutineScope(Dispatchers.IO).launch {
-                            if (onUpload != null) {
-                                onUpload(
-                                    s3Client.getResourceUrl(
-                                        "sujanix/meter-images/$readingMonth/$section",
-                        //                                    "truereadlink-bucket/meter-images",
-                                        file.name
-                                    )
-                                )
-                            }
-                        }
-                    }
-                    TransferState.FAILED -> { /* handle err */
-                        Log.d("FATAL", "onStateChanged: FAILED")
-//                        throw Exception("Unable to upload image")
-                    }
-                    else -> { /* handle cases... */
-                        Log.d("FATAL", "onStateChanged: Unknown error occurred! $state")
-//                        throw Exception("Unknown error occurred!")
-                    }
-                }
-            }
-
-            override fun onError(id: Int, ex: Exception?) { /* handle err */
-                Log.d("FATAL", "onError: ${ex?.message}")
-            }
-        }
-
-        transferUtility.upload(
-            "sujanix/meter-images/$readingMonth/$section",
-            file.name,
-            file
-        )
-            .setTransferListener(listener)
-
-        return s3Client.getResourceUrl(
-            "sujanix/meter-images/$readingMonth/$section",
-            file.name
-        )
+    /** Uploads the meter reader's profile photo; returns the URL format the server expects. */
+    suspend fun uploadReaderPhoto(file: File): String {
+        s3Uploader.upload(S3Uploader.READER_PHOTO_BUCKET, file)
+        return "https://truereadlink-bucket.s3.us-east-1.amazonaws.com/meter-reader-images/${file.name}"
     }
+
+    /** Uploads one meter image and returns its URL once S3 confirms it. Throws on failure. */
+    suspend fun uploadImageToS3(file: File, section: String): String =
+        s3Uploader.upload("${S3Uploader.METER_IMAGE_BUCKET}/${S3Uploader.readingMonthFolder()}/$section", file)
+
     /**
      * Updates the push status of the meter data in the local database.
      *
@@ -802,18 +575,14 @@ class UserRepository @Inject constructor(
     /**
      * Retrieves billing data from a content provider and updates the local database.
      */
-    suspend fun getBillingData(){
-//        val uri = Uri.parse("content://com.sujanix.truereadlink.contentProvider.BillingIMEIProvider/e_imei")
+    suspend fun getBillingData() {
         val billingList = mutableListOf<BillingData>()
         try {
             val uri = Uri.parse("content://com.sujanix.truereadlink.provider/bill")
-            val cursor = context.contentResolver.query(uri, null, null, null, "_id")
-
-            if (cursor != null) {
+            context.contentResolver.query(uri, null, null, null, "_id")?.use { cursor ->
                 while (cursor.moveToNext()) {
                     billingList.add(
                         BillingData(
-//                        cursor.getString(0) ?: "",
                             cursor.getString(1) ?: "",
                             cursor.getString(2) ?: "",
                             cursor.getString(3) ?: "",
@@ -836,59 +605,38 @@ class UserRepository @Inject constructor(
                         )
                     )
                 }
-            } else {
-                Handler(Looper.getMainLooper()).post {
-                    Toast.makeText(
-                        context,
-                        "Error: cursor is null",
-                        Toast.LENGTH_LONG
-                    )
-                        .show()
-                }
-            }
-            cursor?.close()
-            val listALl = getMeterData()
-            val list = listALl.filter { it.BA_Bill_ID == "" }
-            if (list.isNotEmpty()) {
-                list.forEach {
-                    if (billingList.isNotEmpty()) {
-                        val consumerBill = billingList.filter { bill ->
-                            bill.baConsumerId == it.consumerAcNo
-                        }
-                        if (consumerBill.isNotEmpty()) {
-                            val billData = consumerBill.last()
+            } ?: Log.w(TAG, "Billing provider returned no cursor")
 
-                            updateBillingData(
-                                baConsumerId = billData.baConsumerId,
-                                baAccId = billData.baAccId,
-                                baPresentReadingStatus = billData.baPresentReadingStatus,
-                                baMrc = billData.baMrc,
-                                baMru = billData.baMru,
-                                baSubDiv = billData.baSubDiv,
-                                baDiv = billData.baDiv,
-                                baLat = billData.baLat,
-                                baLong = billData.baLong,
-                                baAgencyId = billData.baAgencyId,
-                                baBillId = billData.baBillId,
-                                baBillDate = billData.baBillDate,
-                                bdPrevReadingStatus = billData.bdPrevReadingStatus
-                            )
-                            meterDao.dataPushed(false, it.consumerAcNo)
-                            syncBulkData(backGroundSync = true)
-                        }
-                    }
-                }
-            }
-            context.contentResolver.delete(Uri.parse("content://com.sujanix.truereadlink.provider/bill"), null, null)
-        } catch (e: Exception) {
-            Handler(Looper.getMainLooper()).post {
-                Toast.makeText(
-                    context,
-                    "Error: ${e.message}",
-                    Toast.LENGTH_LONG
+            if (billingList.isEmpty()) return
+
+            var updated = 0
+            getMeterData().filter { it.BA_Bill_ID == "" }.forEach { meter ->
+                val billData = billingList.lastOrNull { bill -> bill.baConsumerId == meter.consumerAcNo }
+                    ?: return@forEach
+                updateBillingData(
+                    baConsumerId = billData.baConsumerId,
+                    baAccId = billData.baAccId,
+                    baPresentReadingStatus = billData.baPresentReadingStatus,
+                    baMrc = billData.baMrc,
+                    baMru = billData.baMru,
+                    baSubDiv = billData.baSubDiv,
+                    baDiv = billData.baDiv,
+                    baLat = billData.baLat,
+                    baLong = billData.baLong,
+                    baAgencyId = billData.baAgencyId,
+                    baBillId = billData.baBillId,
+                    baBillDate = billData.baBillDate,
+                    bdPrevReadingStatus = billData.bdPrevReadingStatus
                 )
-                    .show()
+                // Re-send this reading so the server receives the bill details too.
+                meterDao.dataPushed(false, meter.consumerAcNo)
+                updated++
             }
+            // One sync for all updated readings (it used to run a full sync per consumer).
+            if (updated > 0) syncBulkData(backGroundSync = true)
+            context.contentResolver.delete(uri, null, null)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to merge billing data", e)
         }
     }
 
@@ -1027,6 +775,9 @@ class UserRepository @Inject constructor(
     suspend fun getOldData(cutoffTimestamp: Long): List<MeterData> {
         return meterDao.getOldData(cutoffTimestamp)
     }
+
+    suspend fun getOldPushedData(cutoffTimestamp: Long): List<MeterData> =
+        meterDao.getOldPushedData(cutoffTimestamp)
 
 
 }

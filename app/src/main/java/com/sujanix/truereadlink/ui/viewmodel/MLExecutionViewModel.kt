@@ -6,6 +6,9 @@ import android.util.Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.qualifiers.ApplicationContext
+import com.sujanix.truereadlink.worker.MeterDataWorker
 import com.sujanix.truereadlink.data.model.ModelExecutionResult
 //import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.data.local.entity.Meter
@@ -46,6 +49,7 @@ class MLExecutionViewModel @Inject constructor(
     val repository: MeterRepository,
     val userRepository: UserRepository,
     @ApplicationScope private val applicationScope: CoroutineScope,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
 //    private val _resultingBitmap = MutableLiveData<ModelExecutionResult?>()
@@ -61,8 +65,6 @@ class MLExecutionViewModel @Inject constructor(
     private val _resultingBitmap = MutableSharedFlow<ModelExecutionResult?>()
     val resultingBitmap = _resultingBitmap.asSharedFlow()
 
-    private val viewModelJob = Job()
-    private val viewModelScope = CoroutineScope(viewModelJob)
 
     /**
      * Applies the given OCR model to the provided bitmap and emits the result.
@@ -97,7 +99,7 @@ class MLExecutionViewModel @Inject constructor(
      *
      * @param meterData The meter data to be inserted into the repository.
      */
-    fun insertConsumerData(meterData: MeterData) = viewModelScope.launch {
+    fun insertConsumerData(meterData: MeterData) = applicationScope.launch {
         repository.insert(meterData)
     }
 
@@ -123,12 +125,16 @@ class MLExecutionViewModel @Inject constructor(
         )
         repository.insert(meterData)
         Log.i("METER_IMAGE_TRACE", "stage=summary_save_complete consumer=$consumerNo")
-        try {
+        val synced = try {
             val syncResult = userRepository.syncBulkData()
             Log.d(TAG, "Summary record saved; bulk sync result: $syncResult")
+            syncResult is Resource.Success && syncResult.value.status == "true"
         } catch (e: Exception) {
             Log.e(TAG, "Summary record saved, but bulk sync failed", e)
+            false
         }
+        // The reading is safe on the device either way; make sure it goes up once there is network.
+        if (!synced) MeterDataWorker.requestSyncNow(appContext, source = "summary")
         repository.tempDeleteAll(consumerNo)
     }
 
@@ -170,7 +176,7 @@ class MLExecutionViewModel @Inject constructor(
         repository.insertTempData(meter)
     }
 
-    fun tempDeleteAll(cons:String) = viewModelScope.launch {
+    fun tempDeleteAll(cons:String) = applicationScope.launch {
         Log.d(TAG, "tempDeleteAll: DELETED")
         repository.tempDeleteAll(cons)
     }
@@ -208,7 +214,7 @@ class MLExecutionViewModel @Inject constructor(
 
     fun getConsumerId(consumerNo: String) = userRepository.getConsumerId(consumerNo)
     fun updateMeterData(meterData: MeterData){
-        viewModelScope.launch {
+        applicationScope.launch {
             userRepository.updateMeterData(meterData)
         }
     }
@@ -273,7 +279,7 @@ class MLExecutionViewModel @Inject constructor(
         remark: String,
         image: String
     ){
-        viewModelScope.launch {
+        applicationScope.launch {
             repository.insertMeterStatus(
                 consumerNo, meterStatus, abnormalities, remark, image
             )
@@ -291,7 +297,7 @@ class MLExecutionViewModel @Inject constructor(
         isObjectMeter: String,
         mrSuccessRemark: String
     ){
-        viewModelScope.launch {
+        applicationScope.launch {
             repository.insertReadingData(
                 consumerNo,
                 ocrKwhStatus,
@@ -315,7 +321,7 @@ class MLExecutionViewModel @Inject constructor(
         ocrMdException: String,
         parameterException: String
     ){
-        viewModelScope.launch {
+        applicationScope.launch {
             repository.insertMdData(
                 consumerNo,
                 ocrMdStatus,
@@ -337,7 +343,7 @@ class MLExecutionViewModel @Inject constructor(
         ocrPfException: String,
         parameterException: String
     ){
-        viewModelScope.launch {
+        applicationScope.launch {
             repository.insertPfData(
                 consumerNo,
                 ocrPfStatus,
@@ -363,7 +369,7 @@ class MLExecutionViewModel @Inject constructor(
     }
 
     fun setDataUploadBatchSize(batchSize: Int){
-        viewModelScope.launch {
+        applicationScope.launch {
             userRepository.setDataUploadBatchSize(batchSize)
         }
     }

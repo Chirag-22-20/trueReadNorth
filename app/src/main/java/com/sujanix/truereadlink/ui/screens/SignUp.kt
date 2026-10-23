@@ -41,16 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import android.util.Log
-import com.amazonaws.auth.BasicAWSCredentials
-import com.amazonaws.mobileconnectors.s3.transferutility.TransferListener
-import com.amazonaws.mobileconnectors.s3.transferutility.TransferState
-import com.amazonaws.mobileconnectors.s3.transferutility.TransferUtility
-import com.amazonaws.services.s3.AmazonS3Client
-import com.amazonaws.regions.Region
-import com.amazonaws.regions.Regions
-import com.amazonaws.mobile.client.AWSMobileClient
 import com.sujanix.truereadlink.data.remote.response.RegisterData
-import com.sujanix.truereadlink.utils.Constants
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -61,8 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
-import com.amazonaws.internal.StaticCredentialsProvider
-import com.amazonaws.mobile.config.AWSConfiguration
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.remote.Resource
@@ -132,8 +121,8 @@ fun SignUpScreen(
 
                 Toast.makeText(
                     context,
-                    "Request failed",
-                    Toast.LENGTH_SHORT
+                    response.message ?: "Request failed",
+                    Toast.LENGTH_LONG
                 ).show()
             }
 
@@ -224,115 +213,30 @@ fun SignUpScreen(
         }
     }
 
-    fun uploadImageToS3(file: File) {
-
-        val calendar = Calendar.getInstance()
-        val sdf = SimpleDateFormat("MMMM-yyyy")
-        val readingMonth = sdf.format(calendar.time)
-
-        val region = Region.getRegion(Regions.US_EAST_1)
-
-        val credentials = BasicAWSCredentials(
-            Constants.ACCESS_KEY,
-            Constants.SECRET_KEY
-        )
-
-        val provider = StaticCredentialsProvider(credentials)
-
-        val transferUtility = TransferUtility.builder()
-            .context(context)
-            .s3Client(AmazonS3Client(provider, region))
-            .awsConfiguration(AWSConfiguration(context))
-            .build()
-
-        val listener = object : TransferListener {
-
-            override fun onProgressChanged(
-                id: Int,
-                curr: Long,
-                tot: Long
-            ) {
-            }
-
-            override fun onStateChanged(
-                id: Int,
-                state: TransferState?
-            ) {
-                when (state) {
-
-                    TransferState.COMPLETED -> {
-
-                        Log.i("Demo", "Upload succeeded.")
-
-                        val section = selectedSectionData
-
-                        if (section == null) {
-                            isLoading = false
-                            Toast.makeText(
-                                context,
-                                "Please select section",
-                                Toast.LENGTH_SHORT
-                            ).show()
-                            return
-                        }
-
-                        viewModel.signUp(
-                            RegisterData(
-                                mrId = mrId,
-                                mrName = name,
-                                mrPhone = phone,
-                                mrPhoto =
-                                    "https://truereadlink-bucket.s3.us-east-1.amazonaws.com/meter-reader-images/${file.name}",
-                                androidToken = "Not yet generated",
-                                discom = section.discom,
-                                zone = section.zone,
-                                circle = section.circleName,
-                                division = section.divisionName,
-                                subdivision = section.subDivOrTown,
-                                section = section.sectionName,
-                                sectioncode = section.sectionCode
-                            )
-                        )
-                    }
-
-                    TransferState.FAILED -> {
-
-                        isLoading = false
-
-                        Toast.makeText(
-                            context,
-                            "Request failed",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-
-                    else -> {
-                        // No action
-                    }
-                }
-            }
-
-            override fun onError(
-                id: Int,
-                ex: Exception?
-            ) {
-                isLoading = false
-
-                Toast.makeText(
-                    context,
-                    "Request failed",
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
+    /** Uploads the reader photo, then registers. Network work lives in the ViewModel, not the UI. */
+    fun submit(file: File) {
+        val section = selectedSectionData
+        if (section == null) {
+            isLoading = false
+            Toast.makeText(context, "Please select section", Toast.LENGTH_SHORT).show()
+            return
         }
-
-        transferUtility
-            .upload(
-                "truereadlink-bucket/meter-reader-images",
-                file.name,
-                file
+        viewModel.registerWithPhoto(file) { photoUrl ->
+            RegisterData(
+                mrId = mrId,
+                mrName = name,
+                mrPhone = phone,
+                mrPhoto = photoUrl,
+                androidToken = "Not yet generated",
+                discom = section.discom,
+                zone = section.zone,
+                circle = section.circleName,
+                division = section.divisionName,
+                subdivision = section.subDivOrTown,
+                section = section.sectionName,
+                sectioncode = section.sectionCode
             )
-            .setTransferListener(listener)
+        }
     }
     Box(
         modifier = Modifier
@@ -630,8 +534,8 @@ fun SignUpScreen(
                             else -> {
                                 isLoading = true
                                 photoFile?.let { file ->
-                                    uploadImageToS3(file)
-                                }
+                                    submit(file)
+                                } ?: run { isLoading = false }
                             }
                         }
                     },
@@ -690,7 +594,7 @@ fun SignUpScreen(
 
         // Version
         Text(
-            text = "7.2.13 (SB-FG)",
+            text = "${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} (SB-FG)",
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 24.dp)

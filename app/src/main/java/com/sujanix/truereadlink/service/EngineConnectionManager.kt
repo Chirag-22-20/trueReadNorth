@@ -195,6 +195,8 @@ class EngineConnectionManager(
         private const val ENGINE_SERVICE = "com.sujanix.trueread.engine.TrueReadEngineService"
         private const val HEALTHY_RESPONSE = "Engine is healthy"
         private const val RETRY_DELAY_MS = 1_000L
-        private const val INFERENCE_TIMEOUT_MS = 20_000L
+        // Must exceed the Engine's own worst case: 20 s local ONNX timeout + 8 s API fallback.
+        // At 20 s the app gave up before the Engine's API fallback could ever answer.
+        private const val INFERENCE_TIMEOUT_MS = 32_000L
     }
 }

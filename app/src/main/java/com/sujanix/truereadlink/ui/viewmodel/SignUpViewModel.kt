@@ -11,6 +11,7 @@ import com.sujanix.truereadlink.data.remote.response.ApiResponse
 import com.sujanix.truereadlink.data.remote.response.RegisterData
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.launch
+import java.io.File
 import javax.inject.Inject
 
 @HiltViewModel
@@ -30,6 +31,27 @@ class SignUpViewModel @Inject constructor(
         _signUpResponse.value = Resource.Loading
         _signUpResponse.value = repository.registerUser(registerUser)
     }
+
+    /**
+     * Uploads the reader's photo and registers only after S3 confirms it, so an account is
+     * never created with a photo link that points nowhere.
+     */
+    fun registerWithPhoto(photo: File, buildRequest: (photoUrl: String) -> RegisterData) =
+        viewModelScope.launch {
+            _signUpResponse.value = Resource.Loading
+            val photoUrl = try {
+                repository.uploadReaderPhoto(photo)
+            } catch (e: Exception) {
+                _signUpResponse.value = Resource.Failure(
+                    isNetworkError = true,
+                    errorCode = null,
+                    message = "Photo upload failed. Check your internet connection and try again.",
+                    errorBody = null
+                )
+                return@launch
+            }
+            _signUpResponse.value = repository.registerUser(buildRequest(photoUrl))
+        }
 
 
     // Section data

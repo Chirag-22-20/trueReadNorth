@@ -56,16 +56,7 @@ object AppModule {
     @Provides
     fun provideMeterDatabase(
         @ApplicationContext app: Context,
-    ) = Room.databaseBuilder(
-        app,
-        MeterDatabase::class.java,
-        "meter_database"
-    )
-        .addMigrations(
-            MeterDatabase.MIGRATION_9_10,
-            MeterDatabase.MIGRATION_10_11
-        )
-        .build()
+    ): MeterDatabase = MeterDatabase.getDatabase(app)
 
     /**
      * Provides an instance of [MeterDao] for accessing meter data in the database.

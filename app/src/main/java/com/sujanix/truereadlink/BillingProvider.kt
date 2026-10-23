@@ -11,49 +11,55 @@ import android.database.sqlite.SQLiteException
 import android.database.sqlite.SQLiteOpenHelper
 import android.database.sqlite.SQLiteQueryBuilder
 import android.net.Uri
+import android.os.Binder
 import android.os.Handler
 import android.os.Looper
-import com.sujanix.truereadlink.data.local.MeterDatabase
-import com.sujanix.truereadlink.data.remote.RemoteDataSource
-import com.sujanix.truereadlink.data.remote.UserApi
+import android.os.Process
+import android.util.Log
 import com.sujanix.truereadlink.data.repository.UserRepository
-import com.sujanix.truereadlink.utils.UserPreferences
-import dagger.hilt.android.AndroidEntryPoint
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 /**
- * ContentProvider implementation for managing billing data.
- * This class provides CRUD operations on the billing data stored in a SQLite database.
+ * Receives bill details from the NIC Bihar billing app and merges them into saved readings.
+ *
+ * The provider has to stay exported for the billing app, but it used to accept reads, inserts
+ * and deletes from *any* app on the device. Every call is now checked against an allow-list of
+ * calling packages (this app + the billing app).
  */
-
 class BillingProvider : ContentProvider() {
 
     private lateinit var myDB: SQLiteDatabase
     private val TABLE_NAME = "bill"
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @EntryPoint
+    @InstallIn(SingletonComponent::class)
+    interface BillingEntryPoint {
+        fun userRepository(): UserRepository
+    }
 
     companion object {
+        private const val TAG = "BillingProvider"
+
         /** Authority for the ContentProvider. */
         const val AUTHORITY = "com.sujanix.truereadlink.provider"
 
         /** The base content URI for accessing billing data. */
         val CONTENT_URI: Uri = Uri.parse("content://$AUTHORITY/bill")
-    }
 
-    /**
-     * Helper class for managing the SQLite database used to store billing data.
-     *
-     * @param context The application context.
-     */
+        /** Apps allowed to use this provider besides TrueReadLink itself. */
+        val TRUSTED_CALLERS = setOf("com.nic.app.biharelectricitybilling")
+    }
 
     inner class BillDatabase(context: Context) : SQLiteOpenHelper(context, "consumer", null, 1) {
 
-        /**
-         * Called when the database is created for the first time.
-         * @param sqLiteDatabase The SQLite database.
-         */
         override fun onCreate(sqLiteDatabase: SQLiteDatabase?) {
             sqLiteDatabase?.execSQL(
                 "create table $TABLE_NAME (" +
@@ -66,48 +72,30 @@ class BillingProvider : ContentProvider() {
             )
         }
 
-        /**
-         * Called when the database needs to be upgraded.
-         * @param sqLiteDatabase The SQLite database.
-         * @param p1 The old database version.
-         * @param p2 The new database version.
-         */
         override fun onUpgrade(sqLiteDatabase: SQLiteDatabase?, p1: Int, p2: Int) {
             sqLiteDatabase?.execSQL("drop table if exists $TABLE_NAME")
+            onCreate(sqLiteDatabase) // used to drop the table without recreating it
         }
     }
 
-    /**
-     * Deletes records from the billing table.
-     *
-     * @param uri The URI for the content to delete.
-     * @param selection A filter to apply to rows before deleting.
-     * @param selectionArgs Arguments for the selection filter.
-     * @return The number of rows deleted.
-     */
+    /** Throws [SecurityException] unless the current call comes from this app or a trusted caller. */
+    private fun enforceTrustedCaller() {
+        if (Binder.getCallingUid() == Process.myUid()) return
+        val caller = callingPackage
+        if (caller == context?.packageName || caller in TRUSTED_CALLERS) return
+        Log.w(TAG, "Rejected billing provider access from $caller (uid ${Binder.getCallingUid()})")
+        throw SecurityException("Caller is not allowed to access billing data")
+    }
+
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<String>?): Int {
+        enforceTrustedCaller()
         return myDB.delete(TABLE_NAME, selection, selectionArgs)
     }
 
-    /**
-     * Retrieves the MIME type of the data at the given URI.
-     *
-     * @param uri The URI to query.
-     * @return The MIME type of the data at the URI.
-     */
-    override fun getType(uri: Uri): String? {
-        // Not implemented
-        return null
-    }
+    override fun getType(uri: Uri): String? = null
 
-    /**
-     * Inserts a new record into the billing table.
-     *
-     * @param uri The URI of the content provider.
-     * @param values The values to insert.
-     * @return The URI of the newly inserted item.
-     */
     override fun insert(uri: Uri, values: ContentValues?): Uri? {
+        enforceTrustedCaller()
         val row = myDB.insert(TABLE_NAME, null, values)
         if (row > 0) {
             val myUri = ContentUris.withAppendedId(CONTENT_URI, row)
@@ -117,85 +105,48 @@ class BillingProvider : ContentProvider() {
         throw SQLiteException("Failed to add a record into $uri")
     }
 
-    /**
-     * Initializes the content provider and database.
-     *
-     * @return true if the provider was successfully loaded, false otherwise.
-     */
     override fun onCreate(): Boolean {
-        val billDatabase = context?.let { BillDatabase(it) }
-        if (billDatabase != null) {
-            myDB = billDatabase.writableDatabase
-        }
-        val billingProviderObserver = BillingProviderObserver(Handler(Looper.getMainLooper()))
-        context?.contentResolver?.registerContentObserver(CONTENT_URI, true, billingProviderObserver)
+        val ctx = context ?: return false
+        myDB = BillDatabase(ctx).writableDatabase
+        ctx.contentResolver.registerContentObserver(
+            CONTENT_URI, true, BillingProviderObserver(Handler(Looper.getMainLooper()))
+        )
         return true
     }
 
-    /**
-     * Queries the billing table and returns a Cursor over the result set.
-     *
-     * @param uri The URI to query.
-     * @param projection The list of columns to include in the returned Cursor.
-     * @param selection A filter declaring which rows to return.
-     * @param selectionArgs Arguments for the selection filter.
-     * @param sortOrder How to order the rows, formatted as an SQL ORDER BY clause.
-     * @return A Cursor object, which is positioned before the first entry.
-     */
     override fun query(
         uri: Uri, projection: Array<String>?, selection: String?,
         selectionArgs: Array<String>?, sortOrder: String?,
     ): Cursor? {
+        enforceTrustedCaller()
         val myQuery = SQLiteQueryBuilder()
         myQuery.tables = TABLE_NAME
+        myQuery.isStrict = true
         val cursor = myQuery.query(myDB, projection, selection, selectionArgs, null, null, sortOrder)
         cursor.setNotificationUri(context?.contentResolver, uri)
         return cursor
     }
 
-    /**
-     * Updates records in the billing table.
-     *
-     * @param uri The URI to query.
-     * @param values The values to update.
-     * @param selection A filter to apply to rows before updating.
-     * @param selectionArgs Arguments for the selection filter.
-     * @return The number of rows affected.
-     */
     override fun update(
         uri: Uri, values: ContentValues?, selection: String?,
         selectionArgs: Array<String>?,
     ): Int {
-        // Not implemented
+        enforceTrustedCaller()
         return 0
     }
 
-    /**
-     * ContentObserver for observing changes in the billing data.
-     *
-     * @param handler Handler to run {@link #onChange} on, or null if none.
-     */
+    /** When the billing app inserts a bill, merge it into matching readings and re-sync them. */
     inner class BillingProviderObserver(handler: Handler) : ContentObserver(handler) {
-        /**
-         * This method is called when a change occurs to the content URI.
-         *
-         * @param selfChange True if this is a self-change notification.
-         * @param uri The URI of the changed content.
-         */
         override fun onChange(selfChange: Boolean, uri: Uri?) {
-            CoroutineScope(Dispatchers.IO).launch {
-                val database by lazy { MeterDatabase.getDatabase(context!!) }
-                val remoteDataSource by lazy { RemoteDataSource() }
-                val userPref by lazy { UserPreferences(context!!) }
-                val repository by lazy {
-                    UserRepository(
-                        remoteDataSource.buildApi(UserApi::class.java),
-                        database.meterDao(),
-                        context!!,
-                        userPref
-                    )
+            val appContext = context?.applicationContext ?: return
+            scope.launch {
+                try {
+                    EntryPointAccessors.fromApplication(appContext, BillingEntryPoint::class.java)
+                        .userRepository()
+                        .getBillingData()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to merge billing data", e)
                 }
-                repository.getBillingData()
             }
         }
     }

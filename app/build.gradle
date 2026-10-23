@@ -19,6 +19,12 @@ apply plugin: 'kotlin-kapt'
 apply plugin: 'dagger.hilt.android.plugin'
 apply plugin: 'org.jetbrains.dokka'
 
+// Secrets live in local.properties (git-ignored) or CI environment variables, never in source.
+def localProps = new Properties()
+def localPropsFile = rootProject.file('local.properties')
+if (localPropsFile.exists()) localPropsFile.withInputStream { localProps.load(it) }
+def secret = { String key, String env -> (localProps.getProperty(key) ?: System.getenv(env) ?: '').trim() }
+
 android {
     compileSdk 34
     defaultConfig {
@@ -39,8 +45,10 @@ android {
             //noinspection ChromeOsAbiSupport
             abiFilters 'arm64-v8a', 'armeabi-v7a'
         }
-        // Default URL of the web panel (scheme + host!)
-        buildConfigField("String", "BASE_URL", "\"https://prod.true-read.com/\"")
+        // Default URL of the web panel (scheme + host!) — the server the app actually talks to.
+        buildConfigField("String", "BASE_URL", "\"https://main.true-read.com/\"")
+        buildConfigField("String", "AWS_ACCESS_KEY", "\"${secret('aws.accessKey', 'TRL_AWS_ACCESS_KEY')}\"")
+        buildConfigField("String", "AWS_SECRET_KEY", "\"${secret('aws.secretKey', 'TRL_AWS_SECRET_KEY')}\"")
         // URL of the secondary address of your web panel, called when the primary host is not available.
         // Could be equal to the BASE_URL parameter
         buildConfigField("String", "SECONDARY_BASE_URL", "\"https://trueread.xyz/\"")

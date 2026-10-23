@@ -20,6 +20,15 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
+-keepattributes SourceFile,LineNumberTable
+
+# AIDL contract with TrueReadLink (descriptor strings must match the client).
+-keep class com.sujanix.trueread.engine.ITrueReadEngine { *; }
+-keep class com.sujanix.trueread.engine.ITrueReadEngine$* { *; }
+
+# Model manifest JSON is parsed with Gson.
+-keep class com.sujanix.trueread.engine.data.model.** { *; }
+
 # ONNX Runtime accesses parts of its Java API through JNI and reflection.
 -keep class ai.onnxruntime.** { *; }
 

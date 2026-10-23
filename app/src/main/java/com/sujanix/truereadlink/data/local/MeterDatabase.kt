@@ -92,6 +92,14 @@ abstract class MeterDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: MeterDatabase? = null
 
+        /**
+         * The one and only database instance, shared by Hilt, the ContentProvider and workers.
+         *
+         * Previously Hilt and this function each built their own instance and only this one had
+         * `fallbackToDestructiveMigration()`, so whichever opened the file first decided whether
+         * unsynced readings survived an upgrade. Now any upgrade from v7+ must migrate; only the
+         * ancient v1–v6 schemas (no migration path exists) are recreated instead of crash-looping.
+         */
         fun getDatabase(context: Context): MeterDatabase {
 
             return INSTANCE ?: synchronized(this) {
@@ -101,13 +109,11 @@ abstract class MeterDatabase : RoomDatabase() {
                     MeterDatabase::class.java,
                     "meter_database"
                 )
-                    // Try normal migrations first
                     .addMigrations(
                         MIGRATION_9_10,
                         MIGRATION_10_11
                     )
-                    // If migration is impossible, recreate database
-                    .fallbackToDestructiveMigration()
+                    .fallbackToDestructiveMigrationFrom(1, 2, 3, 4, 5, 6)
                     .build()
                     .also {
                         INSTANCE = it
