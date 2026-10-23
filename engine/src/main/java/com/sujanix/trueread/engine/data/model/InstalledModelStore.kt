@@ -39,11 +39,24 @@ class InstalledModelStore(context: Context) {
         }.commit()
     }
 
-    fun failureCount(model: ModelManifestItem): Int = prefs.getInt(failureKey(model), 0)
+    fun failures(model: ModelManifestItem): ModelUpdatePolicy.Failures {
+        val raw = prefs.getString(failureKey(model), null) ?: return ModelUpdatePolicy.Failures()
+        val parts = raw.split('|')
+        return ModelUpdatePolicy.Failures(
+            count = parts.getOrNull(0)?.toIntOrNull() ?: 0,
+            lastAtMs = parts.getOrNull(1)?.toLongOrNull() ?: 0L
+        )
+    }
 
-    fun recordFailure(model: ModelManifestItem, block: Boolean = false) {
-        val next = if (block) ModelUpdatePolicy.MAX_VERIFICATION_FAILURES else failureCount(model) + 1
-        prefs.edit().putInt(failureKey(model), next).commit()
+    /**
+     * Counts a mismatch for this exact (version, sha256). [permanent] is for a file that
+     * downloaded correctly but could not be loaded; it waits for a new version/hash.
+     */
+    fun recordFailure(model: ModelManifestItem, permanent: Boolean = false) {
+        val previous = failures(model)
+        val count = previous.count + 1
+        val at = if (permanent) ModelUpdatePolicy.PERMANENT else System.currentTimeMillis()
+        prefs.edit().putString(failureKey(model), "$count|$at").commit()
     }
 
     fun clearFailures(model: ModelManifestItem) {
@@ -104,7 +117,7 @@ class InstalledModelStore(context: Context) {
     companion object {
         private const val PREFS = "trueread_installed_models"
         private const val KEY_INSTALLED = "installed:"
-        private const val KEY_FAILURES = "failures:"
+        private const val KEY_FAILURES = "failures_v2:"
         private const val KEY_GENERATION = "generation"
         private const val KEY_PENDING = "pending_activation"
     }

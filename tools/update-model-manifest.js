@@ -11,8 +11,17 @@
  * - Rewrites firebase-model-manifest.json and prints the one-line JSON to paste into
  *   Firebase Remote Config -> parameter "model_manifest".
  *
- * Upload the .onnx to its downloadUrl BEFORE publishing in Firebase. The server must answer
- * HTTP Range requests (206) — the Engine downloads in 2 MB chunks.
+ * Download links stay the same for every release — the file behind the link is replaced.
+ * Release order (keep steps 2 and 4 close together):
+ *   1. Run this script with the new file (it only reads the file, uploads nothing).
+ *   2. Replace the file on the server at the model's existing download link.
+ *   3. Paste the printed JSON into Firebase -> Remote Config -> model_manifest -> Publish.
+ *   4. Commit firebase-model-manifest.json so git records what is live.
+ * A phone that fetches the file between steps 2 and 3 sees a mismatch, keeps its current
+ * model and retries later; nothing breaks. The server must answer HTTP Range requests (206):
+ * the Engine downloads in 2 MB chunks.
+ *
+ * --url is only needed if a model's download link itself changes.
  */
 const fs = require('fs');
 const path = require('path');

@@ -88,11 +88,11 @@ class ModelManager(
             for (model in manifest.models) {
                 val fileValid = storage.getEncryptedActiveModelFile(model).let { it.isFile && it.length() > 0L }
                 val installed = store.installed(model.modelId)
-                when (ModelUpdatePolicy.decide(model, installed, fileValid, store.failureCount(model))) {
+                when (ModelUpdatePolicy.decide(model, installed, fileValid, store.failures(model), System.currentTimeMillis())) {
                     ModelUpdatePolicy.Decision.KEEP -> kept += model.modelId
-                    ModelUpdatePolicy.Decision.BLOCKED -> {
-                        Log.w(TAG, "BLOCKED ${model.modelId} v${model.version}: failed verification " +
-                            "${ModelUpdatePolicy.MAX_VERIFICATION_FAILURES}x; publish a new version/sha256 to retry")
+                    ModelUpdatePolicy.Decision.WAIT -> {
+                        Log.w(TAG, "WAITING ${model.modelId} v${model.version}: published file did not match " +
+                            "its size/sha256 repeatedly; retrying in 24 h or as soon as a new version is published")
                         blocked += model.modelId
                     }
                     ModelUpdatePolicy.Decision.DOWNLOAD -> {
@@ -179,7 +179,7 @@ class ModelManager(
             return DownloadOutcome.VERIFICATION_FAILED
         }
         val totalChunks = totalChunksLong.toInt()
-        val url = manifestProvider.getSignedDownloadUrl(model)
+        val url = withVersionParam(manifestProvider.getSignedDownloadUrl(model), model.version)
         if (url.isBlank()) {
             saveState(model, totalChunks, emptySet(), ModelState.FAILED, "Download URL is empty")
             return DownloadOutcome.VERIFICATION_FAILED
@@ -275,6 +275,17 @@ class ModelManager(
                 errorMessage = errorMessage
             )
         )
+    }
+
+    /**
+     * Download links are fixed (the file behind them is overwritten on release). Adding the
+     * version makes each release a distinct URL for any HTTP cache in between; the server
+     * ignores the parameter.
+     */
+    private fun withVersionParam(url: String, version: Int): String {
+        if (url.isBlank()) return url
+        val separator = if ('?' in url) '&' else '?'
+        return "$url${separator}v=$version"
     }
 
     fun getStorage(): ModelStorage = storage

@@ -219,7 +219,7 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
                 // Never download this exact published file again; a new version/hash unblocks it.
                 installedStore.recordFailure(
                     base.copy(version = bad.version, sha256 = bad.sha256, size = bad.size),
-                    block = true
+                    permanent = true
                 )
             }
             val previous = activation.previous
