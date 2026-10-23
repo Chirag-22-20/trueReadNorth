@@ -61,7 +61,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.sujanix.truereadlink.data.local.entity.Meter
-import com.sujanix.truereadlink.ui.viewmodel.KwhViewModel
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -71,7 +70,6 @@ import java.io.File
 @Composable
 fun MdScreen(
     navController: NavController,
-    kwhViewModel: KwhViewModel = hiltViewModel(),
     consumerNo: String,
     category: String,
     contractedLoad: String,

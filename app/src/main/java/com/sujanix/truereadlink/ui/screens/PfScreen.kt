@@ -68,7 +68,6 @@ import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.local.entity.Meter
 import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.kwh.KwhCaptureProcessor
-import com.sujanix.truereadlink.ui.viewmodel.KwhViewModel
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.ui.viewmodel.MdViewModel
 import com.sujanix.truereadlink.ui.viewmodel.PfViewModel
@@ -78,7 +77,6 @@ import kotlin.text.forEach
 @Composable
 fun PfScreen(
     navController: NavController,
-    kwhViewModel: KwhViewModel = hiltViewModel(),
     consumerNo: String,
     category: String,
     contractedLoad: String,

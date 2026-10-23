@@ -84,7 +84,6 @@ import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.kwh.KwhCaptureProcessor
 import com.sujanix.truereadlink.ui.theme.Surface
 import com.sujanix.truereadlink.ui.viewmodel.KvahViewModel
-import com.sujanix.truereadlink.ui.viewmodel.KwhViewModel
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -95,7 +94,6 @@ import java.io.File
 fun KvahScreen(
     navController: NavController,
     kvahViewModel: KvahViewModel = hiltViewModel(),
-    kwhViewModel: KwhViewModel = hiltViewModel(),
     consumerNo: String,
     category: String,
     readings: List<String>,

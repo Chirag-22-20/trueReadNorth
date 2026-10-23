@@ -8,10 +8,25 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.sujanix.truereadlink.data.model.parsePreviousReadingData
 import com.sujanix.truereadlink.ui.activity.MainActivity
+import com.sujanix.truereadlink.ui.capture.ReadingArgs
+import com.sujanix.truereadlink.ui.capture.ReadingCaptureScreen
+import com.sujanix.truereadlink.ui.capture.ReadingParameters
 import com.sujanix.truereadlink.ui.screens.KvahScreen
 import com.sujanix.truereadlink.ui.screens.MdScreen
 import com.sujanix.truereadlink.ui.screens.PfScreen
 import com.sujanix.truereadlink.ui.screens.SummaryScreen
+
+/** Consumer details for the reading screens, from the billing app's intent (same values as before). */
+private fun MainActivity.readingArgs(previousStatus: String): ReadingArgs {
+    val extras = intent?.extras
+    return ReadingArgs(
+        consumerNo = extras?.getString("CONSUMER_NO") ?: "",
+        category = extras?.getString("CATEGORY") ?: "",
+        contractedLoad = extras?.getDouble("CONTRACTED_LOAD").toString(),
+        requiredReadings = extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList(),
+        previousStatus = previousStatus
+    )
+}
 
 @Composable
 fun MainNavigation() {
@@ -57,14 +72,10 @@ fun MainNavigation() {
         }
 
         composable("kwh?previousStatus={previousStatus}") { backStackEntry ->
-            KwhRoute(
+            ReadingCaptureScreen(
                 navController = navController,
-                consumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: "",
-                category = activity.intent.extras?.getString("CATEGORY") ?: "",
-                contractLoad = activity.intent.extras?.getDouble("CONTRACTED_LOAD").toString() ?: "0",
-                readings = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList(),
-                previousStatus = backStackEntry.arguments?.getString("previousStatus").orEmpty()
-
+                parameter = ReadingParameters.KWH,
+                args = activity.readingArgs(backStackEntry.arguments?.getString("previousStatus").orEmpty())
             )
         }
 
