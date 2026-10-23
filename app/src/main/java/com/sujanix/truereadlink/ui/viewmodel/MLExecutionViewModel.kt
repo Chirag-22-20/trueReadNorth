@@ -136,6 +136,7 @@ class MLExecutionViewModel @Inject constructor(
         // The reading is safe on the device either way; make sure it goes up once there is network.
         if (!synced) MeterDataWorker.requestSyncNow(appContext, source = "summary")
         repository.tempDeleteAll(consumerNo)
+        com.sujanix.truereadlink.utils.ConsumerSessionPrefs.finish(appContext, consumerNo)
     }
 
     /**

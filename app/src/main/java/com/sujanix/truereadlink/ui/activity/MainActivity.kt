@@ -181,6 +181,10 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(R.style.AppTheme_OCR)
+        // Per-consumer choices (KVA/PF/kVAh available, meter type) must not carry over.
+        com.sujanix.truereadlink.utils.ConsumerSessionPrefs.begin(
+            this, intent?.extras?.getString("CONSUMER_NO").orEmpty()
+        )
         engineConnectionManager = EngineConnectionManager(applicationContext) { state ->
             if (isFinishing || isDestroyed) return@EngineConnectionManager
             when (state) {
