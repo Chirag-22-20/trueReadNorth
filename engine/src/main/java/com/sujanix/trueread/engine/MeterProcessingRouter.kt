@@ -19,30 +19,78 @@ internal class MeterProcessingRouter(
     }
     private val apiProcessor = ApiMeterProcessor()
 
+    private val apiHealth = PathHealth("api")
+    private val localHealth = PathHealth("local")
+
     fun process(bitmap: Bitmap): String {
+        configRepository.refreshIfStale("reading") // background; this reading uses the saved mode
         val config = configRepository.current()
-        Log.i(TAG, "PROCESS_ROUTE source=${config.source} mode=${config.mode.value}")
-        return when (config.mode) {
+        val preferred = config.mode
+        // A path that just failed several times in a row is tried second for a few minutes,
+        // so every reading does not wait for it to fail again (e.g. API server down).
+        val first = when {
+            preferred == ProcessingMode.API && apiHealth.isTripped() -> ProcessingMode.LOCAL
+            preferred == ProcessingMode.LOCAL && localHealth.isTripped() -> ProcessingMode.API
+            else -> preferred
+        }
+        Log.i(
+            TAG,
+            "PROCESS_ROUTE source=${config.source} mode=${preferred.value} first=${first.value} " +
+                "config[${configRepository.status()}]"
+        )
+        return when (first) {
             ProcessingMode.API -> apiThenLocal(bitmap)
             ProcessingMode.LOCAL -> localThenApi(bitmap)
+        }
+    }
+
+    /** Consecutive failures of one path; "tripped" for [TRIP_FOR_MS] after [TRIP_AFTER] in a row. */
+    private class PathHealth(private val name: String) {
+        @Volatile private var consecutiveFailures = 0
+        @Volatile private var trippedUntilMs = 0L
+
+        fun isTripped(): Boolean = System.currentTimeMillis() < trippedUntilMs
+
+        fun record(success: Boolean) {
+            if (success) {
+                if (consecutiveFailures > 0 || trippedUntilMs > 0) Log.i(TAG, "PATH_HEALTHY $name")
+                consecutiveFailures = 0
+                trippedUntilMs = 0L
+                return
+            }
+            consecutiveFailures++
+            if (consecutiveFailures >= TRIP_AFTER) {
+                trippedUntilMs = System.currentTimeMillis() + TRIP_FOR_MS
+                Log.w(TAG, "PATH_TRIPPED $name after $consecutiveFailures failures; tried second for ${TRIP_FOR_MS / 60_000} min")
+            }
         }
     }
 
     fun currentConfig(): ProcessingConfig = configRepository.current()
 
     private fun localThenApi(bitmap: Bitmap): String {
-        val local = local(bitmap)
+        val local = tracked(localHealth) { local(bitmap) }
         if (isSuccess(local)) return local
         Log.i(TAG, "PROCESS_FALLBACK from=local to=api reason=${reason(local)}")
-        return api(bitmap)
+        return tracked(apiHealth) { api(bitmap) }
     }
 
     private fun apiThenLocal(bitmap: Bitmap): String {
-        val api = api(bitmap)
+        val api = tracked(apiHealth) { api(bitmap) }
         if (isSuccess(api)) return api
         Log.i(TAG, "PROCESS_FALLBACK from=api to=local reason=${reason(api)}")
-        return local(bitmap)
+        return tracked(localHealth) { local(bitmap) }
     }
+
+    /**
+     * Only a path that did not work counts against it (timeout, server/network error, models not
+     * loaded). A photo the path read but found no number in is not the path's fault.
+     */
+    private inline fun tracked(health: PathHealth, block: () -> String): String =
+        block().also { result -> health.record(!isPathFailure(result)) }
+
+    private fun isPathFailure(result: String): Boolean =
+        result.startsWith("ERROR|") && reason(result) !in NOT_PATH_FAILURES
 
     /**
      * Local models, with one 20 s budget that covers waiting for the models to finish loading
@@ -115,5 +163,12 @@ internal class MeterProcessingRouter(
         private const val LOCAL_TIMEOUT_MS = 20_000L
         private const val LOAD_POLL_MS = 100L
         private const val API_TIMEOUT_MS = 8_000L
+
+        /** Failures in a row before a path is tried second, and for how long. */
+        private const val TRIP_AFTER = 3
+        private const val TRIP_FOR_MS = 5 * 60_000L
+
+        /** The path worked but the photo had no readable value. */
+        private val NOT_PATH_FAILURES = setOf("API_NO_READING", "API_INVALID_RESPONSE")
     }
 }

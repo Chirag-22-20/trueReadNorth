@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 
-/** Daily best-effort Remote Config refresh. Android may defer this for battery reasons. */
+/** Hourly best-effort Remote Config refresh. Android may defer this for battery reasons. */
 internal class ProcessingConfigUpdateWorker(
     context: Context,
     parameters: WorkerParameters

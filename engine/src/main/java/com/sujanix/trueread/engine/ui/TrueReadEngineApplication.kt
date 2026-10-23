@@ -16,7 +16,7 @@ class TrueReadEngineApplication : Application() {
     override fun onCreate() {
         super.onCreate()
 
-        ProcessingConfigRepository.getInstance(this).refreshIfDue()
+        ProcessingConfigRepository.getInstance(this).start()
         ProcessingConfigUpdateScheduler.schedule(this)
 
 
