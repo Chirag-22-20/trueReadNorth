@@ -518,7 +518,7 @@ fun StatusScreen(
                         "Failed"
                     }
 
-                viewModel.setPreviousStatus(previousStatus)
+                viewModel.setPreviousStatus(consumerNo, previousStatus)
             }
 
             else -> Unit

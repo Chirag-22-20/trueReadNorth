@@ -68,6 +68,7 @@ sealed interface ReadingCaptureEvent {
 @HiltViewModel
 class ReadingCaptureViewModel @Inject constructor(
     private val meterRepository: MeterRepository,
+    private val previousStatusStore: PreviousStatusStore,
     @ApplicationScope private val applicationScope: CoroutineScope,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
@@ -97,7 +98,17 @@ class ReadingCaptureViewModel @Inject constructor(
         started = true
         this.parameter = parameter
         this.args = args
-        _state.update { it.copy(previousStatus = args.previousStatus) }
+        val knownStatus = args.previousStatus.ifBlank { previousStatusStore.current(args.consumerNo) }
+        _state.update { it.copy(previousStatus = knownStatus) }
+        // The status check may still be running when this screen opens: take it when it arrives.
+        viewModelScope.launch {
+            previousStatusStore.observe(args.consumerNo).collect { status ->
+                if (status != _state.value.previousStatus) {
+                    Log.i(TAG, "${parameter.key}: previous status arrived: $status")
+                    _state.update { it.copy(previousStatus = status) }
+                }
+            }
+        }
 
         viewModelScope.launch {
             val saved = meterRepository.tempGetMeter.asFlow().first()
@@ -225,8 +236,18 @@ class ReadingCaptureViewModel @Inject constructor(
             EditRule.AFTER_ONE_CAPTURE_WITH_HISTORY ->
                 state.attempts >= 1 && state.previousStatus in setOf("Passed", "Failed")
         }
-        return history && !state.isOfflineMode && !args.isEditRestricted
+        val allowed = history && !state.isOfflineMode && !args.isEditRestricted
+        val trace = "${parameter.key} editAllowed=$allowed attempts=${state.attempts} " +
+            "previousStatus='${state.previousStatus}' offline=${state.isOfflineMode} " +
+            "restricted=${args.isEditRestricted} category='${args.category}' load='${args.contractedLoad}'"
+        if (trace != lastEditTrace) {
+            lastEditTrace = trace
+            Log.i(TAG, "EDIT_CHECK $trace")
+        }
+        return allowed
     }
+
+    private var lastEditTrace: String? = null
 
     /** Edit pressed: start from the OCR value. */
     fun startEdit() {
