@@ -1,6 +1,6 @@
 package com.sujanix.truereadlink.ui.capture
 
-import android.content.SharedPreferences
+import com.sujanix.truereadlink.session.ConsumerSession
 
 /**
  * Everything that differs between the kWh, kVAh, MD and PF reading screens. The capture flow,
@@ -67,7 +67,7 @@ data class ReadingArgs(
 data class AvailabilityPrompt(
     val availableLabel: String,
     val notAvailableLabel: String,
-    /** app_prefs key that records the answer for later screens. */
+    /** ConsumerSession key that records the answer for later screens. */
     val prefKey: String,
     val availableValue: String,
     val notAvailableValue: String,
@@ -77,7 +77,7 @@ data class AvailabilityPrompt(
      * Value saved as the reading when the parameter is not available (then the screen closes),
      * or null to keep capturing.
      */
-    val notAvailableReading: ((SharedPreferences) -> String)? = null,
+    val notAvailableReading: ((ConsumerSession) -> String)? = null,
 )
 
 object ReadingParameters {
@@ -116,12 +116,12 @@ object ReadingParameters {
         availability = AvailabilityPrompt(
             availableLabel = "KVAH is Available",
             notAvailableLabel = "KVAH is not Available",
-            prefKey = "meter_kvah",
+            prefKey = ConsumerSession.KEY_KVAH,
             availableValue = "KVAH",
             notAvailableValue = "KVAHNOT",
             shouldAsk = { args -> args.requiredReadings.contains("KVAH") && (args.load?.let { it < 7.0 } == true) },
             // Not available: the kVAh reading equals the kWh reading confirmed earlier.
-            notAvailableReading = { prefs -> prefs.getString("KWH_Reading", "").orEmpty() },
+            notAvailableReading = { session -> session.kwhReading },
         ),
     )
 
@@ -140,7 +140,7 @@ object ReadingParameters {
         availability = AvailabilityPrompt(
             availableLabel = "KVA is Available",
             notAvailableLabel = "KVA is not Available",
-            prefKey = "meter_kva",
+            prefKey = ConsumerSession.KEY_KVA,
             availableValue = "KVA",
             notAvailableValue = "KVANOT",
             shouldAsk = { args -> args.category in KVA_CATEGORIES && (args.load?.let { it < 7.0 } == true) },
@@ -163,7 +163,7 @@ object ReadingParameters {
         availability = AvailabilityPrompt(
             availableLabel = "PF is Available",
             notAvailableLabel = "PF is not Available",
-            prefKey = "meter_pf",
+            prefKey = ConsumerSession.KEY_PF,
             availableValue = "PF",
             notAvailableValue = "PFNOT",
             shouldAsk = { args -> args.load?.let { it < 7.0 } == true },

@@ -1,6 +1,5 @@
 package com.sujanix.truereadlink.ui.capture
 
-import android.content.Context
 import android.net.Uri
 import android.util.Log
 import androidx.core.net.toUri
@@ -10,9 +9,9 @@ import androidx.lifecycle.viewModelScope
 import com.sujanix.truereadlink.data.local.entity.Meter
 import com.sujanix.truereadlink.data.repository.MeterRepository
 import com.sujanix.truereadlink.di.AppModule.ApplicationScope
+import com.sujanix.truereadlink.session.ConsumerSession
 import com.sujanix.truereadlink.service.EngineReadingResponse
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -68,9 +67,8 @@ sealed interface ReadingCaptureEvent {
 @HiltViewModel
 class ReadingCaptureViewModel @Inject constructor(
     private val meterRepository: MeterRepository,
-    private val previousStatusStore: PreviousStatusStore,
+    private val session: ConsumerSession,
     @ApplicationScope private val applicationScope: CoroutineScope,
-    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReadingCaptureState())
@@ -86,7 +84,6 @@ class ReadingCaptureViewModel @Inject constructor(
     /** Id of the latest capture; engine replies for older captures are ignored. */
     private var captureId = 0L
 
-    private val prefs get() = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     /**
      * Called once when the screen opens. Restores a reading saved earlier for this consumer,
@@ -98,11 +95,11 @@ class ReadingCaptureViewModel @Inject constructor(
         started = true
         this.parameter = parameter
         this.args = args
-        val knownStatus = args.previousStatus.ifBlank { previousStatusStore.current(args.consumerNo) }
+        val knownStatus = args.previousStatus.ifBlank { session.previousStatus(args.consumerNo) }
         _state.update { it.copy(previousStatus = knownStatus) }
         // The status check may still be running when this screen opens: take it when it arrives.
         viewModelScope.launch {
-            previousStatusStore.observe(args.consumerNo).collect { status ->
+            session.observePreviousStatus(args.consumerNo).collect { status ->
                 if (status != _state.value.previousStatus) {
                     Log.i(TAG, "${parameter.key}: previous status arrived: $status")
                     _state.update { it.copy(previousStatus = status) }
@@ -223,7 +220,7 @@ class ReadingCaptureViewModel @Inject constructor(
             )
         }
         if (response.meterType.isNotBlank()) {
-            prefs.edit().putString("meter_type", response.meterType).apply()
+            session.saveMeterType(response.meterType)
         }
         Log.i("BILLING_RESULT_SOURCE", "parameter=${parameter.key} source=local")
     }
@@ -328,7 +325,7 @@ class ReadingCaptureViewModel @Inject constructor(
      * required parameters with their defaults so they are not captured separately.
      */
     private fun analogDefaults(s: ReadingCaptureState, kwhReading: String): List<Meter> {
-        prefs.edit().putString("KWH_Reading", kwhReading).commit() // read synchronously by kVAh
+        session.saveKwhReading(kwhReading) // read synchronously by kVAh
         if (!s.meterType.equals("analog", ignoreCase = true)) return emptyList()
 
         val rows = mutableListOf<Meter>()
@@ -338,15 +335,15 @@ class ReadingCaptureViewModel @Inject constructor(
         )
         val readings = args.requiredReadings
         if ("KVAH" in readings) {
-            prefs.edit().putString("meter_kvah", "KVAHNOT").apply()
+            session.markKvahNotAvailable()
             rows += row("KVAH", kwhReading)
         }
         if ("KVA" in readings || "KW" in readings) {
-            prefs.edit().putString("meter_kva_cal", "KVANOT").putString("meter_kva", "KVANOT").apply()
+            session.markKvaNotAvailable()
             rows += row("MD", args.contractedLoad)
         }
         if ("PF" in readings) {
-            prefs.edit().putString("meter_pf", "PFNOT").apply()
+            session.markPfNotAvailable()
             rows += row("PF", "0.9")
         }
         return rows
@@ -359,13 +356,13 @@ class ReadingCaptureViewModel @Inject constructor(
         val prompt = parameter.availability ?: return
         when (_state.value.availabilityChoice) {
             0 -> {
-                prefs.edit().putString(prompt.prefKey, prompt.availableValue).apply()
+                session.saveChoice(prompt.prefKey, prompt.availableValue)
                 _state.update { it.copy(showAvailabilityPrompt = false) }
             }
             1 -> {
-                prefs.edit().putString(prompt.prefKey, prompt.notAvailableValue).apply()
+                session.saveChoice(prompt.prefKey, prompt.notAvailableValue)
                 _state.update { it.copy(showAvailabilityPrompt = false) }
-                val value = prompt.notAvailableReading?.invoke(prefs) ?: return
+                val value = prompt.notAvailableReading?.invoke(session) ?: return
                 val meter = Meter(
                     readingKwh = value, manual = value, kwhStatus = "Passed",
                     isKwhOrMD = parameter.key, consumerNo = args.consumerNo
@@ -386,6 +383,5 @@ class ReadingCaptureViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "ReadingCapture"
-        private const val PREFS = "app_prefs"
     }
 }

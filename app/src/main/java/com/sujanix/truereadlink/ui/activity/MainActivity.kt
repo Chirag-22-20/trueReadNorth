@@ -17,6 +17,7 @@ limitations under the License.
 package com.sujanix.truereadlink.ui.activity
 
 import android.Manifest
+import com.sujanix.truereadlink.session.consumerSession
 import android.app.Dialog
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -182,9 +183,7 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setTheme(R.style.AppTheme_OCR)
         // Per-consumer choices (KVA/PF/kVAh available, meter type) must not carry over.
-        com.sujanix.truereadlink.utils.ConsumerSessionPrefs.begin(
-            this, intent?.extras?.getString("CONSUMER_NO").orEmpty()
-        )
+        consumerSession().begin(intent?.extras?.getString("CONSUMER_NO").orEmpty())
         engineConnectionManager = EngineConnectionManager(applicationContext) { state ->
             if (isFinishing || isDestroyed) return@EngineConnectionManager
             when (state) {

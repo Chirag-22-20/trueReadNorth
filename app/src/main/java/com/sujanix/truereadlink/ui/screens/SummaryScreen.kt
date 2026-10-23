@@ -91,6 +91,8 @@ import com.sujanix.truereadlink.data.model.MeterData
 import com.sujanix.truereadlink.data.model.SummarySlideData
 import com.sujanix.truereadlink.data.model.statusAbnormalities
 import com.sujanix.truereadlink.ui.activity.MainActivity
+import com.sujanix.truereadlink.session.ConsumerSession
+import com.sujanix.truereadlink.session.consumerSession
 import com.sujanix.truereadlink.ui.summary.SummaryCalculator
 import com.sujanix.truereadlink.ui.summary.SummaryInputs
 import com.sujanix.truereadlink.ui.theme.Surface
@@ -129,10 +131,10 @@ fun SummaryScreen(
     val context = LocalContext.current
     val activity = context as MainActivity
     val submitScope = rememberCoroutineScope()
-    val meterPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-    val kvaIsCalculated = meterPrefs.getString("meter_kva", "") == "KVANOT"
-    val kvahIsCalculated = meterPrefs.getString("meter_kvah", "") == "KVAHNOT"
-    val pfIsCalculated = meterPrefs.getString("meter_pf", "") == "PFNOT"
+    val session = context.consumerSession()
+    val kvaIsCalculated = session.isKvaCalculated
+    val kvahIsCalculated = session.isKvahCalculated
+    val pfIsCalculated = session.isPfCalculated
 
     val tempMeters by viewModel.tempGetMeter.observeAsState(emptyList())
 
@@ -437,11 +439,6 @@ fun SummaryScreen(
         // SummaryCalculatorEquivalenceTest for every combination).
         // ---------------------------------------------------------
 
-        val prefs = context.getSharedPreferences(
-            "app_prefs",
-            Context.MODE_PRIVATE
-        )
-
         val computation = SummaryCalculator.compute(
             SummaryInputs(
                 readings = readings,
@@ -459,9 +456,9 @@ fun SummaryScreen(
                 eKwhManualReading = eKwhManualReading,
                 eKvahReading = eKvahReading,
                 eKvahManualReading = eKvahManualReading,
-                meterKva = prefs.getString("meter_kva", ""),
-                meterPf = prefs.getString("meter_pf", ""),
-                meterKvah = prefs.getString("meter_kvah", ""),
+                meterKva = session.choice(ConsumerSession.KEY_KVA),
+                meterPf = session.choice(ConsumerSession.KEY_PF),
+                meterKvah = session.choice(ConsumerSession.KEY_KVAH),
                 prevReading = prevReading,
                 prevKvah = prevKvah
             )
@@ -771,10 +768,7 @@ fun SummaryScreen(
                     val section = viewModel.userRepository.getSectionData()
                         .firstOrNull { it.sectionCode == sectionCode }
                     val mrPhone = activity.userPref.accessUserData.first()?.mrPhone.orEmpty()
-                    val meterType = context.getSharedPreferences(
-                        "app_prefs",
-                        Context.MODE_PRIVATE
-                    ).getString("meter_type", "").orEmpty()
+                    val meterType = session.meterType
 
                     val meterData = MeterData(
                         descom = extras?.getString("BOARD_CODE") ?: "N/A",

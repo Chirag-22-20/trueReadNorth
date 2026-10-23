@@ -2,6 +2,7 @@ package com.sujanix.truereadlink.ui.navigations
 
 
 import android.app.Activity
+import com.sujanix.truereadlink.session.consumerSession
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -135,10 +136,7 @@ fun StatusRoute(
     }
 
     val meterType = remember {
-        activity
-            .getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-            .getString("meter_type", "")
-            ?: ""
+        activity.consumerSession().meterType
     }
 
     LaunchedEffect(meterType) {

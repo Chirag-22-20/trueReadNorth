@@ -1,6 +1,7 @@
 package com.sujanix.truereadlink.ui.viewmodel
 
 import android.content.Context
+import com.sujanix.truereadlink.session.consumerSession
 import android.graphics.Bitmap
 import android.util.Log
 import androidx.lifecycle.LiveData
@@ -136,7 +137,7 @@ class MLExecutionViewModel @Inject constructor(
         // The reading is safe on the device either way; make sure it goes up once there is network.
         if (!synced) MeterDataWorker.requestSyncNow(appContext, source = "summary")
         repository.tempDeleteAll(consumerNo)
-        com.sujanix.truereadlink.utils.ConsumerSessionPrefs.finish(appContext, consumerNo)
+        appContext.consumerSession().finish(consumerNo)
     }
 
     /**

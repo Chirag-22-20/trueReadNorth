@@ -4,7 +4,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import com.sujanix.truereadlink.data.model.StatusAbnormality
 import com.sujanix.truereadlink.data.model.StatusUiState
-import com.sujanix.truereadlink.ui.capture.PreviousStatusStore
+import com.sujanix.truereadlink.session.ConsumerSession
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -14,7 +14,7 @@ import javax.inject.Inject
 
 @HiltViewModel
 class StatusViewModel @Inject constructor(
-    private val previousStatusStore: PreviousStatusStore,
+    private val session: ConsumerSession,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StatusUiState())
@@ -27,10 +27,10 @@ class StatusViewModel @Inject constructor(
         }
     }
 
-    /** Also shares it with reading screens that are already open (see [PreviousStatusStore]). */
+    /** Also shares it with reading screens that are already open (see [ConsumerSession]). */
     fun setPreviousStatus(consumerNo: String, status: String) {
         setPreviousStatus(status)
-        previousStatusStore.publish(consumerNo, status)
+        session.publishPreviousStatus(consumerNo, status)
     }
     fun setStatus(value: String) {
         _uiState.update {
