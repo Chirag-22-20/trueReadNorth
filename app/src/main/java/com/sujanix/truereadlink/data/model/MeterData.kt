@@ -400,13 +400,19 @@ fun MeterData.toMeterDataRemote(): MeterDataRemote {
     var rdngOcrStatusOdv = ""
     var prsntRdngOcrOdv = ""
     var rdngOcrStatusChangedBy = ""
-    if(preMdReading != ""){
-        Log.d("FATAL", "toMeterDataRemote: $preMdReading")
+    if (preMdReading != "") {
+        // Expected "changedBy,ocrOdv,statusOdv,exceptionOd". Older builds stored other values
+        // here (e.g. "digital"); indexing those crashed the upload and blocked every pending
+        // reading behind this one. Anything else is ignored.
         val updateDetails = preMdReading.split(",")
-        rdngOcrStatusChangedBy = updateDetails[0]
-        prsntRdngOcrOdv = updateDetails[1] ?: "none"
-        rdngOcrStatusOdv = updateDetails[2] ?: "none"
-        prsntRdngOcrExcepOd = updateDetails[3] ?: "none"
+        if (updateDetails.size >= 4) {
+            rdngOcrStatusChangedBy = updateDetails[0]
+            prsntRdngOcrOdv = updateDetails[1]
+            rdngOcrStatusOdv = updateDetails[2]
+            prsntRdngOcrExcepOd = updateDetails[3]
+        } else {
+            Log.w("MeterData", "Ignoring malformed status-change details '$preMdReading' for $consumerAcNo")
+        }
     }
 
     return MeterDataRemote(

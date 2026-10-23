@@ -203,20 +203,32 @@ class UserRepository @Inject constructor(
                 batch.filter { it.consumerAcNo !in preparedIds }.forEach {
                     failed += ErrorConsumer(it.consumerAcNo, "Image upload failed; will retry")
                 }
-                if (prepared.isEmpty()) continue
+                // Convert each record on its own: one record that cannot be converted is reported
+                // and skipped instead of failing the batch (which looked like a network error and
+                // stopped the whole sync, every run).
+                val converted = prepared.mapNotNull { data ->
+                    runCatching { data to data.toMeterDataRemote() }
+                        .onFailure {
+                            Log.e(TAG, "Cannot convert ${data.consumerAcNo} for upload; skipped", it)
+                            failed += ErrorConsumer(data.consumerAcNo, "Invalid record: ${it.message}")
+                        }
+                        .getOrNull()
+                }
+                if (converted.isEmpty()) continue
+                val sent = converted.map { it.first }
 
-                when (val response = safeApiCall { api.uploadBulkConsumer(prepared.map { it.toMeterDataRemote() }) }) {
+                when (val response = safeApiCall { api.uploadBulkConsumer(converted.map { it.second }) }) {
                     is Resource.Success -> {
                         val body = response.value
                         if (body.status == "true") {
-                            prepared.forEach { meterDao.dataPushed(true, it.consumerAcNo); pushed++ }
+                            sent.forEach { meterDao.dataPushed(true, it.consumerAcNo); pushed++ }
                         } else {
                             val rejected = body.failed_consumers.map { it.consumer_ac_no }.toSet()
                             if (rejected.isEmpty()) {
                                 // Server said "failed" without naming records: keep the whole batch pending.
-                                prepared.forEach { failed += ErrorConsumer(it.consumerAcNo, body.message) }
+                                sent.forEach { failed += ErrorConsumer(it.consumerAcNo, body.message) }
                             } else {
-                                prepared.filter { it.consumerAcNo !in rejected }.forEach {
+                                sent.filter { it.consumerAcNo !in rejected }.forEach {
                                     meterDao.dataPushed(true, it.consumerAcNo); pushed++
                                 }
                                 failed += body.failed_consumers
