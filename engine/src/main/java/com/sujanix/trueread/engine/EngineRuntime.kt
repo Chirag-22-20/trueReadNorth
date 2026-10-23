@@ -13,6 +13,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
@@ -32,6 +33,17 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     @Volatile
     private var initializationError: String? = null
 
+    /**
+     * Reading requests run here, not on [executor]: that thread loads the 11 models (about 35 s
+     * on a mid-range phone after the Engine starts), and a request queued behind it waited the
+     * whole time even in API mode. The router reads [pipeline] and falls back to the API while it
+     * is still null.
+     */
+    private val requestExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "true-read-engine-request").apply { isDaemon = true }
+    }
+
+    @Volatile
     private var pipeline: OnnxMeterPipeline? = null
     private val processingRouter = MeterProcessingRouter(
         configRepository = ProcessingConfigRepository.getInstance(appContext),
@@ -107,10 +119,10 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     }
 
     /** New five-field contract: reading|meter-type|spoof|parameter|ocr-confidence. */
-    fun processReadingV2(imagePath: String): String = onRuntimeThread(requireReady = false) {
-        Log.d(TAG, "processReadingV2() called: $imagePath")
+    fun processReadingV2(imagePath: String): String = onRequestThread {
+        Log.d(TAG, "processReadingV2() called: $imagePath state=$state")
         val bitmap = loadBitmapFromUri(imagePath)
-            ?: return@onRuntimeThread "ERROR|Unable to decode image"
+            ?: return@onRequestThread "ERROR|Unable to decode image"
         processingRouter.process(bitmap)
     }.getOrElse { error ->
         Log.e(TAG, "ONNX reading failed", error)
@@ -266,6 +278,27 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
         null
     }
 
+    /** Reading requests: never wait for model loading. */
+    private fun <T> onRequestThread(block: () -> T): Result<T> {
+        if (state == State.CLOSED) {
+            return Result.failure(IllegalStateException("Engine runtime is closed"))
+        }
+        return try {
+            Result.success(requestExecutor.submit<T> { block() }.get())
+        } catch (error: ExecutionException) {
+            val cause = error.cause ?: error
+            Log.e(TAG, "Engine request failed", cause)
+            Result.failure(cause)
+        } catch (error: InterruptedException) {
+            Thread.currentThread().interrupt()
+            Log.w(TAG, "Engine request interrupted", error)
+            Result.failure(error)
+        } catch (error: Exception) {
+            Log.e(TAG, "Unable to queue Engine request", error)
+            Result.failure(error)
+        }
+    }
+
     private fun <T> onRuntimeThread(
         requireReady: Boolean = true,
         block: () -> T
@@ -308,6 +341,7 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
             }
         }
         executor.shutdown()
+        requestExecutor.shutdown()
     }
 
     companion object {
