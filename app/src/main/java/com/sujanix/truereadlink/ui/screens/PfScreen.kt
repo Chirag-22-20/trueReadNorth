@@ -69,7 +69,6 @@ import com.sujanix.truereadlink.data.local.entity.Meter
 import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.kwh.KwhCaptureProcessor
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
-import com.sujanix.truereadlink.ui.viewmodel.MdViewModel
 import com.sujanix.truereadlink.ui.viewmodel.PfViewModel
 import kotlin.text.forEach
 
