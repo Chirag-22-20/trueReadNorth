@@ -11,7 +11,6 @@ import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.capture.ReadingArgs
 import com.sujanix.truereadlink.ui.capture.ReadingCaptureScreen
 import com.sujanix.truereadlink.ui.capture.ReadingParameters
-import com.sujanix.truereadlink.ui.screens.KvahScreen
 import com.sujanix.truereadlink.ui.screens.MdScreen
 import com.sujanix.truereadlink.ui.screens.PfScreen
 import com.sujanix.truereadlink.ui.screens.SummaryScreen
@@ -105,14 +104,10 @@ fun MainNavigation() {
 
         composable("kvah?previousStatus={previousStatus}") { backStackEntry ->
 
-            KvahScreen(
+            ReadingCaptureScreen(
                 navController = navController,
-                consumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: "",
-                category = activity.intent.extras?.getString("CATEGORY") ?: "",
-                contractedLoad = activity.intent.extras?.getDouble("CONTRACTED_LOAD").toString() ?: "0",
-                readings = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList(),
-                previousStatus = backStackEntry.arguments?.getString("previousStatus").orEmpty()
-
+                parameter = ReadingParameters.KVAH,
+                args = activity.readingArgs(backStackEntry.arguments?.getString("previousStatus").orEmpty())
             )
         }
 
