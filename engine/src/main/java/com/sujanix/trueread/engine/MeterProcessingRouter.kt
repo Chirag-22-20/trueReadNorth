@@ -10,7 +10,9 @@ import java.util.concurrent.TimeoutException
 /** Selects one processing path and allows at most one configured fallback. */
 internal class MeterProcessingRouter(
     private val configRepository: ProcessingConfigRepository,
-    private val localProcessor: () -> OnnxMeterPipeline?
+    private val localProcessor: () -> OnnxMeterPipeline?,
+    /** True while the models are being loaded (worth waiting for), false if missing or failed. */
+    private val localLoading: () -> Boolean = { false }
 ) : AutoCloseable {
     private val localExecutor = Executors.newSingleThreadExecutor { task ->
         Thread(task, "true-read-local-inference").apply { isDaemon = true }
@@ -42,12 +44,31 @@ internal class MeterProcessingRouter(
         return local(bitmap)
     }
 
+    /**
+     * Local models, with one 20 s budget that covers waiting for the models to finish loading
+     * and the inference itself. Missing or failed models return at once (waiting cannot help).
+     */
     private fun local(bitmap: Bitmap): String {
-        val pipeline = localProcessor() ?: return "ERROR|LOCAL_NOT_READY"
         val startedAt = System.nanoTime()
-        val future = localExecutor.submit<String> { pipeline.process(bitmap).toV2Contract() }
+        val deadline = startedAt + TimeUnit.MILLISECONDS.toNanos(LOCAL_TIMEOUT_MS)
+        var pipeline = localProcessor()
+        if (pipeline == null && localLoading()) {
+            Log.i(TAG, "PROCESS_WAIT local models are loading")
+            while (pipeline == null && localLoading() && System.nanoTime() < deadline) {
+                Thread.sleep(LOAD_POLL_MS)
+                pipeline = localProcessor()
+            }
+        }
+        if (pipeline == null) {
+            val reason = if (System.nanoTime() >= deadline) "LOCAL_TIMEOUT" else "LOCAL_NOT_READY"
+            Log.w(TAG, "PROCESS_RESULT path=local success=false reason=$reason duration_ms=${elapsedMs(startedAt)}")
+            return "ERROR|$reason"
+        }
+        val remainingMs = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime()).coerceAtLeast(1L)
+        val ready = pipeline
+        val future = localExecutor.submit<String> { ready.process(bitmap).toV2Contract() }
         return try {
-            future.get(LOCAL_TIMEOUT_MS, TimeUnit.MILLISECONDS).also {
+            future.get(remainingMs, TimeUnit.MILLISECONDS).also {
                 Log.i(TAG, "PROCESS_RESULT path=local success=${isSuccess(it)} duration_ms=${elapsedMs(startedAt)}")
             }
         } catch (_: TimeoutException) {
@@ -92,6 +113,7 @@ internal class MeterProcessingRouter(
     companion object {
         private const val TAG = "MeterProcessingRouter"
         private const val LOCAL_TIMEOUT_MS = 20_000L
+        private const val LOAD_POLL_MS = 100L
         private const val API_TIMEOUT_MS = 8_000L
     }
 }

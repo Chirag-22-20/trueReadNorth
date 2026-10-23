@@ -36,8 +36,8 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     /**
      * Reading requests run here, not on [executor]: that thread loads the 11 models (about 35 s
      * on a mid-range phone after the Engine starts), and a request queued behind it waited the
-     * whole time even in API mode. The router reads [pipeline] and falls back to the API while it
-     * is still null.
+     * whole time even in API mode. API mode now calls the API at once; local mode waits for the
+     * models within its 20 s local budget, then falls back to the API.
      */
     private val requestExecutor = Executors.newSingleThreadExecutor { task ->
         Thread(task, "true-read-engine-request").apply { isDaemon = true }
@@ -47,8 +47,15 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     private var pipeline: OnnxMeterPipeline? = null
     private val processingRouter = MeterProcessingRouter(
         configRepository = ProcessingConfigRepository.getInstance(appContext),
-        localProcessor = { pipeline }
+        localProcessor = { pipeline },
+        // Loading, or about to load (files present, first check not done yet). Missing files
+        // or a failed load are not worth waiting for.
+        localLoading = {
+            state == State.INITIALIZING ||
+                (state == State.WAITING_FOR_MODELS && lastMissingModels.isEmpty())
+        }
     )
+    @Volatile
     private var lastMissingModels: Set<String> = emptySet()
     private val installedStore = InstalledModelStore(appContext)
     /** Model generation the current [pipeline] was built from; reload when the store moves on. */
