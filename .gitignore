@@ -39,3 +39,4 @@ app/release/
 hs_err_pid*.log
 replay_pid*.log
 documentation/
+.trlstage/ 
