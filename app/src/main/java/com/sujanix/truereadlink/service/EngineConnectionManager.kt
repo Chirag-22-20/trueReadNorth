@@ -158,6 +158,23 @@ class EngineConnectionManager(
         }.start()
     }
 
+    /**
+     * Installed model versions as reported by the Engine (JSON), or null when the Engine is not
+     * connected or is an older build without this call. Callback runs on the main thread.
+     */
+    fun getModelStatus(callback: (String?) -> Unit) {
+        val currentEngine = engine ?: return callback(null)
+        Thread {
+            val status = try {
+                currentEngine.modelStatus
+            } catch (error: Exception) {
+                Log.w(TAG, "Engine model status unavailable", error)
+                null
+            }
+            mainHandler.post { callback(status) }
+        }.start()
+    }
+
     private fun scheduleReconnect() {
         if (closed || !bindRequested) return
         mainHandler.removeCallbacks(reconnect)

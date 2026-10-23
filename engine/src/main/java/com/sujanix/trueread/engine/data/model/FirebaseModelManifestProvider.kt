@@ -2,109 +2,65 @@ package com.sujanix.trueread.engine.data.model
 
 import android.util.Log
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
-import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
-import com.google.gson.Gson
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
 /**
- * Reads the model manifest from Firebase before each model check.
+ * Reads the model manifest from Firebase Remote Config key [REMOTE_MODEL_MANIFEST].
  *
- * A fetch is lightweight. Model bytes are downloaded only when a model is absent or its
- * version, size, or SHA-256 differs from the verified model already installed on the device.
+ * Firebase now supplies version, downloadUrl, size and sha256 for every model. Previously only
+ * version and URL were read while size/sha256 stayed hardcoded, so any new model failed
+ * verification and was re-downloaded on every retry, forever.
+ *
+ * The fetch passes its own minimum interval instead of changing the shared Remote Config
+ * settings (the routing config sets a 1-day interval on the same singleton).
  */
 class FirebaseModelManifestProvider(
-    private val fallback: ModelManifestProvider = StaticModelManifestProvider()
+    private val fallback: StaticModelManifestProvider = StaticModelManifestProvider()
 ) : ModelManifestProvider {
 
     private val remoteConfig = FirebaseRemoteConfig.getInstance()
-    private val gson = Gson()
 
     override suspend fun getManifest(): ModelManifest {
-        val fetchedManifest = fetchManifestJson()
-        parseManifest(fetchedManifest)?.let { return it }
-
-        // A failed fetch may still leave a valid, previously activated manifest in the cache.
-        parseManifest(remoteConfig.getString(REMOTE_MODEL_MANIFEST))?.let { return it }
-
-        Log.w(TAG, "MODEL_MANIFEST source=fallback reason=remote_manifest_unavailable")
-        return fallback.getManifest()
+        val defaults = fallback.getManifest()
+        fetchAndActivate()
+        val json = remoteConfig.getString(REMOTE_MODEL_MANIFEST)
+        val result = ModelManifestParser.parse(json, defaults)
+        if (result == null) {
+            Log.w(TAG, "MODEL_MANIFEST source=built_in reason=remote_manifest_missing_or_invalid")
+            return defaults
+        }
+        result.warnings.forEach { Log.w(TAG, "MODEL_MANIFEST warning: $it") }
+        Log.i(
+            TAG,
+            "MODEL_MANIFEST source=firebase set=${result.manifest.modelSetVersion} " +
+                result.manifest.models.joinToString { "${it.modelId}@v${it.version}" }
+        )
+        return result.manifest
     }
 
     override suspend fun getSignedDownloadUrl(model: ModelManifestItem): String = model.downloadUrl
 
-    private suspend fun fetchManifestJson(): String? = suspendCancellableCoroutine { continuation ->
+    /** Fetches at most every [FETCH_INTERVAL_SECONDS]; on failure the last activated values are used. */
+    private suspend fun fetchAndActivate(): Unit = suspendCancellableCoroutine { cont ->
         try {
-            remoteConfig.setConfigSettingsAsync(
-                FirebaseRemoteConfigSettings.Builder()
-                    // This is separate from the once-daily meter routing fetch. A model check
-                    // must see a newly published forced update without waiting until tomorrow.
-                    .setMinimumFetchIntervalInSeconds(0)
-                    .build()
-            ).addOnCompleteListener {
-                remoteConfig.setDefaultsAsync(mapOf(REMOTE_MODEL_MANIFEST to ""))
-                    .addOnCompleteListener {
-                        remoteConfig.fetchAndActivate().addOnCompleteListener fetchComplete@{ task ->
-                            if (!task.isSuccessful) {
-                                Log.w(TAG, "MODEL_MANIFEST fetch_failed", task.exception)
-                                if (continuation.isActive) continuation.resume(null)
-                                return@fetchComplete
-                            }
-                            val manifest = remoteConfig.getString(REMOTE_MODEL_MANIFEST)
-                            Log.i(TAG, "MODEL_MANIFEST fetch_success bytes=${manifest.length}")
-                            if (continuation.isActive) continuation.resume(manifest)
-                        }
-                    }
-            }
-        } catch (error: Exception) {
-            Log.w(TAG, "MODEL_MANIFEST fetch_exception", error)
-            if (continuation.isActive) continuation.resume(null)
-        }
-    }
-
-    private fun parseManifest(json: String?): ModelManifest? {
-        if (json.isNullOrBlank()) return null
-        return try {
-            val remoteManifest = gson.fromJson(json, RemoteModelManifest::class.java)
-            val staticProvider = StaticModelManifestProvider()
-            val defaults = staticProvider.modelItems.associateBy { it.modelId }
-            val updates = remoteManifest.models.associateBy { it.modelId }
-
-            if (updates.size != defaults.size || updates.keys != defaults.keys ||
-                remoteManifest.models.any { it.version <= 0 || it.downloadUrl.isBlank() }
-            ) {
-                Log.w(TAG, "MODEL_MANIFEST invalid_model_set")
-                return null
-            }
-
-            ModelManifest(
-                manifestVersion = 1,
-                modelSetId = "trueread",
-                modelSetVersion = remoteManifest.modelSetVersion.coerceAtLeast(1),
-                models = staticProvider.modelItems.map { default ->
-                    val update = updates.getValue(default.modelId)
-                    default.copy(version = update.version, downloadUrl = update.downloadUrl)
+            remoteConfig.fetch(FETCH_INTERVAL_SECONDS)
+                .continueWithTask { remoteConfig.activate() }
+                .addOnCompleteListener { task ->
+                    if (!task.isSuccessful) Log.w(TAG, "MODEL_MANIFEST fetch_failed; using cached values", task.exception)
+                    if (cont.isActive) cont.resume(Unit)
                 }
-            )
-        } catch (error: Exception) {
-            Log.w(TAG, "MODEL_MANIFEST invalid_json", error)
-            null
+        } catch (e: Exception) {
+            Log.w(TAG, "MODEL_MANIFEST fetch_exception; using cached values", e)
+            if (cont.isActive) cont.resume(Unit)
         }
     }
 
     companion object {
         private const val TAG = "FirebaseModelManifest"
         const val REMOTE_MODEL_MANIFEST = "model_manifest"
+
+        /** A newly published model is picked up by the next check at most 15 minutes later. */
+        private const val FETCH_INTERVAL_SECONDS = 15L * 60L
     }
-
-    private data class RemoteModelManifest(
-        val modelSetVersion: Int = 1,
-        val models: List<RemoteModelUpdate> = emptyList()
-    )
-
-    private data class RemoteModelUpdate(
-        val modelId: String = "",
-        val version: Int = 0,
-        val downloadUrl: String = ""
-    )
 }

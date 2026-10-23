@@ -1,16 +1,82 @@
 {
   "modelSetVersion": 2,
   "models": [
-    { "modelId": "svtrv2-long", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/svtrv2-long/download" },
-    { "modelId": "svtrv2-medium", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/svtrv2-medium/download" },
-    { "modelId": "svtrv2-short", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/svtrv2-short/download" },
-    { "modelId": "analog-ocr-long", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/analog-ocr-long/download" },
-    { "modelId": "analog-ocr-medium", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/analog-ocr-medium/download" },
-    { "modelId": "analog-ocr-short", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/analog-ocr-short/download" },
-    { "modelId": "dial-obb", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/dial-obb/download" },
-    { "modelId": "meter_classifier", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/meter-classifier/download" },
-    { "modelId": "meter_presence", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/meter-presence/download" },
-    { "modelId": "parameter_clf", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/parameter-clf/download" },
-    { "modelId": "spoof_clf", "version": 1, "downloadUrl": "https://true-read.com/trueread/models/spoof-clf/download" }
+    {
+      "modelId": "svtrv2-long",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/svtrv2-long/download",
+      "size": 14019608,
+      "sha256": "2ddfc0c73b235b9cad864eba373b01a324d893c1d2f5b7fc3e0934586834480c"
+    },
+    {
+      "modelId": "svtrv2-medium",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/svtrv2-medium/download",
+      "size": 14019608,
+      "sha256": "0e8016d0e635f79486762c5ec5e331e8c3105a55350904d11f80f78c4d4e829b"
+    },
+    {
+      "modelId": "svtrv2-short",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/svtrv2-short/download",
+      "size": 14019602,
+      "sha256": "13f9e98d215623842c77151b7b77c3a36618fbcd160cec73816f411fcc648e53"
+    },
+    {
+      "modelId": "analog-ocr-long",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/analog-ocr-long/download",
+      "size": 14019813,
+      "sha256": "8c27ac3ab25a4b6731031d6008c73192fe10f39d97a8079a6cce360a48ef75b4"
+    },
+    {
+      "modelId": "analog-ocr-medium",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/analog-ocr-medium/download",
+      "size": 14019813,
+      "sha256": "8c27ac3ab25a4b6731031d6008c73192fe10f39d97a8079a6cce360a48ef75b4"
+    },
+    {
+      "modelId": "analog-ocr-short",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/analog-ocr-short/download",
+      "size": 14019813,
+      "sha256": "8c27ac3ab25a4b6731031d6008c73192fe10f39d97a8079a6cce360a48ef75b4"
+    },
+    {
+      "modelId": "dial-obb",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/dial-obb/download",
+      "size": 3263316,
+      "sha256": "edb368a17d6aa614f3f7c97311aeac6adb47af3b3701ee5ee4e2794e5c07777b"
+    },
+    {
+      "modelId": "meter_classifier",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/meter-classifier/download",
+      "size": 4783145,
+      "sha256": "b14ffa26fd6728319aae85a1e1c73eff794b51bc13172e2a0858175300b3a453"
+    },
+    {
+      "modelId": "meter_presence",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/meter-presence/download",
+      "size": 10265418,
+      "sha256": "efef7ae49f635f1e20f02a6b8c074db0b00d81a040ec425086410adc7bbc0023"
+    },
+    {
+      "modelId": "parameter_clf",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/parameter-clf/download",
+      "size": 6227895,
+      "sha256": "6406e1108d680bceb3b7f1199d96a164116d6049b7db529703e05c4a48ee4c49"
+    },
+    {
+      "modelId": "spoof_clf",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/spoof-clf/download",
+      "size": 6227072,
+      "sha256": "0ea41ca5818127462d2201fd659679e1df3e844d5ef6cee915a202813a85b0a9"
+    }
   ]
 }

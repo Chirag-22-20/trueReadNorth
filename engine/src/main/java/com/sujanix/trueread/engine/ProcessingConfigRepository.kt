@@ -41,17 +41,16 @@ internal class ProcessingConfigRepository private constructor(context: Context) 
     private fun refresh(onComplete: (Boolean) -> Unit) {
         try {
             val remoteConfig = FirebaseRemoteConfig.getInstance()
-            remoteConfig.setConfigSettingsAsync(
-                FirebaseRemoteConfigSettings.Builder()
-                    .setMinimumFetchIntervalInSeconds(DAILY_FETCH_INTERVAL_SECONDS)
-                    .build()
-            )
             remoteConfig.setDefaultsAsync(
                 mapOf(
                     REMOTE_MODE to DEFAULT_MODE
                 )
             )
-            remoteConfig.fetchAndActivate().addOnCompleteListener { task ->
+            // Pass the interval per fetch instead of changing the shared Remote Config settings,
+            // which the model manifest check (15 min) uses too.
+            remoteConfig.fetch(DAILY_FETCH_INTERVAL_SECONDS)
+                .continueWithTask { remoteConfig.activate() }
+                .addOnCompleteListener { task ->
                 if (!task.isSuccessful) {
                     Log.w(TAG, "Remote Config refresh failed; using ${current().source} configuration", task.exception)
                     onComplete(false)

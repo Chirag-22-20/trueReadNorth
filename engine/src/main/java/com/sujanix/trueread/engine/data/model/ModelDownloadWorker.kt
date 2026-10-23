@@ -5,82 +5,42 @@ import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 
+/**
+ * Runs one model sync. Retries (WorkManager backoff) only for transient failures such as a
+ * dropped connection; blocked or deferred models do not cause endless retries — the next
+ * periodic check (or a new Firebase publish) handles them.
+ */
 class ModelDownloadWorker(
     appContext: Context,
     workerParams: WorkerParameters
-) : CoroutineWorker(
-    appContext,
-    workerParams
-) {
+) : CoroutineWorker(appContext, workerParams) {
+
+    override suspend fun doWork(): Result {
+        Log.i(TAG, "MODEL_SYNC_STARTED attempt=$runAttemptCount")
+        return try {
+            val report = ModelManager(applicationContext, FirebaseModelManifestProvider()).syncModels()
+            when {
+                !report.needsRetry -> {
+                    Log.i(TAG, "MODEL_SYNC_DONE $report")
+                    Result.success()
+                }
+                runAttemptCount < MAX_RETRIES -> {
+                    Log.w(TAG, "MODEL_SYNC_RETRY $report")
+                    Result.retry()
+                }
+                else -> {
+                    Log.e(TAG, "MODEL_SYNC_GAVE_UP after $runAttemptCount attempts; next periodic check retries. $report")
+                    Result.success()
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "MODEL_SYNC_CRASHED attempt=$runAttemptCount; existing models stay active", e)
+            if (runAttemptCount < MAX_RETRIES) Result.retry() else Result.success()
+        }
+    }
 
     companion object {
         private const val TAG = "MODEL_WORKER"
-    }
-
-    override suspend fun doWork(): Result {
-
-        Log.i(TAG, "MODEL_DOWNLOAD_STARTED attempt=$runAttemptCount")
-
-        Log.d(
-            TAG,
-            "======================================"
-        )
-
-        Log.d(
-            TAG,
-            "ModelDownloadWorker started"
-        )
-
-        Log.d(
-            TAG,
-            "Attempt = $runAttemptCount"
-        )
-
-        Log.d(
-            TAG,
-            "======================================"
-        )
-
-        return try {
-
-            val manager =
-                ModelManager(
-                    applicationContext,
-                    FirebaseModelManifestProvider()
-
-                )
-
-            val success =
-                manager.syncModels()
-
-            if (success) {
-
-                Log.d(TAG, "ONNX model synchronization SUCCESS")
-                Log.i(TAG, "MODEL_DOWNLOAD_COMPLETED all required model files verified and activated")
-
-                Result.success()
-
-            } else {
-                Log.e(TAG, "MODEL_DOWNLOAD_FAILED attempt=$runAttemptCount; retaining existing active models")
-                Log.e(
-                    TAG,
-                    "ONNX model synchronization FAILED. " +
-                            "Attempt=$runAttemptCount. Scheduling retry."
-                )
-
-                Result.retry()
-            }
-
-        } catch (e: Exception) {
-            Log.e(TAG, "MODEL_DOWNLOAD_FAILED attempt=$runAttemptCount; retaining existing active models", e)
-            Log.e(
-                TAG,
-                "Model synchronization exception. " +
-                        "Attempt=$runAttemptCount",
-                e
-            )
-
-            Result.retry()
-        }
+        private const val MAX_RETRIES = 6
     }
 }

@@ -5,6 +5,12 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
+import com.sujanix.trueread.engine.data.model.InstalledModelStore
+import com.sujanix.trueread.engine.data.model.ModelInstaller
+import com.sujanix.trueread.engine.data.model.ModelStorage
+import com.sujanix.trueread.engine.data.model.StaticModelManifestProvider
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.ScheduledThreadPoolExecutor
@@ -32,6 +38,9 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
         localProcessor = { pipeline }
     )
     private var lastMissingModels: Set<String> = emptySet()
+    private val installedStore = InstalledModelStore(appContext)
+    /** Model generation the current [pipeline] was built from; reload when the store moves on. */
+    @Volatile private var loadedGeneration = -1L
     private var lastInitializationAttemptAtMs = 0L
 
     fun start() {
@@ -119,7 +128,12 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     }.getOrDefault(false)
 
     private fun pollAndInitialize() {
-        if (state == State.CLOSED || pipeline != null) return
+        if (state == State.CLOSED) return
+        if (pipeline != null) {
+            val generation = installedStore.generation
+            if (generation != loadedGeneration) reloadPipeline(generation)
+            return
+        }
         if (state == State.FAILED &&
             System.currentTimeMillis() - lastInitializationAttemptAtMs < INITIALIZATION_RETRY_INTERVAL_MS
         ) return
@@ -143,21 +157,104 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
         initializationError = null
         try {
             Log.i(TAG, "All ONNX model files are present; initializing ONNX pipeline")
+            val generation = installedStore.generation
             val initializedExecutor = OnnxMeterPipeline(appContext)
             if (state == State.CLOSED) {
                 initializedExecutor.close()
                 return
             }
             pipeline = initializedExecutor
+            loadedGeneration = generation
+            installedStore.confirmPending()
             lastMissingModels = emptySet()
             state = State.READY
             Log.i(TAG, "ONNX pipeline is ready")
         } catch (error: Exception) {
             if (state == State.CLOSED) return
+            // Newly activated models that cannot load: restore the previous files and retry now.
+            if (rollbackPendingModels("initial load", error)) {
+                lastInitializationAttemptAtMs = 0L
+                state = State.WAITING_FOR_MODELS
+                return
+            }
             initializationError = error.message ?: error.javaClass.simpleName
             state = State.FAILED
             Log.e(TAG, "ONNX pipeline initialization failed", error)
         }
+    }
+
+    /**
+     * Swap in a pipeline built from newly activated models. Runs on the runtime thread, so no
+     * request is using the old pipeline here; a timed-out local inference that may still be
+     * running is allowed to finish before the old sessions are closed.
+     */
+    private fun reloadPipeline(generation: Long) {
+        Log.i(TAG, "MODEL_RELOAD generation $loadedGeneration -> $generation")
+        try {
+            val next = OnnxMeterPipeline(appContext)
+            val old = pipeline
+            pipeline = next
+            loadedGeneration = generation
+            installedStore.confirmPending()
+            processingRouter.retire(old)
+            Log.i(TAG, "MODEL_RELOAD_OK generation $generation is now serving")
+        } catch (error: Exception) {
+            // Keep serving the old in-memory sessions; put the old files back for the next start.
+            rollbackPendingModels("reload", error)
+            loadedGeneration = installedStore.generation
+        }
+    }
+
+    /** Restores the backups of the models activated in the newest generation and blocks them. */
+    private fun rollbackPendingModels(reason: String, error: Exception): Boolean {
+        val pending = installedStore.pendingActivations()
+        if (pending.isEmpty()) return false
+        Log.e(TAG, "MODEL_ROLLBACK during $reason: ${pending.map { it.modelId }}", error)
+        val installer = ModelInstaller(ModelStorage(appContext))
+        val defaults = StaticModelManifestProvider().modelItems.associateBy { it.modelId }
+        for (activation in pending) {
+            val base = defaults[activation.modelId] ?: continue
+            val bad = installedStore.installed(activation.modelId)
+            if (bad != null) {
+                // Never download this exact published file again; a new version/hash unblocks it.
+                installedStore.recordFailure(
+                    base.copy(version = bad.version, sha256 = bad.sha256, size = bad.size),
+                    block = true
+                )
+            }
+            val previous = activation.previous
+            if (previous != null && installer.rollback(base)) {
+                installedStore.setInstalled(activation.modelId, previous)
+                Log.w(TAG, "MODEL_ROLLBACK ${activation.modelId} restored v${previous.version}")
+            } else {
+                Log.e(TAG, "MODEL_ROLLBACK ${activation.modelId}: no previous file to restore")
+            }
+        }
+        installedStore.confirmPending()
+        return true
+    }
+
+    /** JSON status for the app: engine state and the installed version of every model. */
+    fun modelStatus(): String {
+        val storage = ModelStorage(appContext)
+        val models = JSONArray()
+        for (model in StaticModelManifestProvider().modelItems) {
+            val installed = installedStore.installed(model.modelId)
+            val file = storage.getEncryptedActiveModelFile(model)
+            models.put(
+                JSONObject()
+                    .put("id", model.modelId)
+                    .put("version", installed?.version ?: 0)
+                    .put("sha256", installed?.sha256?.take(12) ?: "")
+                    .put("present", file.isFile && file.length() > 0L)
+            )
+        }
+        return JSONObject()
+            .put("engineState", state.name)
+            .put("generation", installedStore.generation)
+            .put("loadedGeneration", loadedGeneration)
+            .put("models", models)
+            .toString()
     }
 
     private fun loadBitmapFromUri(imagePath: String): Bitmap? = try {

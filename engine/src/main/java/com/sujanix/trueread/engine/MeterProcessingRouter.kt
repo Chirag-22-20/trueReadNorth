@@ -75,6 +75,16 @@ internal class MeterProcessingRouter(
     private fun reason(result: String): String = result.substringAfter("ERROR|", "invalid_result")
     private fun elapsedMs(startedAt: Long): Long = (System.nanoTime() - startedAt) / 1_000_000
 
+    /** Closes a replaced pipeline after any local inference already queued on it finishes. */
+    fun retire(old: OnnxMeterPipeline?) {
+        if (old == null) return
+        try {
+            localExecutor.execute { runCatching { old.close() }.onFailure { Log.w(TAG, "Old pipeline close failed", it) } }
+        } catch (e: Exception) {
+            runCatching { old.close() }
+        }
+    }
+
     override fun close() {
         localExecutor.shutdownNow()
     }

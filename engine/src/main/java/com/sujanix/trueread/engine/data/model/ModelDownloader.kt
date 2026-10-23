@@ -23,6 +23,7 @@ class ModelDownloader(
         model: ModelManifestItem,
         downloadUrl: String,
         completedChunks: MutableSet<Int>,
+        resume: Boolean = false,
         onChunkCompleted: suspend (
             Int, Set<Int>, Long, Int
         ) -> Unit
@@ -37,14 +38,17 @@ class ModelDownloader(
 
         partFile.parentFile?.mkdirs()
 
-        // This implementation intentionally starts from zero.
-        // ModelManager removes any old partial file before calling us.
-        if (partFile.exists() && !partFile.delete()) {
-            Log.e(TAG, "Cannot remove partial file: ${model.fileName}")
-            return@withContext false
-        }
-
         val totalSize = model.size
+        // Resume only when the caller vouches for the chunk list and the sparse file has the
+        // right length; the final SHA-256 check still covers every byte.
+        val resuming = resume && partFile.isFile && partFile.length() == totalSize
+        if (!resuming) {
+            completedChunks.clear()
+            if (partFile.exists() && !partFile.delete()) {
+                Log.e(TAG, "Cannot remove partial file: ${model.fileName}")
+                return@withContext false
+            }
+        }
 
         if (totalSize <= 0L) {
             Log.e(TAG, "Invalid expected size: $totalSize")
@@ -61,12 +65,15 @@ class ModelDownloader(
         val totalChunks = totalChunksLong.toInt()
 
         try {
-            RandomAccessFile(partFile, "rw").use { file ->
-                file.setLength(totalSize)
-                file.fd.sync()
+            if (!resuming) {
+                RandomAccessFile(partFile, "rw").use { file ->
+                    file.setLength(totalSize)
+                    file.fd.sync()
+                }
             }
 
             for (chunkIndex in 0 until totalChunks) {
+                if (chunkIndex in completedChunks) continue
                 val result = downloadChunk(
                     url = downloadUrl,
                     chunkIndex = chunkIndex,

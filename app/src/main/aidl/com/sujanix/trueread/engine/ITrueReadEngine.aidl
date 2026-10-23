@@ -1,13 +1,19 @@
 package com.sujanix.trueread.engine;
 
+// Keep this file identical in app/ and engine/. Only ever APPEND new methods at the end:
+// transaction codes follow declaration order, and an older Engine must keep working with a
+// newer app (an unknown method then returns null on the client).
 interface ITrueReadEngine {
     String healthCheck();
 
-     String processReading(String imagePath);
+    String processReading(String imagePath);
 
-     boolean classifyImage(String imagePath);
+    boolean classifyImage(String imagePath);
 
-     boolean checkMeterDirty(String imagePath);
+    boolean checkMeterDirty(String imagePath);
 
     String processReadingV2(String imagePath);
+
+    /** JSON: engine state + installed version of each model. Added in Engine versionCode 3. */
+    String getModelStatus();
 }

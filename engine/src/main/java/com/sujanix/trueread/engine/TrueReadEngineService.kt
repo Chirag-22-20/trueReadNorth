@@ -47,6 +47,11 @@ class TrueReadEngineService : Service() {
             enforceTrustedCaller()
             return runtime.checkMeterDirty(imagePath)
         }
+
+        override fun getModelStatus(): String {
+            enforceTrustedCaller()
+            return runtime.modelStatus()
+        }
     }
 
     private fun enforceTrustedCaller() {

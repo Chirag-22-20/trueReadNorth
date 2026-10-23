@@ -13,8 +13,8 @@ android {
         applicationId "com.sujanix.trueread.engine"
         minSdk 26
         targetSdk 33
-        versionCode 2
-        versionName "2.0"
+        versionCode 3
+        versionName "3.0"
         ndk {
             //noinspection ChromeOsAbiSupport
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -50,6 +50,10 @@ android {
 
     buildFeatures {
         aidl true
+    }
+    testOptions {
+        // android.util.Log etc. return defaults in JVM unit tests instead of throwing.
+        unitTests.returnDefaultValues = true
     }
     sourceSets {
         main {
