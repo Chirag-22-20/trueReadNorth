@@ -1,0 +1,43 @@
+# Checks every push and pull request: unit tests, then debug and release (R8) builds of the
+# app and the engine. Uses no secrets: AWS keys stay empty here, so nothing can reach AWS.
+name: Android CI
+
+on:
+  push:
+    branches: [ main, 'improve/**' ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests (app + engine)
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :engine:testDebugUnitTest
+
+      - name: Debug and release builds (app + engine)
+        run: ./gradlew --no-daemon :app:assembleDebug :engine:assembleDebug :app:assembleRelease :engine:assembleRelease
+
+      - name: Test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            app/build/reports/tests/
+            engine/build/reports/tests/
+          retention-days: 7
