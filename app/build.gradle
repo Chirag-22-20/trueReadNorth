@@ -17,7 +17,6 @@ apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
 apply plugin: 'kotlin-kapt'
 apply plugin: 'dagger.hilt.android.plugin'
-apply plugin: 'org.jetbrains.dokka'
 
 // Secrets live in local.properties (git-ignored) or CI environment variables, never in source.
 def localProps = new Properties()
@@ -34,8 +33,8 @@ android {
     compileSdk 34
     defaultConfig {
         applicationId "com.sujanix.truereadlink"
-        minSdkVersion 26
-        targetSdkVersion 34
+        minSdk 26
+        targetSdk 34
         versionCode 14
         versionName "7.2.14"
 
@@ -79,32 +78,19 @@ android {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
     }
-    lintOptions {
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+    lint {
         abortOnError false
     }
 
-    packagingOptions {
-        exclude 'META-INF/LICENSE.md'
-        exclude 'META-INF/LICENSE'
-        exclude 'META-INF/ASL2.0'
-        exclude 'META-INF/NOTICE.md'
+    packaging {
+        resources {
+            excludes += ['META-INF/LICENSE.md', 'META-INF/LICENSE', 'META-INF/ASL2.0', 'META-INF/NOTICE.md']
+        }
     }
     namespace 'com.sujanix.truereadlink'
-
-//    packagingOptions {
-//        jniLibs {
-//            useLegacyPackaging true
-//        }
-//    }
-
-//    splits {
-//        abi {
-//            enable true
-//            reset()
-//            include "x86", "x86_64"
-//            universalApk false
-//        }
-//    }
 
     applicationVariants.all { variant ->
         variant.outputs.all {
@@ -114,6 +100,7 @@ android {
 
     buildFeatures {
         aidl true
+        buildConfig true
         compose true
     }
     composeOptions {
@@ -121,22 +108,8 @@ android {
     }
 }
 
-// App assets folder:
-project.ext.ASSET_DIR = projectDir.toString() + '/src/main/assets'
-//ext.versionCodes = ['armeabi-v7a': 1, 'arm64-v8a': 2, 'x86': 3, 'x86_64': 4]
-// Download TF Lite model.
-//apply from: 'download.gradle'
 apply plugin: 'com.google.gms.google-services'
 apply plugin: 'com.google.firebase.crashlytics'
-
-tasks.named("dokkaHtml") {
-    outputDirectory.set(file("../documentation/html"))
-}
-tasks.withType(dokkaHtml.getClass()).configureEach {
-    pluginsMapConfiguration.set(
-            ["org.jetbrains.dokka.base.DokkaBase": """{ "separateInheritedMembers": true}"""]
-    )
-}
 
 dependencies {
     // Versions: gradle/libs.versions.toml (one version per library, shared with the engine).
@@ -191,10 +164,9 @@ dependencies {
     implementation libs.okhttp.logging
     implementation libs.gson
 
-    // AWS (photos to S3, readings to DynamoDB)
+    // AWS (photos to S3, readings to DynamoDB). AWSConfiguration comes with aws-android-sdk-core.
     implementation libs.aws.s3
     implementation libs.aws.ddb
-    implementation(libs.aws.mobile.client) { transitive = true }
 
     // Firebase (versions from the BOM)
     implementation platform(libs.firebase.bom)

@@ -68,7 +68,6 @@ play-services-location = { module = "com.google.android.gms:play-services-locati
 coil-compose = { module = "io.coil-kt:coil-compose", version.ref = "coil" }
 aws-s3 = { module = "com.amazonaws:aws-android-sdk-s3", version.ref = "aws" }
 aws-ddb = { module = "com.amazonaws:aws-android-sdk-ddb", version.ref = "aws" }
-aws-mobile-client = { module = "com.amazonaws:aws-android-sdk-mobile-client", version.ref = "aws" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 compose-ui = { module = "androidx.compose.ui:ui" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }

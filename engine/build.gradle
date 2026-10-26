@@ -12,18 +12,12 @@ android {
     defaultConfig {
         applicationId "com.sujanix.trueread.engine"
         minSdk 26
-        targetSdk 33
+        targetSdk 34
         versionCode 3
         versionName "3.0"
         ndk {
             //noinspection ChromeOsAbiSupport
             abiFilters 'arm64-v8a', 'armeabi-v7a'
-        }
-
-        packagingOptions {
-            jniLibs {
-                useLegacyPackaging = true
-            }
         }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -37,8 +31,8 @@ android {
         }
     }
 
-    aaptOptions {
-        noCompress "onnx"
+    androidResources {
+        noCompress 'onnx'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -50,6 +44,10 @@ android {
 
     buildFeatures {
         aidl true
+        buildConfig true
+    }
+    lint {
+        abortOnError false
     }
     testOptions {
         // android.util.Log etc. return defaults in JVM unit tests instead of throwing.
@@ -60,11 +58,13 @@ android {
             aidl.srcDirs = ['src/main/aidl']
         }
     }
-    packagingOptions {
-        exclude 'META-INF/LICENSE.md'
-        exclude 'META-INF/LICENSE'
-        exclude 'META-INF/ASL2.0'
-        exclude 'META-INF/NOTICE.md'
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += ['META-INF/LICENSE.md', 'META-INF/LICENSE', 'META-INF/ASL2.0', 'META-INF/NOTICE.md']
+        }
     }
 }
 
