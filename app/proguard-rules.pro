@@ -40,3 +40,7 @@
     public static int d(...);
     public static int i(...);
 }
+
+# R8 (AGP 8.7) fails optimising CameraX 1.0.1's CameraUseCaseAdapter.updateViewPort
+# ("Unused argument with users"); leave that class as it is.
+-keepclassmembers class androidx.camera.core.internal.CameraUseCaseAdapter { *; }
