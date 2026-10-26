@@ -15,6 +15,7 @@ limitations under the License.
 */
 apply plugin: 'com.android.application'
 apply plugin: 'kotlin-android'
+apply plugin: 'org.jetbrains.kotlin.plugin.compose'
 apply plugin: 'kotlin-kapt'
 apply plugin: 'dagger.hilt.android.plugin'
 
@@ -102,9 +103,6 @@ android {
         aidl true
         buildConfig true
         compose true
-    }
-    composeOptions {
-        kotlinCompilerExtensionVersion '1.5.14'
     }
 }
 
