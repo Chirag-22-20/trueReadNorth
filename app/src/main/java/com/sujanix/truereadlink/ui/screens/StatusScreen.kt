@@ -847,7 +847,7 @@ fun StatusScreen(
                 SecondaryTrueReadButton(
                     text = "SAVE FOR LATER",
                     onClick = onSaveForLater,
-                    enabled = uiState.isLocationFetched && if (uiState.isSpecialStatus) {
+                    enabled = if (uiState.isSpecialStatus) {
                         uiState.imageUri != null && uiState.abnormalities.isNotBlank()
                     } else {
                         uiState.hasKwh &&
