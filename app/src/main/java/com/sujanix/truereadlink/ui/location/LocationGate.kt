@@ -49,18 +49,20 @@ import com.google.android.gms.tasks.CancellationTokenSource
 /**
  * Billing is not allowed without the meter reader's location.
  *
- * Shown on the Status screen: until the phone has a real location fix, a dialog that cannot be
- * dismissed covers the screen and walks the reader through what is missing:
+ * Checked EVERY time: whenever the Status screen is shown and whenever the app comes back to the
+ * front, it checks the permission and that location is switched on, and takes a fresh fix. Until
+ * that passes, a dialog that cannot be dismissed covers the screen:
  *   1. location permission  -> asks for it (or opens the app's settings if it was denied for good)
  *   2. location switched off -> the system "Turn on location" popup; if refused, Open Settings
  *   3. waiting for a fix     -> "Getting your location..." (GPS works without internet too)
- * [onLocation] is called once a fix arrives. [onExit] leaves billing (back to the billing app).
- * Coming back from Settings re-checks automatically.
+ * If location is switched off later, the screen is blocked again at the next check.
+ * [onLocation] gets each new fix; [onLost] is called whenever billing must wait for a location;
+ * [onExit] leaves billing (back to the billing app).
  */
 @Composable
 fun LocationGate(
-    hasLocation: Boolean,
     onLocation: (latitude: String, longitude: String) -> Unit,
+    onLost: () -> Unit,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -68,25 +70,34 @@ fun LocationGate(
     val fused = remember(context) { LocationServices.getFusedLocationProviderClient(context) }
     val settingsClient = remember(context) { LocationServices.getSettingsClient(context) }
     val currentOnLocation by rememberUpdatedState(onLocation)
+    val currentOnLost by rememberUpdatedState(onLost)
 
-    var state by remember { mutableStateOf(if (hasLocation) GateState.READY else GateState.CHECKING) }
-    var attempt by remember { mutableStateOf(0) }
+    var state by remember { mutableStateOf(GateState.CHECKING) }
+    /** A system dialog (permission / turn on location) is open: ignore resume events meanwhile. */
+    var systemDialogOpen by remember { mutableStateOf(false) }
+    var permissionAsked by remember { mutableStateOf(false) }
+    var turnOnPopupShown by remember { mutableStateOf(false) }
+
+    LaunchedEffect(state) {
+        Log.d(TAG, "state=$state")
+        if (state != GateState.READY) currentOnLost()
+    }
 
     fun hasPermission(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
             ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
+    /** [quiet]: already have a fix; refresh it without blocking, keep the old one if no new fix comes. */
     @SuppressLint("MissingPermission")
-    fun fetchFix() {
+    fun fetchFix(quiet: Boolean) {
         if (!hasPermission()) { state = GateState.NO_PERMISSION; return }
-        state = GateState.FETCHING
+        if (!quiet) state = GateState.FETCHING
         val request = CurrentLocationRequest.Builder()
             .setPriority(Priority.PRIORITY_HIGH_ACCURACY)
             .setMaxUpdateAgeMillis(MAX_FIX_AGE_MS)
             .setDurationMillis(FIX_TIMEOUT_MS)
             .build()
-        val cancel = CancellationTokenSource()
-        fused.getCurrentLocation(request, cancel.token)
+        fused.getCurrentLocation(request, CancellationTokenSource().token)
             .addOnSuccessListener { location: Location? ->
                 if (location != null) {
                     accept(location, "current", currentOnLocation) { state = GateState.READY }
@@ -94,25 +105,26 @@ fun LocationGate(
                     // No new fix in time: accept the last known one only if it is recent.
                     fused.lastLocation.addOnSuccessListener { last: Location? ->
                         val fresh = last != null && System.currentTimeMillis() - last.time <= MAX_FIX_AGE_MS
-                        if (fresh) accept(last!!, "last", currentOnLocation) { state = GateState.READY }
-                        else {
-                            Log.w(TAG, "No location fix yet")
-                            state = GateState.NO_FIX
+                        when {
+                            fresh -> accept(last!!, "last", currentOnLocation) { state = GateState.READY }
+                            quiet -> Log.w(TAG, "No new fix on refresh; keeping the current one")
+                            else -> { Log.w(TAG, "No location fix yet"); state = GateState.NO_FIX }
                         }
-                    }.addOnFailureListener { state = GateState.NO_FIX }
+                    }.addOnFailureListener { if (!quiet) state = GateState.NO_FIX }
                 }
             }
             .addOnFailureListener {
                 Log.e(TAG, "Location request failed", it)
-                state = GateState.NO_FIX
+                if (!quiet) state = GateState.NO_FIX
             }
     }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
+        systemDialogOpen = false
         val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         state = when {
-            granted -> GateState.CHECKING.also { attempt++ }
+            granted -> GateState.CHECKING
             activity != null && !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION) ->
                 GateState.PERMISSION_BLOCKED
             else -> GateState.NO_PERMISSION
@@ -120,56 +132,67 @@ fun LocationGate(
     }
 
     val turnOnLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { result ->
+        systemDialogOpen = false
         if (result.resultCode == Activity.RESULT_OK) {
             Log.i(TAG, "Location turned on from the system popup")
-            fetchFix()
+            fetchFix(quiet = false)
         } else {
             Log.w(TAG, "Reader declined to turn location on")
             state = GateState.LOCATION_OFF
         }
     }
 
-    fun checkSettingsThenFetch() {
-        if (!hasPermission()) { state = GateState.NO_PERMISSION; return }
+    fun askPermission() {
+        permissionAsked = true
+        systemDialogOpen = true
+        permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+    }
+
+    /** The full check: permission -> location switched on -> fresh fix. */
+    fun check(reason: String) {
+        if (systemDialogOpen) return
+        Log.d(TAG, "check ($reason), state=$state")
+        if (!hasPermission()) {
+            when {
+                state == GateState.PERMISSION_BLOCKED -> Unit // waits for the reader to allow it in Settings
+                !permissionAsked -> { state = GateState.NO_PERMISSION; askPermission() }
+                else -> state = GateState.NO_PERMISSION
+            }
+            return
+        }
+        val hadFix = state == GateState.READY
         val settingsRequest = LocationSettingsRequest.Builder()
             .addLocationRequest(LocationRequest.Builder(Priority.PRIORITY_HIGH_ACCURACY, 1_000).build())
             .setAlwaysShow(true)
             .build()
         settingsClient.checkLocationSettings(settingsRequest)
-            .addOnSuccessListener { fetchFix() }
+            .addOnSuccessListener { fetchFix(quiet = hadFix) }
             .addOnFailureListener { e ->
-                if (e is ResolvableApiException) {
+                Log.w(TAG, "Location is switched off")
+                state = GateState.LOCATION_OFF
+                // The system popup once per check cycle; after a refusal, Open Settings is offered.
+                if (e is ResolvableApiException && !turnOnPopupShown) {
+                    turnOnPopupShown = true
+                    systemDialogOpen = true
                     runCatching { turnOnLauncher.launch(IntentSenderRequest.Builder(e.resolution).build()) }
-                        .onFailure { state = GateState.LOCATION_OFF }
-                } else {
-                    state = GateState.LOCATION_OFF
+                        .onFailure { systemDialogOpen = false }
                 }
             }
     }
 
-    // First check, and again after each "Try again".
-    LaunchedEffect(attempt) {
-        if (state == GateState.READY) return@LaunchedEffect
-        if (!hasPermission()) {
-            state = GateState.NO_PERMISSION
-            permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-        } else {
-            checkSettingsThenFetch()
-        }
-    }
-
-    // Back from Settings (location or app permission): check again.
+    // Every time the screen is shown and every time the app comes back to the front
+    // (the observer also receives ON_RESUME right away when the screen opens).
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME &&
-                (state == GateState.LOCATION_OFF || state == GateState.PERMISSION_BLOCKED || state == GateState.NO_PERMISSION)
-            ) {
-                if (hasPermission()) checkSettingsThenFetch()
-            }
+            if (event == Lifecycle.Event.ON_RESUME) check("resume")
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    // After the permission is granted the check continues from here.
+    LaunchedEffect(state) {
+        if (state == GateState.CHECKING && hasPermission() && !systemDialogOpen) check("permission granted")
     }
 
     if (state == GateState.READY) return
@@ -202,9 +225,7 @@ fun LocationGate(
         },
         confirmButton = {
             when (state) {
-                GateState.NO_PERMISSION -> TextButton(onClick = {
-                    permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
-                }) { Text("Allow") }
+                GateState.NO_PERMISSION -> TextButton(onClick = { askPermission() }) { Text("Allow") }
                 GateState.PERMISSION_BLOCKED -> TextButton(onClick = {
                     context.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
@@ -214,7 +235,7 @@ fun LocationGate(
                 GateState.LOCATION_OFF -> TextButton(onClick = {
                     context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 }) { Text("Open Settings") }
-                GateState.NO_FIX -> TextButton(onClick = { state = GateState.CHECKING; attempt++ }) { Text("Try again") }
+                GateState.NO_FIX -> TextButton(onClick = { turnOnPopupShown = false; state = GateState.FETCHING; check("try again") }) { Text("Try again") }
                 else -> Unit
             }
         },

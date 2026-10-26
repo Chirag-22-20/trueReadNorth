@@ -173,19 +173,14 @@ fun StatusScreen(
     var showRemarkField by rememberSaveable { mutableStateOf(false) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // Billing is not allowed without location: the gate covers the screen until there is a fix.
-    // A fix already taken for this consumer (e.g. coming back from a reading screen) is reused.
-    LaunchedEffect(consumerNo) {
-        session.location(consumerNo)?.let { (lat, lon) ->
-            if (!uiState.isLocationFetched) viewModel.setLocation(lat, lon)
-        }
-    }
+    // Billing is not allowed without location: checked every time this screen is shown and every
+    // time the app comes back, with a fresh fix; NEXT / SAVE FOR LATER wait for it.
     LocationGate(
-        hasLocation = uiState.isLocationFetched || session.location(consumerNo) != null,
         onLocation = { lat, lon ->
             viewModel.setLocation(lat, lon)
             session.saveLocation(consumerNo, lat, lon)
         },
+        onLost = { viewModel.setLocationFetched(false) },
         onExit = { activity.finish() },
     )
 

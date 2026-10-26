@@ -44,6 +44,7 @@ class ConsumerSession @Inject constructor(
      * (reopened before submitting) keeps its choices.
      */
     fun begin(consumerNo: String) {
+        locations.clear() // every visit needs its own fresh GPS fix
         if (consumerNo.isBlank()) return
         val previous = prefs.getString(KEY_CONSUMER, null)
         if (previous == consumerNo) return
