@@ -67,6 +67,10 @@ fun SummaryScreen(
 ) {
     val context = LocalContext.current
     val activity = context as MainActivity
+    // Forced-update check (Remote Config), as on the Status screen: once each time Summary opens.
+    LaunchedEffect(Unit) {
+        activity.getSubdivisionFromRemoteConfig(activity.mrId)
+    }
     val session = context.consumerSession()
     val kvaIsCalculated = session.isKvaCalculated
     val kvahIsCalculated = session.isKvahCalculated

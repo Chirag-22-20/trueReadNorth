@@ -121,9 +121,6 @@ class MainActivity : AppCompatActivity() {
 
 
 
-    private var isAppUpdateCheckRunning = false
-    private var isForcedUpdateDialogShowing = false
-    private var forcedUpdateDialog: AlertDialog? = null
     private var engineBackgroundNoticeShown = false
     private var engineReadyNoticeShown = false
     private var awaitingEngineInstallPermission = false
@@ -131,6 +128,32 @@ class MainActivity : AppCompatActivity() {
 
     private val engineDownloadDialog = EngineDownloadDialog(this)
     private val enginePackage by lazy { EnginePackage(this) }
+    /** Forced update from Remote Config; the other values it fetches are handled here as before. */
+    private val forceUpdate by lazy {
+        ForceUpdateChecker(this) { remoteConfig ->
+            // Preserve the existing Remote Config values.
+            val mrIdsJson = remoteConfig.getString("mr_ids")
+            isServerActive = remoteConfig.getBoolean("server_active")
+
+            val batchSize = remoteConfig.getLong("data_batch_size")
+            if (batchSize > 0) {
+                viewModel.setDataUploadBatchSize(batchSize.toInt())
+            }
+
+            val mrNeedsUpdate = try {
+                Gson().fromJson(
+                    mrIdsJson,
+                    Array<MrId>::class.java
+                )?.contains(MrId(mrId.orEmpty())) == true
+            } catch (e: Exception) {
+                Log.e("UPDATE", "Could not parse mr_ids", e)
+                false
+            }
+
+            Log.d("UPDATE", "MR-specific update flag=$mrNeedsUpdate")
+            Log.d("UPDATE", "server_active=$isServerActive")
+        }
+    }
     private val viewModel: MLExecutionViewModel by viewModels()
 
     private lateinit var engineConnectionManager: EngineConnectionManager
@@ -721,185 +744,6 @@ class MainActivity : AppCompatActivity() {
      * This function is used to check the version of the app.
      */
     // New SubDivision wise update
-    private fun handleModelsVersionCheck(rootObject: JSONObject) {
-        val remoteModelsVersion = rootObject.optInt("models_version", -1)
-        val localModelsVersion = ModelVersionStore.getLocalVersion(this)
-
-        Log.d("UPDATE", "models_version remote=$remoteModelsVersion local=$localModelsVersion")
-
-        if (remoteModelsVersion > localModelsVersion) {
-//            showDownloadPopup(remoteModelsVersion)
-        }
-    }
-
-
-    private fun appUpdate(subDiv: String) {
-        if (isAppUpdateCheckRunning || isFinishing || isDestroyed) return
-
-        if (subDiv.isBlank() || subDiv.equals("null", ignoreCase = true)) {
-            Log.e("UPDATE", "Subdivision is missing. Cannot check app version.")
-            return
-        }
-
-        isAppUpdateCheckRunning = true
-
-        val remoteConfig = FirebaseRemoteConfig.getInstance()
-        mFirebaseRemoteConfig = remoteConfig
-
-        val configSettings = FirebaseRemoteConfigSettings.Builder()
-            .setMinimumFetchIntervalInSeconds(3600)
-            .build()
-
-        remoteConfig.setConfigSettingsAsync(configSettings)
-
-        val defaults = mapOf(
-            "new_sb_fg_version" to """{"subdivisions": []}"""
-        )
-
-        remoteConfig.setDefaultsAsync(defaults)
-            .addOnCompleteListener(this) defaultsListener@{
-                remoteConfig.fetchAndActivate()
-                    .addOnCompleteListener(this) fetchListener@{ task ->
-
-                        isAppUpdateCheckRunning = false
-
-                        if (isFinishing || isDestroyed) return@fetchListener
-
-                        if (!task.isSuccessful) {
-                            Log.e(
-                                "UPDATE",
-                                "Remote Config fetch failed; checking available cached config",
-                                task.exception
-                            )
-                        }
-
-                        try {
-                            val json = remoteConfig.getString("new_sb_fg_version")
-                            when (val decision = AppUpdatePolicy.decide(json, subDiv) { getVersionCode() }) {
-                                AppUpdatePolicy.Decision.MissingSubdivisions,
-                                is AppUpdatePolicy.Decision.Invalid -> return@fetchListener
-
-                                is AppUpdatePolicy.Decision.MustUpdate -> {
-                                    showForcedUpdateDialog(
-                                        decision.currentVersion,
-                                        decision.latestVersion
-                                    )
-                                    // Keep existing model-version handling unchanged.
-                                    handleModelsVersionCheck(decision.entry)
-                                }
-
-                                is AppUpdatePolicy.Decision.UpToDate -> {
-                                    Log.d(
-                                        "UPDATE",
-                                        "App is up to date for ${decision.entry.optString("name").trim()}"
-                                    )
-                                    forcedUpdateDialog?.dismiss()
-                                    forcedUpdateDialog = null
-                                    isForcedUpdateDialogShowing = false
-                                    // Keep existing model-version handling unchanged.
-                                    handleModelsVersionCheck(decision.entry)
-                                }
-
-                                AppUpdatePolicy.Decision.NotFound -> Log.e(
-                                    "UPDATE",
-                                    "No version policy found for subdivision=$subDiv"
-                                )
-                            }
-
-                            // Preserve the existing Remote Config values.
-                            val mrIdsJson = remoteConfig.getString("mr_ids")
-                            isServerActive = remoteConfig.getBoolean("server_active")
-
-                            val batchSize = remoteConfig.getLong("data_batch_size")
-                            if (batchSize > 0) {
-                                viewModel.setDataUploadBatchSize(batchSize.toInt())
-                            }
-
-                            val mrNeedsUpdate = try {
-                                Gson().fromJson(
-                                    mrIdsJson,
-                                    Array<MrId>::class.java
-                                )?.contains(MrId(mrId.orEmpty())) == true
-                            } catch (e: Exception) {
-                                Log.e("UPDATE", "Could not parse mr_ids", e)
-                                false
-                            }
-
-                            Log.d("UPDATE", "MR-specific update flag=$mrNeedsUpdate")
-                            Log.d("UPDATE", "server_active=$isServerActive")
-
-                        } catch (e: Exception) {
-                            Log.e("UPDATE", "App version check failed", e)
-                        }
-                    }
-            }
-    }
-
-
-
-
-    private fun showForcedUpdateDialog(
-        currentVersion: Int,
-        latestVersion: Int
-    ) {
-        if (isFinishing || isDestroyed) return
-        if (forcedUpdateDialog?.isShowing == true) return
-
-        isForcedUpdateDialogShowing = true
-
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Update Required")
-            .setMessage(
-                "Your installed version is $currentVersion, but version " +
-                        "$latestVersion is required for your subdivision.\n\n" +
-                        "Please update TrueReadLink to continue."
-            )
-            .setCancelable(false)
-            .setPositiveButton("UPDATE", null)
-            .create()
-
-        forcedUpdateDialog = dialog
-
-        dialog.setCanceledOnTouchOutside(false)
-
-        dialog.setOnDismissListener {
-            isForcedUpdateDialogShowing = false
-            if (forcedUpdateDialog === dialog) {
-                forcedUpdateDialog = null
-            }
-        }
-
-        dialog.show()
-
-        // Do not allow the UPDATE button to dismiss the dialog automatically.
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            if (NEW_APK_URL.isBlank()) {
-                Toast.makeText(
-                    this,
-                    "Update URL is not configured.",
-                    Toast.LENGTH_LONG
-                ).show()
-                return@setOnClickListener
-            }
-
-            try {
-                downloadHelper = DownloadHelper(this, NEW_APK_URL)
-                downloadHelper.enqueueDownload()
-            } catch (e: Exception) {
-                Log.e("UPDATE", "Unable to start APK download", e)
-
-                Toast.makeText(
-                    this,
-                    "Unable to start the update. Please try again.",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
-    }
-
-
-
-
     /**
      * This function shows a dialog to update the app.
      */
@@ -1001,63 +845,8 @@ class MainActivity : AppCompatActivity() {
     }
 
 
-    fun getSubdivisionFromRemoteConfig(mrId: String?) {
-
-        val remoteConfig = FirebaseRemoteConfig.getInstance()
-
-        remoteConfig.fetchAndActivate()
-            .addOnCompleteListener { task ->
-
-                if (!task.isSuccessful) {
-                    Log.e("MR_SUBDIV", "Remote Config fetch failed")
-                    return@addOnCompleteListener
-                }
-
-                try {
-                    val json = remoteConfig.getString("mr_id")
-
-                    Log.d("MR_SUBDIV", "Remote Config JSON fetched")
-
-                    val rootObject = JSONObject(json)
-
-                    val dataArray = rootObject.getJSONArray("data")
-
-                    for (i in 0 until dataArray.length()) {
-
-                        val obj = dataArray.getJSONObject(i)
-
-                        val firebaseMrId = obj.getLong("mr_id").toString()
-
-                        if (firebaseMrId == mrId) {
-
-                            val subDiv = obj.optString("ofc_subdivision")
-
-                            Log.d("MR_SUBDIV", "MR ID = $mrId")
-                            Log.d("MR_SUBDIV", "Subdivision = $subDiv")
-
-                            if (subDiv.isNotBlank()) {
-                                appUpdate(subDiv)
-                            }
-
-                            return@addOnCompleteListener
-                        }
-                    }
-
-                    Log.e(
-                        "MR_SUBDIV",
-                        "MR ID not found in Remote Config: $mrId"
-                    )
-
-                } catch (e: Exception) {
-
-                    Log.e(
-                        "MR_SUBDIV",
-                        "JSON parsing error",
-                        e
-                    )
-                }
-            }
-    }
+    /** Reader -> subdivision -> forced-update check, all from Remote Config (see ForceUpdateChecker). */
+    fun getSubdivisionFromRemoteConfig(mrId: String?) = forceUpdate.checkForReader(mrId)
 
     companion object {
         const val TAG = "CameraXBasic"
