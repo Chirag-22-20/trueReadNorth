@@ -119,45 +119,8 @@ class StartActivity : AppCompatActivity() {
                 }
             }
         }
-        viewModel.getSectionData()
-        viewModel.sectionDataResponse.observe(this){
-            CoroutineScope(Dispatchers.IO).launch {
-                when (it) {
-                    is Resource.Success -> {
-                        try {
-                            repository.deleteSectionData()
-                            repository.insertSectionList(it.value)
-                            Log.d("INSERT", "INSERT WORKING")
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-
-                    is Resource.Failure -> {
-                        try {
-                            if (repository.getSectionData().isEmpty()) {
-                                val inputStream: InputStream =
-                                    application?.assets?.open("section.json") as InputStream
-                                val size: Int = inputStream.available()
-                                val buffer = ByteArray(size)
-                                inputStream.read(buffer)
-                                val jsonString = String(buffer)
-                                val gson = Gson()
-
-                                val list =
-                                    gson.fromJson(jsonString, Array<SectionData>::class.java)
-                                        .asList()
-                                repository.insertSectionList(list)
-                            }
-                        } catch (e: Exception){
-                            e.printStackTrace()
-                        }
-                    }
-
-                    Resource.Loading -> {}
-                }
-            }
-        }
+        // Section / office list from Firebase Remote Config (was the getofficedatalist API).
+        SectionDataSync.refresh(this, repository)
 
     }
 

@@ -71,7 +71,6 @@ import com.google.gson.Gson
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
-import com.sujanix.truereadlink.data.model.MrSubDivRequest
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.UserApi
 import com.sujanix.truereadlink.data.remote.request.MrId
@@ -273,8 +272,8 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }
-        viewModel.getSectionData()
-        cacheSectionData()
+        // Section / office list from Firebase Remote Config (was the getofficedatalist API).
+        SectionDataSync.refresh(this, repository)
 
 //        viewModel.tempDeleteAll()
 //        uninstallApp()
@@ -550,48 +549,6 @@ class MainActivity : AppCompatActivity() {
      * The data is then inserted into the local database or read from assets if needed.
      */
 
-
-    private fun cacheSectionData() {
-        viewModel.sectionDataResponse.observe(this) {
-            CoroutineScope(Dispatchers.IO).launch {
-                when (it) {
-                    is Resource.Success -> {
-                        try {
-                            repository.deleteSectionData()
-                            repository.insertSectionList(it.value)
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    }
-
-                    is Resource.Failure -> {
-                        try {
-                            if (repository.getSectionData().isEmpty()) {
-                                val inputStream: InputStream =
-                                    application?.assets?.open("section.json") as InputStream
-                                val size: Int = inputStream.available()
-                                val buffer = ByteArray(size)
-                                inputStream.read(buffer)
-                                val jsonString = String(buffer)
-                                val gson = Gson()
-
-                                val list =
-                                    gson.fromJson(jsonString, Array<SectionData>::class.java)
-                                        .asList()
-                                repository.insertSectionList(list)
-                            }
-                        } catch (e: Exception){
-                            e.printStackTrace()
-                        }
-                    }
-                    Resource.Loading -> {
-                    }
-
-                    else -> {}
-                }
-            }
-        }
-    }
 
     override fun onPause() {
         super.onPause()

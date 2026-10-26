@@ -2,8 +2,6 @@ package com.sujanix.truereadlink.data.remote
 
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.LoginData
-import com.sujanix.truereadlink.data.model.MrSubDivRequest
-import com.sujanix.truereadlink.data.model.MrSubdivResponse
 import com.sujanix.truereadlink.data.remote.request.MrId
 import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
 import com.sujanix.truereadlink.data.remote.response.*
@@ -151,13 +149,6 @@ interface UserApi {
         @Body loginData: LoginData
     ) : LoginResponse
 
-    /**
-     * Retrieves section data.
-     *
-     * @return A list of [SectionData] representing the sections.
-     */
-    @GET("getofficedatalist")
-    suspend fun getSectionData(): List<SectionData>
 
     /**
      * Checks if the provided image is a spoof.
@@ -206,8 +197,4 @@ interface UserApi {
         @Body logs: List<LogsRequest>
     ): LogsResponse
 
-    @POST("get_mr_subdiv/")
-    suspend fun getMrSubdiv(
-        @Body request: MrSubDivRequest
-    ): Response<MrSubdivResponse>
 }

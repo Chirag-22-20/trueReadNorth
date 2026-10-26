@@ -27,8 +27,6 @@ import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.BillingData
 import com.sujanix.truereadlink.data.model.LoginData
 import com.sujanix.truereadlink.data.model.MeterData
-import com.sujanix.truereadlink.data.model.MrSubDivRequest
-import com.sujanix.truereadlink.data.model.MrSubdivResponse
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.UserApi
 import com.sujanix.truereadlink.data.remote.request.MeterDataRemote
@@ -291,19 +289,6 @@ class UserRepository @Inject constructor(
             presentMeterStatus = if (abnormality == "Everything is Ok") "Ok" else presentMeterStatus
         }
         return uploadImages(data)
-    }
-
-    suspend fun getMrSubdiv(
-        mrId: String
-    ): Resource<MrSubdivResponse> {
-
-        return safeApiCall {
-            api.getMrSubdiv(
-                MrSubDivRequest(
-                    mr_id = mrId
-                )
-            ).body() ?: throw Exception("Empty response")
-        }
     }
 
     /**
@@ -724,12 +709,6 @@ class UserRepository @Inject constructor(
 
     suspend fun getSectionData() = meterDao.getSectionData()
 
-    /**
-     * Retrieves SectionData from the API.
-     *
-     * @return A [Resource] representing the result of the API call.
-     */
-    suspend fun getSectionDataApi() = safeApiCall{ api.getSectionData() }
     /**
      * Checks if an image is a spoofed image using the API.
      *

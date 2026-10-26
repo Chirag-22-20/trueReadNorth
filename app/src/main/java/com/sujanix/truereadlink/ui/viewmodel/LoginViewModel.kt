@@ -55,24 +55,4 @@ class LoginViewModel @Inject constructor(
     fun saveUserData(registerUser: RegisterData)  = viewModelScope.launch {
         repository.saveUserData(registerUser)
     }
-    /**
-     * LiveData holding the section data response resource.
-     * It emits a [Resource.Loading] state while the section data request is in progress,
-     * and [Resource.Success] or [Resource.Error] upon completion.
-     */
-    private val _sectionDataResponse: MutableLiveData<Resource<List<SectionData>>> =
-        MutableLiveData()
-    val sectionDataResponse: LiveData<Resource<List<SectionData>>>
-        get() = _sectionDataResponse
-
-    /**
-     * Fetches section data from the repository.
-     * Updates [sectionDataResponse] with the loading state, then with the result from [repository.getSectionDataApi].
-     */
-    fun getSectionData(){
-        viewModelScope.launch {
-            _sectionDataResponse.postValue(Resource.Loading)
-            _sectionDataResponse.postValue(repository.getSectionDataApi())
-        }
-    }
 }
