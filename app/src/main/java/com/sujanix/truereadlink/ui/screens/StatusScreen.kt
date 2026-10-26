@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -17,36 +19,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material.icons.outlined.CameraAlt
-import androidx.compose.material.icons.outlined.Camera
-import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
-import android.Manifest
-import android.app.Activity
-import android.content.Context
-import android.provider.Settings
-import android.content.Intent
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.core.app.ActivityCompat
-import com.google.android.gms.location.LocationServices
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -57,67 +43,28 @@ import com.sujanix.truereadlink.ui.screens.StatusAbnormalityDialog
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.ui.viewmodel.StatusViewModel
 import android.net.Uri
-import android.util.Log
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
-import androidx.camera.core.UseCaseGroup
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.PaintingStyle.Companion.Stroke
-import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.core.content.FileProvider
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import com.google.android.gms.location.LocationRequest
-import com.google.android.gms.location.LocationSettingsRequest
-import com.google.android.gms.location.SettingsClient
 import com.sujanix.truereadlink.data.local.entity.Meter
-import com.sujanix.truereadlink.data.model.statusAbnormalities
 import com.sujanix.truereadlink.ui.activity.MainActivity
-import com.sujanix.truereadlink.ui.kwh.KwhCaptureProcessor
 import com.sujanix.truereadlink.ui.theme.Background
 import com.sujanix.truereadlink.ui.theme.Border
-import com.sujanix.truereadlink.ui.theme.ErrorBackground
 import com.sujanix.truereadlink.ui.theme.Manrope
 import com.sujanix.truereadlink.ui.theme.Surface
 import com.sujanix.truereadlink.ui.theme.TextPrimary
@@ -126,7 +73,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -141,7 +87,6 @@ import com.sujanix.truereadlink.ui.theme.Success
 import com.sujanix.truereadlink.ui.theme.SuccessBackground
 import com.sujanix.truereadlink.utils.SavedMeterImage
 import com.sujanix.truereadlink.ui.location.LocationGate
-import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -319,9 +264,7 @@ fun StatusScreen(
                     if (!isReadingPf) pfList.isNotEmpty() else false
         )
 
-
     }
-
 
     LaunchedEffect(
         showMd,
@@ -346,7 +289,6 @@ fun StatusScreen(
     LaunchedEffect(pastStatusResponse) {
 
         when (val response = pastStatusResponse) {
-
 
             is Resource.Success -> {
                 val previousStatus =
@@ -577,7 +519,6 @@ fun StatusScreen(
                 }
             )
 
-
             val captureCount = listOf(
                 uiState.showMd,
                 uiState.showPf,
@@ -685,7 +626,6 @@ fun StatusScreen(
                     enabled = true,
                     onClick = onKwhClick
                 )
-
 
             // ---------------------------------------------------------
             // MD
@@ -1006,100 +946,6 @@ fun StatusScreen(
             }
         }
     }
-}
-
-
-
-@Composable
-fun StatusOption(
-    text: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .fillMaxHeight()
-            .background(
-                color = if (selected) {
-                    MaterialTheme.colorScheme.secondaryContainer
-                } else {
-                    Color.Transparent
-                }
-            )
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyLarge,
-            fontSize = 11.sp,
-            maxLines = 1
-        )
-    }
-}
-
-@Composable
-private fun StatusReadingRow(
-    title: String,
-    completed: Boolean,
-    onClick: () -> Unit,
-    enabled: Boolean
-) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .drawBehind {
-
-                val strokeWidth = 1.dp.toPx()
-
-                drawRoundRect(
-                    color = Color(0xFFFF7043),
-                    style = Stroke(
-                        width = strokeWidth,
-                        pathEffect = PathEffect.dashPathEffect(
-                            floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
-                            0f
-                        )
-                    ),
-                    cornerRadius = CornerRadius(4.dp.toPx())
-                )
-            }
-            .clickable(enabled = enabled) {
-                onClick()
-            },
-        shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (completed) {
-                Color(0xFFE8F5E9)
-            } else {
-                Color.White
-            }
-        )
-
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-
-            Text(
-                text = title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium
-            )
-
-            Text(
-                text = if (completed) "Completed" else "Pending",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
-            )
-        }
-    }
-
 }
 
 @Composable

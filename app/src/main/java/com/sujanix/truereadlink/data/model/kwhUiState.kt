@@ -2,17 +2,7 @@ package com.sujanix.truereadlink.data.model
 
 import android.net.Uri
 
-
-
-data class KwhOcrResult(
-    val reading: String,
-    val meterType: String,
-    val parameter: String,
-    val spoof: Boolean
-)
-
 data class StatusUiState(
-
 
     // Status
     val status: String = "Ok",
@@ -75,7 +65,6 @@ data class StatusUiState(
     val isNBPDCL: Boolean = false
 )
 
-
 data class StatusAbnormality(
     val category: String,
     val title: String,
@@ -89,13 +78,6 @@ data class Abnormality(
     val value: String,
     val id: Int
 )
-
-
-
-
-
-
-
 
 val statusAbnormalities = listOf(
 
@@ -204,8 +186,6 @@ val statusAbnormalities = listOf(
         id = 15
     )
 )
-
-
 
 data class SummarySlideData(
     val title: String,

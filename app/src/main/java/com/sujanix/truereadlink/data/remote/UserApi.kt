@@ -4,10 +4,8 @@ import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.LoginData
 import com.sujanix.truereadlink.data.model.MrSubDivRequest
 import com.sujanix.truereadlink.data.model.MrSubdivResponse
-import com.sujanix.truereadlink.data.remote.request.MeterDataRemote
 import com.sujanix.truereadlink.data.remote.request.MrId
 import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
-import com.sujanix.truereadlink.data.remote.request.S3BatchPayload
 import com.sujanix.truereadlink.data.remote.response.*
 import okhttp3.MultipartBody
 import okhttp3.RequestBody

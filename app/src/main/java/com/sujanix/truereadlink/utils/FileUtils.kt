@@ -2,14 +2,10 @@ package com.sujanix.truereadlink.utils
 
 import com.sujanix.truereadlink.BuildConfig
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.exifinterface.media.ExifInterface
 import com.amazonaws.auth.BasicAWSCredentials
 import com.amazonaws.internal.StaticCredentialsProvider
 import com.amazonaws.mobile.config.AWSConfiguration
@@ -22,21 +18,8 @@ import com.amazonaws.services.s3.AmazonS3Client
 import com.sujanix.truereadlink.data.model.BillingData
 import com.sujanix.truereadlink.data.model.MeterData
 import java.io.File
-import java.io.FileOutputStream
 import java.io.FileWriter
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-
-
-fun File.addCustomMetaData(json: String, orientation: String) {
-
-    ExifInterface(this).apply {
-        setAttribute(ExifInterface.TAG_USER_COMMENT, json)
-        setAttribute(ExifInterface.TAG_ORIENTATION, orientation)
-        saveAttributes()
-    }
-}
 
 fun File.copyImage(file: File){
     if (!this.exists()) {
@@ -201,10 +184,6 @@ fun Activity.exportBillingCsv(list: List<BillingData>){
         Log.d("FATAL", "S3Error: ${e.message}")
     }
 }
-
-
-
-
 
 fun Activity.uploadToS3(file: File){
     val region = Region.getRegion(Regions.US_EAST_1)
