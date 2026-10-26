@@ -38,7 +38,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView

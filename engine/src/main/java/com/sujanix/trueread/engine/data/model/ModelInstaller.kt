@@ -1,7 +1,7 @@
 
 package com.sujanix.trueread.engine.data.model
 
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import com.sujanix.trueread.engine.security.ModelCrypto
 import com.sujanix.trueread.engine.security.ModelKeyManager
 import java.io.File

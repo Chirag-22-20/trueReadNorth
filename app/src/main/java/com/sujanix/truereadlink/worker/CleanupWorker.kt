@@ -2,7 +2,7 @@ package com.sujanix.truereadlink.worker
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy

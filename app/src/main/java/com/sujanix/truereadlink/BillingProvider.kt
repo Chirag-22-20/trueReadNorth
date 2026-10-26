@@ -15,7 +15,7 @@ import android.os.Binder
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import com.sujanix.truereadlink.data.repository.UserRepository
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn

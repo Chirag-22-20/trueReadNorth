@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import com.sujanix.trueread.engine.data.model.InstalledModelStore
 import com.sujanix.trueread.engine.data.model.ModelInstaller
 import com.sujanix.trueread.engine.data.model.ModelStorage

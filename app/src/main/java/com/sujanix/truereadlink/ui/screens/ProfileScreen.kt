@@ -21,7 +21,7 @@ import androidx.compose.foundation.layout.Box
 import android.app.Activity
 import android.content.Intent
 import android.provider.Settings
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.activity.compose.BackHandler
 import com.sujanix.truereadlink.utils.exportBillingCsv
 import com.sujanix.truereadlink.utils.exportCsv

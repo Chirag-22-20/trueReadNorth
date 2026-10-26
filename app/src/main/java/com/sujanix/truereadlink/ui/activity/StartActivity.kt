@@ -6,7 +6,7 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import android.view.View
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels

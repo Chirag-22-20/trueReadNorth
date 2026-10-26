@@ -56,7 +56,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.core.content.FileProvider
 import java.net.URI
 import java.text.SimpleDateFormat

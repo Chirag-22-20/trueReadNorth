@@ -6,7 +6,7 @@ import com.sujanix.truereadlink.session.consumerSession
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope

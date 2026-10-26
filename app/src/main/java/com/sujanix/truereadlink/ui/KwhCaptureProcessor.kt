@@ -5,7 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.net.Uri
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
 import com.sujanix.truereadlink.ui.activity.MainActivity

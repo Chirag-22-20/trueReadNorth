@@ -1,6 +1,6 @@
 package com.sujanix.truereadlink.data.model
 
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey

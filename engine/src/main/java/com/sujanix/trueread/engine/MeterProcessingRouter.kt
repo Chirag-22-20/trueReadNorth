@@ -1,7 +1,7 @@
 package com.sujanix.trueread.engine
 
 import android.graphics.Bitmap
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import java.math.BigDecimal
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit

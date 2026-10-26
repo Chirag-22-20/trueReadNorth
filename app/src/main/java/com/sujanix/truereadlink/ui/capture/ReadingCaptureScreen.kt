@@ -2,7 +2,7 @@ package com.sujanix.truereadlink.ui.capture
 
 import android.content.Context
 import android.net.ConnectivityManager
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background

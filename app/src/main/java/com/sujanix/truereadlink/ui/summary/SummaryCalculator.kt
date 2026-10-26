@@ -1,6 +1,6 @@
 package com.sujanix.truereadlink.ui.summary
 
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import java.math.BigDecimal
 import java.math.RoundingMode
 

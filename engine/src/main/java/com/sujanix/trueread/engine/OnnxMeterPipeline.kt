@@ -2,7 +2,7 @@ package com.sujanix.trueread.engine
 
 import android.content.Context
 import android.graphics.Bitmap
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import com.sujanix.trueread.engine.security.ModelCrypto
 import com.sujanix.trueread.engine.security.ModelKeyManager
 import ai.onnxruntime.OnnxJavaType

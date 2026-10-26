@@ -1,7 +1,7 @@
 package com.sujanix.truereadlink.session
 
 import android.content.Context
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.android.EntryPointAccessors

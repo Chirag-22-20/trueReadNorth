@@ -1,7 +1,7 @@
 package com.sujanix.truereadlink.ui.capture
 
 import android.net.Uri
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asFlow

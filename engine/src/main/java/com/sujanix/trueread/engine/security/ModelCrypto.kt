@@ -1,6 +1,6 @@
 package com.sujanix.trueread.engine.security
 
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File

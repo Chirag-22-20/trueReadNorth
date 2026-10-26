@@ -3,7 +3,7 @@ package com.sujanix.truereadlink.utils
 import com.sujanix.truereadlink.BuildConfig
 import android.app.Activity
 import android.content.Intent
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.amazonaws.auth.BasicAWSCredentials
@@ -192,6 +192,8 @@ fun Activity.uploadToS3(file: File){
         BasicAWSCredentials(BuildConfig.AWS_EXPORT_ACCESS_KEY, BuildConfig.AWS_EXPORT_SECRET_KEY)
     val provider = StaticCredentialsProvider(credentials)
     val s3Client = AmazonS3Client(provider, region)
+    // Required before any transfer (the removed aws-mobile-client used to create it as a side effect).
+    com.amazonaws.mobileconnectors.s3.transferutility.TransferNetworkLossHandler.getInstance(applicationContext)
     val transferUtility = TransferUtility.builder()
         .context(this)
         .s3Client(AmazonS3Client(provider, region))

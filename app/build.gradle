@@ -87,6 +87,10 @@ android {
     }
 
     packaging {
+        // Matches android:extractNativeLibs="true" in the manifest (native libs extracted on install).
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += ['META-INF/LICENSE.md', 'META-INF/LICENSE', 'META-INF/ASL2.0', 'META-INF/NOTICE.md']
         }

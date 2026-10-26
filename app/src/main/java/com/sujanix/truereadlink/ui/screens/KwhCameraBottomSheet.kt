@@ -15,7 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import android.util.Size
 import android.view.Surface
 

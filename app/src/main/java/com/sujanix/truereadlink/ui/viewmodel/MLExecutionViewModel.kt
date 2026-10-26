@@ -3,7 +3,7 @@ package com.sujanix.truereadlink.ui.viewmodel
 import android.content.Context
 import com.sujanix.truereadlink.session.consumerSession
 import android.graphics.Bitmap
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel

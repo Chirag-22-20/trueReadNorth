@@ -1,6 +1,6 @@
 package com.sujanix.truereadlink.ui.screens.login
 
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background

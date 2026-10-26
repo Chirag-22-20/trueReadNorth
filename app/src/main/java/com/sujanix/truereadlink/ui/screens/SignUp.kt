@@ -40,7 +40,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import com.sujanix.truereadlink.data.remote.response.RegisterData
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType

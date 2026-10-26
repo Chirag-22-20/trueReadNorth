@@ -3,7 +3,7 @@ package com.sujanix.truereadlink.data.intake
 import android.annotation.SuppressLint
 import android.content.Context
 import android.provider.Settings
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import com.google.gson.Gson
 import com.sujanix.truereadlink.BuildConfig
 import com.sujanix.truereadlink.data.local.dao.OutboxDao

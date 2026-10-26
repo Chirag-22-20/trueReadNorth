@@ -7,7 +7,7 @@ import android.content.ServiceConnection
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import java.util.concurrent.atomic.AtomicBoolean
 import com.sujanix.trueread.engine.ITrueReadEngine
 

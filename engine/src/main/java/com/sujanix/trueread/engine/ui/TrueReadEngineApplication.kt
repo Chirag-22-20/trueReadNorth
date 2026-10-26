@@ -2,7 +2,7 @@ package com.sujanix.trueread.engine.ui
 
 
 import android.app.Application
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import com.sujanix.trueread.engine.ProcessingConfigRepository
 import com.sujanix.trueread.engine.ProcessingConfigUpdateScheduler
 import com.sujanix.trueread.engine.data.model.ModelUpdateScheduler

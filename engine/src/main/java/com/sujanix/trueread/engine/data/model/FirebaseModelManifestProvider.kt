@@ -1,6 +1,6 @@
 package com.sujanix.trueread.engine.data.model
 
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import com.google.firebase.remoteconfig.FirebaseRemoteConfig
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume

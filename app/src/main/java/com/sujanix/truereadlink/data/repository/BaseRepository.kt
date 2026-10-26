@@ -1,6 +1,6 @@
 package com.sujanix.truereadlink.data.repository
 
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import com.sujanix.truereadlink.data.remote.Resource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException

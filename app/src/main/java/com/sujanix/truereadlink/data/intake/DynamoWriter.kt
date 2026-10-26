@@ -1,6 +1,6 @@
 package com.sujanix.truereadlink.data.intake
 
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import com.amazonaws.AmazonClientException
 import com.amazonaws.AmazonServiceException
 import com.amazonaws.ClientConfiguration
