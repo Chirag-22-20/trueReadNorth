@@ -29,7 +29,9 @@ class MyApplication : Application(), Configuration.Provider {
         CleanupWorker.scheduleCleanupWorker(this)
     }
 
-    override fun getWorkManagerConfiguration() = Configuration.Builder()
-        .setWorkerFactory(workerFactory)
-        .build()
+    // WorkManager 2.9: a property instead of getWorkManagerConfiguration(); same configuration.
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setWorkerFactory(workerFactory)
+            .build()
 }

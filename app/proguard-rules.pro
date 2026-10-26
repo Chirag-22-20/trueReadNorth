@@ -32,3 +32,11 @@
 -dontwarn org.bouncycastle.jsse.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# Release builds drop debug/info logs (intent extras, FCM token, file paths, reading details
+# and consumer data went to logcat). Warnings and errors stay for field diagnosis.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}

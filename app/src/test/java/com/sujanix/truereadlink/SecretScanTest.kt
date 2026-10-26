@@ -31,4 +31,15 @@ class SecretScanTest {
         }
         assertTrue("AWS key material written in source (move it to local.properties): $findings", findings.isEmpty())
     }
+
+    /** Keys reach the code only through BuildConfig; no log line may print them. */
+    @Test
+    fun awsKeysAreNeverLogged() {
+        val logOfKey = Regex("""Log\.[a-z]\(.*BuildConfig\.AWS_""")
+        val findings = File("src/main").walkTopDown()
+            .filter { it.isFile && it.extension in setOf("kt", "java") }
+            .flatMap { f -> f.readLines().mapIndexedNotNull { i, line -> if (logOfKey.containsMatchIn(line)) "${f.path}:${i + 1}" else null } }
+            .toList()
+        assertTrue("AWS key printed to the log: $findings", findings.isEmpty())
+    }
 }
