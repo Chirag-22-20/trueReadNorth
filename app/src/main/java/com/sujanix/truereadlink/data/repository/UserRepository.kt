@@ -102,7 +102,6 @@ class UserRepository @Inject constructor(
     private val TAG: String = "UserRepository"
 
     private companion object {
-        const val TWO_HOURS_MS = 2 * 60 * 60 * 1000L
         const val IMAGE_NOT_FOUND = "Image not found in phone"
     }
 
@@ -191,7 +190,7 @@ class UserRepository @Inject constructor(
      */
     suspend fun syncBulkData(backGroundSync: Boolean = false): Resource<AddConsumerResponse> =
         syncMutex.withLock {
-            val batchSize = getDataUploadBatchSize().coerceAtLeast(1)
+            val batchSize = SyncPolicy.effectiveBatchSize(getDataUploadBatchSize())
             val attempted = HashSet<String>()
             val failed = mutableListOf<ErrorConsumer>()
             var pushed = 0
@@ -199,10 +198,7 @@ class UserRepository @Inject constructor(
 
             while (true) {
                 val pending = getMeterData().filter { !it.isPushed && it.consumerAcNo !in attempted }
-                if (pending.isEmpty()) break
-                if (!backGroundSync && pending.size < batchSize &&
-                    pending.none { isOlderThan(it, TWO_HOURS_MS) }
-                ) break
+                if (!SyncPolicy.shouldSendNow(backGroundSync, pending, batchSize)) break
 
                 val batch = pending.take(batchSize)
                 attempted += batch.map { it.consumerAcNo }
@@ -259,11 +255,6 @@ class UserRepository @Inject constructor(
 
     /** Number of readings saved on this device that have not reached the server yet. */
     suspend fun pendingCount(): Int = getMeterData().count { !it.isPushed }
-
-    private fun isOlderThan(data: MeterData, ageMs: Long): Boolean {
-        val readingDate = data.readingDate.toString().toLongOrNull() ?: return false
-        return System.currentTimeMillis() - readingDate >= ageMs
-    }
 
     /** Prepares each record (OCR status + images in S3). Records that cannot be prepared are skipped this run. */
     private suspend fun prepareBatch(batch: List<MeterData>): List<MeterData> = coroutineScope {

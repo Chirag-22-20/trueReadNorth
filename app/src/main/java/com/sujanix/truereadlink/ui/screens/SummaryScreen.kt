@@ -2,7 +2,6 @@ package com.sujanix.truereadlink.ui.screens
 
 import JsonBuilder
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -21,15 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.EditNote
 import androidx.compose.material.icons.outlined.Send
@@ -38,41 +33,26 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import android.app.Activity
 import android.content.ClipData
-import android.content.Context
 import android.content.Intent
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import com.sujanix.truereadlink.utils.AppLog as Log
-import androidx.core.content.FileProvider
-import java.net.URI
-import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,7 +69,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
 import com.sujanix.truereadlink.data.model.MeterData
-import com.sujanix.truereadlink.data.model.SummarySlideData
 import com.sujanix.truereadlink.data.model.statusAbnormalities
 import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.session.ConsumerSession
@@ -101,14 +80,7 @@ import com.sujanix.truereadlink.ui.summary.SummaryViewModel
 import com.sujanix.truereadlink.ui.theme.Surface
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import java.io.File
-import java.io.FileOutputStream
-import java.math.BigDecimal
-import java.math.RoundingMode
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlin.plus
 import kotlin.toString
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1212,261 +1184,5 @@ fun SummaryScreen(
             showReadingProgress = false,
             showAutoCaptureMessage = false
         )
-    }
-}
-
-@Composable
-private fun SummaryStatusChip(
-    icon: String,
-    text: String,
-    backgroundColor: Color,
-    contentColor: Color
-) {
-
-    Surface(
-        shape = RoundedCornerShape(7.dp),
-        color = backgroundColor
-    ) {
-
-        Row(
-            modifier = Modifier.padding(
-                horizontal = 9.dp,
-                vertical = 5.dp
-            ),
-            verticalAlignment =
-                Alignment.CenterVertically
-        ) {
-
-            Text(
-                text = icon,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                color = contentColor
-            )
-
-            Spacer(
-                modifier = Modifier.width(5.dp)
-            )
-
-            Text(
-                text = text,
-                fontSize = 11.sp,
-                color = contentColor
-            )
-        }
-    }
-}
-
-@Composable
-private fun displayedReading(ocrReading: String, manualReading: String): String =
-    manualReading.takeIf { it.isNotBlank() && it != ocrReading } ?: ocrReading
-
-private fun isOcrReading(ocrReading: String, manualReading: String): Boolean =
-    manualReading.isBlank() || manualReading == ocrReading
-
-@Composable
-private fun SummaryReadingCard(
-    icon: String,
-    title: String,
-    value: String,
-    unit: String,
-    isOcr: Boolean,
-    sourceLabel: String? = null,
-    onEdit: () -> Unit
-) {
-
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-
-        shape = RoundedCornerShape(12.dp),
-
-        color = Color.White,
-
-        border = BorderStroke(
-            1.dp,
-            Color(0xFFE5E2DC)
-        )
-    ) {
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(
-                    start = 10.dp,
-                    end = 7.dp,
-                    top = 10.dp,
-                    bottom = 10.dp
-                ),
-
-            verticalAlignment =
-                Alignment.CenterVertically
-        ) {
-
-            // ---------------------------------------------
-            // ICON
-            // ---------------------------------------------
-
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(
-                        RoundedCornerShape(9.dp)
-                    )
-                    .background(
-                        Color(0xFFF8F6F1)
-                    ),
-
-                contentAlignment =
-                    Alignment.Center
-            ) {
-
-                Text(
-                    text = icon,
-                    fontSize = 14.sp,
-                    color = Color(0xFF555555)
-                )
-            }
-
-            Spacer(
-                modifier = Modifier.width(11.dp)
-            )
-
-            // ---------------------------------------------
-            // READING
-            // ---------------------------------------------
-
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
-
-                Text(
-                    text = title,
-                    fontSize = 11.sp,
-                    color = Color(0xFF777777)
-                )
-
-                Spacer(
-                    modifier = Modifier.height(2.dp)
-                )
-
-                Row(
-                    verticalAlignment =
-                        Alignment.Bottom
-                ) {
-
-                    Text(
-                        text = value.ifBlank {
-                            "Not Found"
-                        },
-
-                        fontSize = 16.sp,
-
-                        fontWeight =
-                            FontWeight.Medium,
-
-                        color =
-                            if (value.isBlank()) {
-                                Color(0xFFC62828)
-                            } else {
-                                Color(0xFF17212B)
-                            }
-                    )
-
-                    if (
-                        unit.isNotBlank() &&
-                        value.isNotBlank()
-                    ) {
-
-                        Spacer(
-                            modifier = Modifier.width(5.dp)
-                        )
-
-                        Text(
-                            text = unit,
-                            fontSize = 12.sp,
-                            color = Color(0xFF555555),
-                            modifier = Modifier.padding(
-                                bottom = 1.dp
-                            )
-                        )
-                    }
-                }
-            }
-
-            // ---------------------------------------------
-            // Reading source badge
-            // ---------------------------------------------
-
-            if (isOcr && sourceLabel == null) {
-
-                Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = Color(0xFFE0F1E7)
-                ) {
-
-                    Text(
-                        text = "✓ OCR",
-
-                        fontSize = 9.sp,
-
-                        color =
-                            Color(0xFF14734A),
-
-                        modifier = Modifier.padding(
-                            horizontal = 7.dp,
-                            vertical = 4.dp
-                        )
-                    )
-                }
-            } else {
-                Surface(
-                    shape = RoundedCornerShape(5.dp),
-                    color = Color(0xFFFCE3E3)
-                ) {
-                    Text(
-                        text = "✎ ${sourceLabel ?: "Manual"}",
-                        fontSize = 9.sp,
-                        color = Color(0xFFC62828),
-                        modifier = Modifier.padding(
-                            horizontal = 7.dp,
-                            vertical = 4.dp
-                        )
-                    )
-                }
-
-                Spacer(
-                    modifier = Modifier.width(8.dp)
-                )
-            }
-
-            if (isOcr) {
-                Spacer(modifier = Modifier.width(8.dp))
-            }
-
-            // ---------------------------------------------
-            // EDIT
-            // ---------------------------------------------
-
-            IconButton(
-                onClick = onEdit,
-
-                modifier = Modifier.size(30.dp)
-            ) {
-
-                Icon(
-                    imageVector =
-                        Icons.Outlined.Edit,
-
-                    contentDescription =
-                        "Edit $title",
-
-                    tint =
-                        Color(0xFF17212B),
-
-                    modifier =
-                        Modifier.size(17.dp)
-                )
-            }
-        }
     }
 }

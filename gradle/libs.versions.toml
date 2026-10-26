@@ -31,6 +31,8 @@ firebaseConfigEngine = "21.6.1"
 opencv = "4.5.3.0"
 onnxruntime = "1.31.0"
 junit = "4.13.2"
+robolectric = "4.14.1"
+androidxTestCore = "1.6.1"
 androidxTestRunner = "1.6.2"
 androidxTestExtJunit = "1.2.1"
 espresso = "3.5.1"
@@ -89,6 +91,8 @@ firebase-config-ktx-engine = { module = "com.google.firebase:firebase-config-ktx
 opencv-contrib = { module = "com.quickbirdstudios:opencv-contrib", version.ref = "opencv" }
 onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
 junit = { module = "junit:junit", version.ref = "junit" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
 androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
 androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
 espresso-core = { module = "androidx.test.espresso:espresso-core", version.ref = "espresso" }

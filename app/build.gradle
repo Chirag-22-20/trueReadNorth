@@ -86,6 +86,11 @@ android {
         abortOnError false
     }
 
+    testOptions {
+        // Unit tests read the shipped assets (payload contract) through Robolectric.
+        unitTests.includeAndroidResources = true
+    }
+
     packaging {
         // Matches android:extractNativeLibs="true" in the manifest (native libs extracted on install).
         jniLibs {
@@ -183,6 +188,8 @@ dependencies {
 
     // Tests
     testImplementation libs.junit
+    testImplementation libs.robolectric
+    testImplementation libs.androidx.test.core
     androidTestImplementation libs.androidx.test.runner
     androidTestImplementation libs.androidx.test.ext.junit
     androidTestImplementation libs.room.testing

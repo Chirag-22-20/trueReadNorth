@@ -25,7 +25,8 @@ import javax.inject.Singleton
  * Keys come from BuildConfig (local.properties, never in git) and are never logged.
  */
 @Singleton
-class DynamoWriter @Inject constructor() {
+/* open: unit tests replace put() with a fake (IntakeSyncTest). */
+open class DynamoWriter @Inject constructor() {
 
     sealed class Result {
         object Ok : Result()
@@ -55,7 +56,7 @@ class DynamoWriter @Inject constructor() {
         ).apply { setRegion(Region.getRegion(region)) }
     }
 
-    suspend fun put(table: String, item: Map<String, AttributeValue>): Result = withContext(Dispatchers.IO) {
+    open suspend fun put(table: String, item: Map<String, AttributeValue>): Result = withContext(Dispatchers.IO) {
         if (!isConfigured) return@withContext Result.AuthProblem("DynamoDB keys are not configured in this build")
         try {
             client.putItem(PutItemRequest().withTableName(table).withItem(item))

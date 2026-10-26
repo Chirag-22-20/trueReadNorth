@@ -129,9 +129,7 @@ class MainActivity : AppCompatActivity() {
     private var awaitingEngineInstallPermission = false
     private var pendingEngineApk: File? = null
 
-    private var engineDownloadDialog: AlertDialog? = null
-    private var engineDownloadProgress: ProgressBar? = null
-    private var engineDownloadText: TextView? = null
+    private val engineDownloadDialog = EngineDownloadDialog(this)
     private val viewModel: MLExecutionViewModel by viewModels()
 
     private lateinit var engineConnectionManager: EngineConnectionManager
@@ -141,34 +139,19 @@ class MainActivity : AppCompatActivity() {
 
     @Inject
     lateinit var userPref: UserPreferences
-    private lateinit var meterRepository: MeterRepository
     private var subDiv : String = ""
 
 //    private var ocrModel: OCRModelExecutor? = null
-    private val inferenceThread = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-    private val mainScope = MainScope()
-    private val mutex = Mutex()
-    private lateinit var bitmap: Bitmap
-    private var uri: Uri? = null
-    private var photoFile: File? = null
-    private var reading = ""
     private var pendingData : Int = 0
     var mrId: String? = ""
     private var list: List<MeterData> = mutableListOf()
 
 
-    private var imageCapture: ImageCapture? = null
-    private lateinit var outputDirectory: File
 
     //    private lateinit var cameraExecutor: ExecutorService
-    lateinit var viewPreview: PreviewView
-    lateinit var progressBar: ProgressBar
     private var mFirebaseRemoteConfig: FirebaseRemoteConfig? = null
     private lateinit var downloadHelper: DownloadHelper
 
-    private val File.size get() = if (!exists()) 0.0 else length().toDouble()
-    private val File.sizeInKb get() = size / 1024
-    private val File.sizeInMb get() = sizeInKb / 1024
 
     private lateinit var connectivityManager: ConnectivityManager
 
@@ -277,75 +260,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-    }
-
-    private fun showEngineDownloadDialog() {
-
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(50, 30, 50, 10)
-        }
-
-        engineDownloadText = TextView(this).apply {
-            text = "Downloading Engine... 0%"
-            textSize = 16f
-        }
-
-        engineDownloadProgress = ProgressBar(
-            this,
-            null,
-            android.R.attr.progressBarStyleHorizontal
-        ).apply {
-            max = 100
-            progress = 0
-        }
-
-        layout.addView(
-            engineDownloadText,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        )
-
-        layout.addView(
-            engineDownloadProgress,
-            LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply {
-                topMargin = 20
-            }
-        )
-
-        engineDownloadDialog = AlertDialog.Builder(this)
-            .setTitle("Engine Update")
-            .setView(layout)
-            .setCancelable(false)
-            .create()
-
-        engineDownloadDialog?.show()
-    }
-
-    private fun updateEngineDownloadProgress(progress: Int) {
-
-        runOnUiThread {
-
-            engineDownloadProgress?.progress = progress
-
-            engineDownloadText?.text =
-                "Downloading Engine... $progress%"
-        }
-    }
-
-    private fun dismissEngineDownloadDialog() {
-
-        runOnUiThread {
-            engineDownloadDialog?.dismiss()
-            engineDownloadDialog = null
-            engineDownloadProgress = null
-            engineDownloadText = null
-        }
     }
 
     override fun onResume() {
@@ -483,7 +397,7 @@ class MainActivity : AppCompatActivity() {
 
 
 
-        showEngineDownloadDialog()
+        engineDownloadDialog.show()
 
         lifecycleScope.launch {
 
@@ -498,7 +412,7 @@ class MainActivity : AppCompatActivity() {
                     "Engine APK downloaded: ${apkFile.absolutePath}"
                 )
 
-                dismissEngineDownloadDialog()
+                engineDownloadDialog.dismiss()
 
                 installEngine(apkFile)
 
@@ -511,7 +425,7 @@ class MainActivity : AppCompatActivity() {
                     e
                 )
 
-                dismissEngineDownloadDialog()
+                engineDownloadDialog.dismiss()
 
                 engineInstallInProgress = false
 
@@ -636,7 +550,7 @@ class MainActivity : AppCompatActivity() {
                                 (downloadedBytes * 100 / contentLength)
                                     .toInt()
 
-                            updateEngineDownloadProgress(progress)
+                            engineDownloadDialog.update(progress)
                         }
                     }
                 }

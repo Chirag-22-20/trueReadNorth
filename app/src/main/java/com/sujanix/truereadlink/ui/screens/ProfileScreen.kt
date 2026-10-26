@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.model.BillingData
@@ -66,10 +65,8 @@ import com.sujanix.truereadlink.data.model.MeterData
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.ui.viewmodel.ProfileViewModel
-import com.sujanix.truereadlink.utils.UserPreferences
 import com.sujanix.truereadlink.utils.exportDoorLockCsv
 import com.sujanix.truereadlink.utils.toTimeStampExit
-import dagger.hilt.android.lifecycle.HiltViewModel
 import java.time.LocalDate
 import java.util.Date
 import androidx.compose.material3.DropdownMenu
@@ -79,10 +76,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import com.sujanix.truereadlink.utils.ChangeLanguageHelper
 import kotlinx.coroutines.launch
 import java.io.File
-
-private val ProfileOrange = Color(0xFFD47C52)
-private val NumberOrange = Color(0xFFB75F29)
-private val LightGray = Color(0xFFF0F0F0)
 
 @Composable
 fun ProfileScreen(
@@ -694,78 +687,6 @@ fun ProfileScreen(
             shape = RoundedCornerShape(16.dp)
         ) {
             Text("Export Data")
-        }
-    }
-}
-
-@Composable
-private fun ProfileSummary(
-    title: String,
-    value: String
-) {
-    Column(
-        modifier = Modifier.padding(
-            horizontal = 24.dp,
-            vertical = 13.dp
-        ),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-
-        Text(
-            text = title,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-
-        Spacer(modifier = Modifier.height(5.dp))
-
-        Text(
-            text = value,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Bold,
-            color = NumberOrange
-        )
-    }
-}
-
-@Composable
-private fun ProfileStatCard(
-    title: String,
-    value: String,
-    modifier: Modifier = Modifier
-) {
-    Card(
-        modifier = modifier.height(130.dp),
-        shape = RoundedCornerShape(16.dp)
-    ) {
-
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween
-        ) {
-
-            Text(
-                text = value,
-                modifier = Modifier.padding(top = 16.dp),
-                fontSize = 24.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = NumberOrange
-            )
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(LightGray)
-                    .padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.Center
-            ) {
-                Text(
-                    text = title,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
         }
     }
 }
