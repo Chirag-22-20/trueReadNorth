@@ -130,6 +130,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingEngineApk: File? = null
 
     private val engineDownloadDialog = EngineDownloadDialog(this)
+    private val enginePackage by lazy { EnginePackage(this) }
     private val viewModel: MLExecutionViewModel by viewModels()
 
     private lateinit var engineConnectionManager: EngineConnectionManager
@@ -284,9 +285,9 @@ class MainActivity : AppCompatActivity() {
                 "Returned to TrueReadLink after Engine installation"
             )
 
-            if (isEngineInstalled()) {
+            if (enginePackage.isInstalled()) {
 
-                val installedVersion = getEngineVersion()
+                val installedVersion = enginePackage.installedVersion()
 
                 Log.d(
                     "ENGINE",
@@ -294,7 +295,7 @@ class MainActivity : AppCompatActivity() {
                 )
 
                 engineInstallInProgress = false
-                if (installedVersion >= REQUIRED_ENGINE_VERSION) {
+                if (installedVersion >= EnginePackage.REQUIRED_VERSION) {
                     Log.d("ENGINE", "Engine installation/update successful")
                     bindToEngine()
                 } else {
@@ -319,7 +320,7 @@ class MainActivity : AppCompatActivity() {
             Log.d("ENGINE", "Waiting for Engine install permission")
             return
         }
-        if (!isEngineInstalled()) {
+        if (!enginePackage.isInstalled()) {
 
             Log.d(
                 "ENGINE",
@@ -331,7 +332,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        val installedVersion = getEngineVersion()
+        val installedVersion = enginePackage.installedVersion()
 
         Log.d(
             "ENGINE",
@@ -340,10 +341,10 @@ class MainActivity : AppCompatActivity() {
 
         Log.d(
             "ENGINE",
-            "Required version = $REQUIRED_ENGINE_VERSION"
+            "Required version = ${EnginePackage.REQUIRED_VERSION}"
         )
 
-        if (installedVersion < REQUIRED_ENGINE_VERSION) {
+        if (installedVersion < EnginePackage.REQUIRED_VERSION) {
 
             Log.d(
                 "ENGINE",
@@ -371,13 +372,13 @@ class MainActivity : AppCompatActivity() {
 
         val apkFile = File(
             cacheDir,
-            ENGINE_APK_NAME
+            EnginePackage.APK_NAME
         )
 
         // APK already downloaded → don't download again, but only if it is a complete,
         // valid Engine build. A partial/corrupt file is discarded instead of being re-offered
         // to the installer on every launch.
-        if (apkFile.exists() && !isValidEngineApk(apkFile)) {
+        if (apkFile.exists() && !enginePackage.isValidApk(apkFile)) {
             Log.w("ENGINE_FLOW", "Discarding invalid cached Engine APK")
             apkFile.delete()
         }
@@ -405,7 +406,7 @@ class MainActivity : AppCompatActivity() {
 
                 Log.e("ENGINE_FLOW", "Starting Engine download")
 
-                val apkFile = downloadEngineApk()
+                val apkFile = enginePackage.download { progress -> engineDownloadDialog.update(progress) }
 
                 Log.e(
                     "ENGINE_FLOW",
@@ -499,144 +500,6 @@ class MainActivity : AppCompatActivity() {
 
         engineInstallInProgress = true
         startActivity(intent)
-    }
-
-    private suspend fun downloadEngineApk(): File =
-        withContext(Dispatchers.IO) {
-
-            val request = Request.Builder()
-                .url(ENGINE_APK_URL)
-                .build()
-
-            val apkFile = File(
-                cacheDir,
-                ENGINE_APK_NAME
-            )
-            // Download into a temp file; only a complete, verified APK is renamed into place.
-            val partFile = File(cacheDir, "$ENGINE_APK_NAME.part").also { it.delete() }
-
-            OkHttpClient().newCall(request).execute().use { response ->
-
-            if (!response.isSuccessful) {
-                throw IOException("Download failed: ${response.code}")
-            }
-
-            val body = response.body
-                ?: throw IOException("Empty response")
-
-            val contentLength = body.contentLength()
-
-            var downloadedBytes = 0L
-
-            body.byteStream().use { input ->
-
-                FileOutputStream(partFile).use { output ->
-
-                    val buffer = ByteArray(8 * 1024)
-
-                    var bytesRead: Int
-
-                    while (input.read(buffer).also {
-                            bytesRead = it
-                        } != -1) {
-
-                        output.write(buffer, 0, bytesRead)
-
-                        downloadedBytes += bytesRead
-
-                        if (contentLength > 0) {
-
-                            val progress =
-                                (downloadedBytes * 100 / contentLength)
-                                    .toInt()
-
-                            engineDownloadDialog.update(progress)
-                        }
-                    }
-                }
-            }
-
-            if (contentLength > 0 && downloadedBytes != contentLength) {
-                partFile.delete()
-                throw IOException("Incomplete download: $downloadedBytes of $contentLength bytes")
-            }
-            }
-
-            if (!isValidEngineApk(partFile)) {
-                partFile.delete()
-                throw IOException("Downloaded file is not a valid TrueRead Engine APK")
-            }
-            apkFile.delete()
-            if (!partFile.renameTo(apkFile)) throw IOException("Unable to save Engine APK")
-            apkFile
-        }
-
-    /** True only for a complete APK of the Engine package at the required version or newer. */
-    @Suppress("DEPRECATION")
-    private fun isValidEngineApk(file: File): Boolean {
-        if (!file.isFile || file.length() == 0L) return false
-        val info = packageManager.getPackageArchiveInfo(file.absolutePath, 0) ?: return false
-        if (info.packageName != ENGINE_PACKAGE) return false
-        val version = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
-        return version >= REQUIRED_ENGINE_VERSION
-    }
-
-    private fun isEngineInstalled(): Boolean {
-
-        return try {
-
-            packageManager.getPackageInfo(
-                ENGINE_PACKAGE,
-                0
-            )
-
-            Log.d(
-                "ENGINE",
-                "Engine package found"
-            )
-
-            true
-
-        } catch (e: PackageManager.NameNotFoundException) {
-
-            Log.d(
-                "ENGINE",
-                "Engine package NOT found"
-            )
-
-            false
-        }
-    }
-
-    private fun getEngineVersion(): Long {
-
-        return try {
-
-            val packageInfo = packageManager.getPackageInfo(
-                ENGINE_PACKAGE,
-                0
-            )
-
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-
-                packageInfo.longVersionCode
-
-            } else {
-
-                @Suppress("DEPRECATION")
-                packageInfo.versionCode.toLong()
-            }
-
-        } catch (e: Exception) {
-
-            Log.e(
-                "ENGINE",
-                "Unable to get Engine version",
-                e
-            )
-
-            0L
-        }
     }
 
     private fun bindToEngine() {
@@ -912,74 +775,32 @@ class MainActivity : AppCompatActivity() {
 
                         try {
                             val json = remoteConfig.getString("new_sb_fg_version")
-                            val root = JSONObject(json)
-                            val subdivisions = root.optJSONArray("subdivisions")
+                            when (val decision = AppUpdatePolicy.decide(json, subDiv) { getVersionCode() }) {
+                                AppUpdatePolicy.Decision.MissingSubdivisions,
+                                is AppUpdatePolicy.Decision.Invalid -> return@fetchListener
 
-                            if (subdivisions == null) {
-                                Log.e("UPDATE", "Missing subdivisions in Remote Config")
-                                return@fetchListener
-                            }
-
-                            val currentVersion = getVersionCode()
-                            var subdivisionFound = false
-
-                            for (i in 0 until subdivisions.length()) {
-                                val item = subdivisions.optJSONObject(i) ?: continue
-                                val name = item.optString("name").trim()
-
-                                if (!name.equals(subDiv.trim(), ignoreCase = true)) {
-                                    continue
-                                }
-
-                                subdivisionFound = true
-
-                                val latestVersion = item.optInt("version_code", -1)
-                                val minimumVersion =
-                                    item.optInt("min_supported_version_code", -1)
-
-                                Log.d(
-                                    "UPDATE",
-                                    "Subdivision=$name, installed=$currentVersion, " +
-                                            "minimum=$minimumVersion, latest=$latestVersion"
-                                )
-
-                                // Validate the configuration before acting on it.
-                                if (
-                                    latestVersion <= 0 ||
-                                    minimumVersion <= 0 ||
-                                    minimumVersion > latestVersion
-                                ) {
-                                    Log.e(
-                                        "UPDATE",
-                                        "Invalid version configuration for $name"
-                                    )
-                                    return@fetchListener
-                                }
-
-                                // Every release is mandatory:
-                                // any installed version below latest must update.
-                                if (currentVersion < latestVersion) {
+                                is AppUpdatePolicy.Decision.MustUpdate -> {
                                     showForcedUpdateDialog(
-                                        currentVersion,
-                                        latestVersion
+                                        decision.currentVersion,
+                                        decision.latestVersion
                                     )
-                                } else {
+                                    // Keep existing model-version handling unchanged.
+                                    handleModelsVersionCheck(decision.entry)
+                                }
+
+                                is AppUpdatePolicy.Decision.UpToDate -> {
                                     Log.d(
                                         "UPDATE",
-                                        "App is up to date for $name"
+                                        "App is up to date for ${decision.entry.optString("name").trim()}"
                                     )
                                     forcedUpdateDialog?.dismiss()
                                     forcedUpdateDialog = null
                                     isForcedUpdateDialogShowing = false
+                                    // Keep existing model-version handling unchanged.
+                                    handleModelsVersionCheck(decision.entry)
                                 }
 
-                                // Keep existing model-version handling unchanged.
-                                handleModelsVersionCheck(item)
-                                break
-                            }
-
-                            if (!subdivisionFound) {
-                                Log.e(
+                                AppUpdatePolicy.Decision.NotFound -> Log.e(
                                     "UPDATE",
                                     "No version policy found for subdivision=$subDiv"
                                 )
@@ -1239,19 +1060,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val ENGINE_PACKAGE =
-            "com.sujanix.trueread.engine"
-
-        private const val ENGINE_SERVICE = "com.sujanix.trueread.engine.TrueReadEngineService"
-
-        private const val REQUIRED_ENGINE_VERSION = 2
-
-        private const val ENGINE_APK_URL =
-            "https://true-read.com/trueread/engine/download"
-
-        private const val ENGINE_APK_NAME =
-            "TrueReadEngine.apk"
-
         const val TAG = "CameraXBasic"
         const val FILENAME_FORMAT = "yyyy-MM-dd-HH-mm-ss-SSS"
         const val REQUEST_CODE_PERMISSIONS = 10

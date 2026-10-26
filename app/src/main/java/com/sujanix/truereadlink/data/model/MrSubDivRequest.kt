@@ -6,6 +6,7 @@ data class MrSubDivRequest(
 
 data class MrSubdivResponse(
     val success: Boolean,
-    val mr_id: Long,
+    /** The server sends text (e.g. "MRCTEST"); as Long the whole answer failed to parse. Not read anywhere. */
+    val mr_id: String?,
     val ofc_subdivision: String?
 )

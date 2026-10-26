@@ -5,7 +5,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,29 +14,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
-import com.sujanix.truereadlink.data.model.StatusAbnormality
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.ui.viewmodel.StatusViewModel
 import android.net.Uri
@@ -45,13 +33,11 @@ import android.widget.Toast
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -59,10 +45,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.sujanix.truereadlink.data.local.entity.Meter
 import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.theme.Background
-import com.sujanix.truereadlink.ui.theme.Manrope
-import com.sujanix.truereadlink.ui.theme.Surface
 import com.sujanix.truereadlink.ui.theme.TextPrimary
-import com.sujanix.truereadlink.ui.theme.TextSecondary
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.outlined.Warning
@@ -72,10 +55,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
-import com.sujanix.truereadlink.ui.theme.PrimaryCharcoal
 import com.sujanix.truereadlink.ui.theme.Success
 import com.sujanix.truereadlink.utils.SavedMeterImage
 import com.sujanix.truereadlink.ui.location.LocationGate
+import com.sujanix.truereadlink.ui.status.StatusRules
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -125,38 +108,13 @@ fun StatusScreen(
         mutableStateOf(false)
     }
 
-    val isReadingPf =
-        category == "NDS-II (D) (Upto 70 KW)" ||
-                category == "IAS-I" ||
-                category == "NDS-I (D)" ||
-                category == "SS-I (D)"
-
-    val isReadingMd =
-        category == "DS-I (D)" ||
-                category == "LTIS-I (D)" ||
-                category == "LTIS-II (D)" ||
-                category == "DS-II (D)" ||
-                category == "DS-III (D)" ||
-                category == "IAS-II (D)" ||
-                category == "PWW (D)"
-
-    val showMd =
-        readings.contains("KW") ||
-                readings.contains("KVA") ||
-                isReadingMd
-
-    val showPf =
-        readings.contains("PF") ||
-                isReadingPf
-
-    val showEKWH =
-        readings.contains("EKWH")
-
-    val showEKVAH =
-        readings.contains("EKVAH")
-
-    val showKVAH =
-        readings.contains("KVAH")
+    val isReadingPf = StatusRules.isReadingPf(category)
+    val required = StatusRules.required(category, readings)
+    val showMd = required.showMd
+    val showPf = required.showPf
+    val showEKWH = required.showEkwh
+    val showEKVAH = required.showEkvah
+    val showKVAH = required.showKvah
     val tempMeters by mlViewModel.tempGetMeter.observeAsState(emptyList())
     val savedSpecialStatuses = tempMeters.filter { meter ->
         meter.consumerNo == consumerNo &&
@@ -170,36 +128,9 @@ fun StatusScreen(
             it.consumerNo == consumerNo
         }
 
-        val kwhList = currentConsumerData.filter {
-            it.isKwhOrMD == "KWH"
-        }
-
-        val kvahList = currentConsumerData.filter {
-            it.isKwhOrMD == "KVAH"
-        }
-
-        val mdList = currentConsumerData.filter {
-            it.isKwhOrMD == "MD"
-        }
-
-        val eKwhList = currentConsumerData.filter {
-            it.isKwhOrMD == "EKWH"
-        }
-
-        val eKvahList = currentConsumerData.filter {
-            it.isKwhOrMD == "EKVAH"
-        }
-
-        val pfList = currentConsumerData.filter {
-            it.isKwhOrMD == "PF"
-        }
-
         // The temporary Room row is the source of truth when this consumer is reopened.
         // Restore the special status and its saved photo/reason without launching the camera.
-        val savedSpecialStatus = currentConsumerData.lastOrNull {
-            it.isKwhOrMD == "E" &&
-                    (it.meterStatus == "Door Locked" || it.meterStatus == "Meter Defective")
-        }
+        val savedSpecialStatus = StatusRules.savedSpecialStatus(currentConsumerData)
         if (savedSpecialStatus != null) {
             viewModel.setEverythingOk(false)
             viewModel.setStatus(savedSpecialStatus.meterStatus)
@@ -211,47 +142,20 @@ fun StatusScreen(
             viewModel.setCameraOpen(false)
         }
 
-        val kwhCompleted = kwhList.isNotEmpty()
+        // Readings not required count as done; NEXT is enabled only when all are captured.
+        val progress = StatusRules.progress(currentConsumerData, required, isReadingPf)
 
-        // Other parameters are required only when requested
-        val mdCompleted =
-            !showMd || mdList.isNotEmpty()
+        viewModel.setHasKwh(progress.kwh)
+        viewModel.setHasMd(progress.md)
+        viewModel.setHasPf(progress.pf)
+        viewModel.setHasKvah(progress.kvah)
+        viewModel.setHasEkwh(progress.ekwh)
+        viewModel.setHasEkvah(progress.ekvah)
 
-        val pfCompleted =
-            !showPf || pfList.isNotEmpty()
+        viewModel.setClick(progress.all)
 
-        val kvahCompleted =
-            !showKVAH || kvahList.isNotEmpty()
+        viewModel.setDataPresent(progress.dataPresent)
 
-        val eKwhCompleted =
-            !showEKWH || eKwhList.isNotEmpty()
-
-        val eKvahCompleted =
-            !showEKVAH || eKvahList.isNotEmpty()
-
-        // NEXT is enabled only when ALL required parameters are captured
-        val allParametersCompleted =
-            kwhCompleted &&
-                    mdCompleted &&
-                    pfCompleted &&
-                    kvahCompleted &&
-                    eKwhCompleted &&
-                    eKvahCompleted
-
-        viewModel.setHasKwh(kwhCompleted)
-        viewModel.setHasMd(mdCompleted)
-        viewModel.setHasPf(pfCompleted)
-        viewModel.setHasKvah(kvahCompleted)
-        viewModel.setHasEkwh(eKwhCompleted)
-        viewModel.setHasEkvah(eKvahCompleted)
-
-        viewModel.setClick(allParametersCompleted)
-
-        viewModel.setDataPresent(
-            kwhList.isNotEmpty() ||
-                    mdList.isNotEmpty() ||
-                    if (!isReadingPf) pfList.isNotEmpty() else false
-        )
 
     }
 
@@ -347,37 +251,7 @@ fun StatusScreen(
     }
     Scaffold(
         topBar = {
-            Surface(
-                color = Color(0xFFF8F7F3),
-                shadowElevation = 2.dp
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 10.dp,
-                            bottom = 10.dp
-                        )
-                ) {
-
-                    Text(
-                        text = "Sujanix",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF17212B)
-                    )
-
-                    Spacer(modifier = Modifier.height(2.dp))
-
-                    Text(
-                        text = "ID $mr_id · Meter $consumerNo",
-                        fontSize = 11.sp,
-                        color = Color(0xFF777777)
-                    )
-                }
-            }
+            StatusTopBar(mrId = mr_id, consumerNo = consumerNo)
         }
     ) { innerPadding ->
 
@@ -402,35 +276,7 @@ fun StatusScreen(
             /*
          * Reading rows
          */
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            )
-            {
-
-                StatusInfoChip(
-                    text = category,
-                    icon = "⌂",
-                    modifier = Modifier.weight(1f)
-                )
-
-                StatusInfoChip(
-                    text = "$contractLoad kW",
-                    icon = "ϟ",
-                    modifier = Modifier.weight(1f)
-                )
-
-                StatusInfoChip(
-                    text = if (uiState.previousStatus == "Passed") {
-                        "Last visit passed"
-                    } else {
-                        "Last visit failed"
-                    },
-                    icon = "!",
-                    isError = uiState.previousStatus != "Passed",
-                    modifier = Modifier.weight(1.4f)
-                )
-            }
+            StatusInfoRow(category = category, contractLoad = contractLoad, previousStatus = uiState.previousStatus)
 
             //
 //            Meter Status
@@ -517,179 +363,21 @@ fun StatusScreen(
             ).count { it }
 
             if (uiState.isSpecialStatus) {
-                Text(
-                    text = "Readings",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = TextPrimary,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = Color(0xFFF0EFEC)
-                    )
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .background(
-                                    color = Color(0xFFF8F8F7),
-                                    shape = RoundedCornerShape(8.dp)
-                                ),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "⊘",
-                                color = TextSecondary,
-                                fontSize = 17.sp
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column {
-                            Text(
-                                text = "No readings needed",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextPrimary
-                            )
-                            Text(
-                                text = "Meter not accessible on this visit",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextSecondary
-                            )
-                        }
-                    }
-                }
-
-                uiState.imageUri?.let { savedImage ->
-                    AsyncImage(
-                        model = savedImage,
-                        contentDescription = "Saved ${uiState.status.lowercase()} photo",
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(180.dp)
-                            .clip(RoundedCornerShape(12.dp)),
-                        contentScale = ContentScale.Crop
-                    )
-                }
-
-                if (uiState.abnormalities.isNotBlank()) {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF8F7F3))
-                    ) {
-                        Column(modifier = Modifier.padding(14.dp)) {
-                            Text(
-                                text = "Reason",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = TextSecondary
-                            )
-                            Text(
-                                text = uiState.abnormalities,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = TextPrimary
-                            )
-                        }
-                    }
-                }
+                StatusSpecialDetails(uiState = uiState)
             } else {
                 // ---------------------------------------------------------
                 // READING CARDS
                 // ---------------------------------------------------------
 
-                StatusReadingCard(
-                    icon = "ϟ",
-                    title = "kWh",
-                    subtitle = "Energy · required",
-                    completed = uiState.hasKwh,
-                    enabled = true,
-                    onClick = onKwhClick
+                StatusReadingCards(
+                    uiState = uiState,
+                    onKwhClick = onKwhClick,
+                    onMdClick = onMdClick,
+                    onPfClick = onPfClick,
+                    onKvahClick = onKvahClick,
+                    onEkwhClick = onEkwhClick,
+                    onEkvahClick = onEkvahClick,
                 )
-
-            // ---------------------------------------------------------
-            // MD
-            // ---------------------------------------------------------
-
-            if (uiState.showMd) {
-                StatusReadingCard(
-                    icon = "◴",
-                    title = "Maximum demand",
-                    subtitle = "kW · required",
-                    completed = uiState.hasMd,
-                    enabled = uiState.showMd && uiState.isClickable,
-                    onClick = onMdClick
-                )
-            }
-
-            // ---------------------------------------------------------
-            // PF
-            // ---------------------------------------------------------
-
-            if (uiState.showPf) {
-                StatusReadingCard(
-                    icon = "ƒx",
-                    title = "Power factor",
-                    subtitle = "Required",
-                    completed = uiState.hasPf,
-                    enabled = uiState.showPf && uiState.isClickable,
-                    onClick = onPfClick
-                )
-            }
-
-            // ---------------------------------------------------------
-            // KVAH
-            // ---------------------------------------------------------
-
-            if (uiState.showKvah) {
-                StatusReadingCard(
-                    icon = "ϟ",
-                    title = "kVAh",
-                    subtitle = "Energy · required",
-                    completed = uiState.hasKvah,
-                    enabled = uiState.showKvah && uiState.isClickable,
-                    onClick = onKvahClick
-                )
-            }
-
-            // ---------------------------------------------------------
-            // E-KWH
-            // ---------------------------------------------------------
-
-            if (uiState.showEkwh) {
-                StatusReadingCard(
-                    icon = "ϟ",
-                    title = "E-kWh",
-                    subtitle = "Energy · required",
-                    completed = uiState.hasEkwh,
-                    enabled = uiState.isClick,
-                    onClick = onEkwhClick
-                )
-            }
-
-            // ---------------------------------------------------------
-            // E-KVAH
-            // ---------------------------------------------------------
-
-            if (uiState.showEkvah) {
-                StatusReadingCard(
-                    icon = "ϟ",
-                    title = "E-kVAh",
-                    subtitle = "Energy · required",
-                    completed = uiState.hasEkvah,
-                    enabled = uiState.isClick,
-                    onClick = onEkvahClick
-                )
-            }
             }
 
             // ---------------------------------------------------------
@@ -771,52 +459,7 @@ fun StatusScreen(
 //                )
 //            }
 
-            if (uiState.showSaveForLater) {
-
-                SecondaryTrueReadButton(
-                    text = "SAVE FOR LATER",
-                    onClick = onSaveForLater,
-                    enabled = if (uiState.isSpecialStatus) {
-                        uiState.imageUri != null && uiState.abnormalities.isNotBlank()
-                    } else {
-                        uiState.hasKwh &&
-                                uiState.hasMd &&
-                                uiState.hasPf &&
-                                uiState.hasEkwh &&
-                                uiState.hasEkvah &&
-                                uiState.hasKvah
-                    }
-                )
-            }
-
-            if (!uiState.isOfflineMode) {
-
-                Button(
-                    onClick = {
-                        saveStatusReading()
-                    },
-                    enabled = uiState.isLocationFetched && if (uiState.isSpecialStatus) {
-                        uiState.imageUri != null && uiState.abnormalities.isNotBlank()
-                    } else {
-                        uiState.isClick
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(13.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PrimaryCharcoal,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = "NEXT",
-                        fontFamily = Manrope,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
-                    )
-                }
-            }
+            StatusActions(uiState = uiState, onSaveForLater = onSaveForLater, onNext = { saveStatusReading() })
 
             Spacer(modifier = Modifier.height(24.dp))
 
@@ -850,89 +493,18 @@ fun StatusScreen(
 
     if (showSpecialReasonSheet) {
         val allReasons = remember(viewModel) { viewModel.getAbnormalities() }
-        val quickReasonNames = if (uiState.status == "Door Locked") {
-            listOf("Inside the Premises", "On Height", "Refused Reading", "Untraceable")
-        } else {
-            listOf("Dirty", "Broken", "Broken Seal", "Faulty")
-        }
-        val quickReasons = allReasons.filter { it.title in quickReasonNames }
-        val doorLockedReason = StatusAbnormality(
-            category = "Consumer",
-            title = "Door locked",
-            postContent = "Door Locked",
-            id = -1
+        val shownReasons = StatusRules.specialReasons(uiState.status, allReasons, showAllSpecialReasons)
+
+        StatusReasonSheet(
+            shownReasons = shownReasons,
+            showAll = showAllSpecialReasons,
+            onPick = { reason ->
+                viewModel.selectAbnormality(reason.id, reason.postContent)
+                showSpecialReasonSheet = false
+                saveStatusReading(reason.postContent)
+            },
+            onToggleAll = { showAllSpecialReasons = !showAllSpecialReasons },
+            onDismiss = { showSpecialReasonSheet = false },
         )
-        val shownReasons = if (showAllSpecialReasons) {
-            if (uiState.status == "Door Locked") listOf(doorLockedReason) + allReasons else allReasons
-        } else {
-            if (uiState.status == "Door Locked") listOf(doorLockedReason) + quickReasons else quickReasons
-        }
-
-        ModalBottomSheet(
-            onDismissRequest = { showSpecialReasonSheet = false },
-            containerColor = Color(0xFFFBFAF8)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp)
-                    .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = "Why can’t you read the meter?",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "Tap one to continue",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = TextSecondary
-                )
-
-                shownReasons.chunked(2).forEach { rowReasons ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        rowReasons.forEach { reason ->
-                            OutlinedButton(
-                                onClick = {
-                                    viewModel.selectAbnormality(reason.id, reason.postContent)
-                                    showSpecialReasonSheet = false
-                                    saveStatusReading(reason.postContent)
-                                },
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(horizontal = 8.dp)
-                            ) {
-                                Text(reason.title, maxLines = 1)
-                            }
-                        }
-                        if (rowReasons.size == 1) Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-
-                TextButton(
-                    onClick = { showAllSpecialReasons = !showAllSpecialReasons }
-                ) {
-                    Text(if (showAllSpecialReasons) "⌄ Show fewer reasons" else "⌄ All 15 reasons")
-                }
-
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Outlined.CameraAlt,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = TextSecondary
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Photo saved. No readings are needed for this visit.",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = TextSecondary
-                    )
-                }
-            }
-        }
     }
 }

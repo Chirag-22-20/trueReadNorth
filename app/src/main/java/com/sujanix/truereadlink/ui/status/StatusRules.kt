@@ -1,0 +1,117 @@
+package com.sujanix.truereadlink.ui.status
+
+import com.sujanix.truereadlink.data.local.entity.Meter
+import com.sujanix.truereadlink.data.model.StatusAbnormality
+import com.sujanix.truereadlink.data.model.StatusUiState
+
+/**
+ * The Status screen's rules, moved out of StatusScreen unchanged so they are locked by
+ * StatusRulesTest: which readings a consumer needs, when NEXT and SAVE FOR LATER are enabled,
+ * and which reasons the door-locked / defective sheet offers.
+ */
+internal object StatusRules {
+
+    /** Tariff categories that always need a PF reading. */
+    fun isReadingPf(category: String): Boolean =
+        category == "NDS-II (D) (Upto 70 KW)" ||
+            category == "IAS-I" ||
+            category == "NDS-I (D)" ||
+            category == "SS-I (D)"
+
+    /** Tariff categories that always need an MD reading. */
+    fun isReadingMd(category: String): Boolean =
+        category == "DS-I (D)" ||
+            category == "LTIS-I (D)" ||
+            category == "LTIS-II (D)" ||
+            category == "DS-II (D)" ||
+            category == "DS-III (D)" ||
+            category == "IAS-II (D)" ||
+            category == "PWW (D)"
+
+    data class Required(
+        val showMd: Boolean,
+        val showPf: Boolean,
+        val showEkwh: Boolean,
+        val showEkvah: Boolean,
+        val showKvah: Boolean,
+    )
+
+    /** [readings] are the parameters the billing app asked for (KW, KVA, PF, KVAH, EKWH, EKVAH). */
+    fun required(category: String, readings: List<String>) = Required(
+        showMd = readings.contains("KW") || readings.contains("KVA") || isReadingMd(category),
+        showPf = readings.contains("PF") || isReadingPf(category),
+        showEkwh = readings.contains("EKWH"),
+        showEkvah = readings.contains("EKVAH"),
+        showKvah = readings.contains("KVAH"),
+    )
+
+    data class Progress(
+        val kwh: Boolean,
+        val md: Boolean,
+        val pf: Boolean,
+        val kvah: Boolean,
+        val ekwh: Boolean,
+        val ekvah: Boolean,
+        /** NEXT may be pressed: every required reading is captured. */
+        val all: Boolean,
+        val dataPresent: Boolean,
+    )
+
+    /** [consumerMeters] are this consumer's saved temp rows. A reading not required counts as done. */
+    fun progress(consumerMeters: List<Meter>, required: Required, isReadingPf: Boolean): Progress {
+        fun has(type: String) = consumerMeters.any { it.isKwhOrMD == type }
+        val kwh = has("KWH")
+        val md = !required.showMd || has("MD")
+        val pf = !required.showPf || has("PF")
+        val kvah = !required.showKvah || has("KVAH")
+        val ekwh = !required.showEkwh || has("EKWH")
+        val ekvah = !required.showEkvah || has("EKVAH")
+        return Progress(
+            kwh = kwh, md = md, pf = pf, kvah = kvah, ekwh = ekwh, ekvah = ekvah,
+            all = kwh && md && pf && kvah && ekwh && ekvah,
+            dataPresent = has("KWH") || has("MD") || if (!isReadingPf) has("PF") else false,
+        )
+    }
+
+    /** A saved door-locked / defective visit for this consumer, restored when it is reopened. */
+    fun savedSpecialStatus(consumerMeters: List<Meter>): Meter? = consumerMeters.lastOrNull {
+        it.isKwhOrMD == "E" && (it.meterStatus == "Door Locked" || it.meterStatus == "Meter Defective")
+    }
+
+    fun nextEnabled(state: StatusUiState): Boolean =
+        state.isLocationFetched && if (state.isSpecialStatus) {
+            state.imageUri != null && state.abnormalities.isNotBlank()
+        } else {
+            state.isClick
+        }
+
+    /** Enabled state only; whether the button is shown at all is the view model's offline rule. */
+    fun saveForLaterEnabled(state: StatusUiState): Boolean =
+        if (state.isSpecialStatus) {
+            state.imageUri != null && state.abnormalities.isNotBlank()
+        } else {
+            state.hasKwh && state.hasMd && state.hasPf && state.hasEkwh && state.hasEkvah && state.hasKvah
+        }
+
+    val DOOR_LOCKED_REASON = StatusAbnormality(
+        category = "Consumer",
+        title = "Door locked",
+        postContent = "Door Locked",
+        id = -1
+    )
+
+    /** The reasons offered after the door-locked / defective photo. */
+    fun specialReasons(status: String, allReasons: List<StatusAbnormality>, showAll: Boolean): List<StatusAbnormality> {
+        val quickReasonNames = if (status == "Door Locked") {
+            listOf("Inside the Premises", "On Height", "Refused Reading", "Untraceable")
+        } else {
+            listOf("Dirty", "Broken", "Broken Seal", "Faulty")
+        }
+        val quickReasons = allReasons.filter { it.title in quickReasonNames }
+        return if (showAll) {
+            if (status == "Door Locked") listOf(DOOR_LOCKED_REASON) + allReasons else allReasons
+        } else {
+            if (status == "Door Locked") listOf(DOOR_LOCKED_REASON) + quickReasons else quickReasons
+        }
+    }
+}

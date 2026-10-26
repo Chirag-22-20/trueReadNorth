@@ -57,7 +57,7 @@ class StartActivity : AppCompatActivity() {
     lateinit var preferences: UserPreferences
 
     private var mFirebaseRemoteConfig: FirebaseRemoteConfig? = null
-    private var mrId: String = ""
+    @Volatile private var mrId: String = "" // set on the IO thread, read in onStart
     private var isProfileFragmentVisible = false
     private var subDiv : String = ""
 
@@ -87,10 +87,14 @@ class StartActivity : AppCompatActivity() {
 
                 if (it != null) {
                     subDiv = it.subdivision
+                    val wasUnknown = mrId.isBlank()
                     mrId = intent.getStringExtra("METER_READER_ID") ?: it.mrId
+                    // onStart ran before the reader ID was loaded: ask for the subdivision now.
+                    if (wasUnknown && mrId.isNotBlank()) { val id = mrId; runOnUiThread { viewModel.getMrSubdiv(id) } }
                 }
             }
         }
+        observeSubdivision()
         viewModel.getSectionData()
         viewModel.sectionDataResponse.observe(this){
             CoroutineScope(Dispatchers.IO).launch {
@@ -254,7 +258,12 @@ class StartActivity : AppCompatActivity() {
      */
     override fun onStart() {
         super.onStart()
-        viewModel.getMrSubdiv(mrId.toString())
+        // Before the reader ID is loaded the server can only answer 400; the ID collector asks then.
+        if (mrId.isNotBlank()) viewModel.getMrSubdiv(mrId)
+    }
+
+    /** Registered once (it used to be added again on every onStart, so each answer was handled several times). */
+    private fun observeSubdivision() {
         viewModel.subdivision.observe(this) { result ->
 
             when (result) {
