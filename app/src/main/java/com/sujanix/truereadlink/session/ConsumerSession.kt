@@ -35,6 +35,7 @@ class ConsumerSession @Inject constructor(
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val previousStatuses = MutableStateFlow<Map<String, String>>(emptyMap())
+    private val locations = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
 
     // ---------------------------------------------------------------- consumer lifecycle
 
@@ -52,6 +53,7 @@ class ConsumerSession @Inject constructor(
 
     /** The consumer's summary was saved. */
     fun finish(consumerNo: String) {
+        locations.remove(consumerNo)
         clearChoices(reason = "summary saved for $consumerNo")
         prefs.edit().remove(KEY_CONSUMER).apply()
     }
@@ -105,6 +107,18 @@ class ConsumerSession @Inject constructor(
     fun saveKwhReading(value: String) {
         prefs.edit().putString(KEY_KWH_READING, value).commit() // read synchronously by kVAh
     }
+
+    // ---------------------------------------------------------------- location
+    /**
+     * The meter reader's GPS fix taken on the Status screen (billing needs a location). Kept in
+     * memory for this visit; Submit uses it when the billing app sends no LAT / LONG.
+     */
+    fun saveLocation(consumerNo: String, latitude: String, longitude: String) {
+        if (consumerNo.isBlank() || latitude.isBlank() || longitude.isBlank()) return
+        locations[consumerNo] = latitude to longitude
+    }
+
+    fun location(consumerNo: String): Pair<String, String>? = locations[consumerNo]
 
     // ---------------------------------------------------------------- previous billing status
 

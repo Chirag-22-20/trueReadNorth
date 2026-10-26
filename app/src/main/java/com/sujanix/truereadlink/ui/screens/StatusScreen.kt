@@ -140,6 +140,8 @@ import com.sujanix.truereadlink.ui.theme.PrimaryCharcoal
 import com.sujanix.truereadlink.ui.theme.Success
 import com.sujanix.truereadlink.ui.theme.SuccessBackground
 import com.sujanix.truereadlink.utils.SavedMeterImage
+import com.sujanix.truereadlink.session.consumerSession
+import com.sujanix.truereadlink.ui.location.LocationGate
 import java.io.File
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -166,99 +168,26 @@ fun StatusScreen(
 
     val context = LocalContext.current
     val activity = context as MainActivity
-    val fusedLocationClient = remember {
-        LocationServices.getFusedLocationProviderClient(context)
-    }
+    val session = remember(context) { context.consumerSession() }
     activity.getSubdivisionFromRemoteConfig(mr_id)
-    val settingsClient = remember {
-        LocationServices.getSettingsClient(context)
-    }
     var showRemarkField by rememberSaveable { mutableStateOf(false) }
-    val locationSettingsLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.StartActivityForResult()
-        ) {
-            fetchCurrentLocation(
-                context = context,
-                fusedLocationClient = fusedLocationClient,
-                viewModel = viewModel
-            )
-        }
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    DisposableEffect(lifecycleOwner) {
-
-        val observer = LifecycleEventObserver { _, event ->
-
-            if (event == Lifecycle.Event.ON_RESUME) {
-
-                val fineGranted =
-                    ActivityCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.ACCESS_FINE_LOCATION
-                    ) == PackageManager.PERMISSION_GRANTED
-
-                val coarseGranted =
-                    ActivityCompat.checkSelfPermission(
-                        context,
-                        Manifest.permission.ACCESS_COARSE_LOCATION
-                    ) == PackageManager.PERMISSION_GRANTED
-
-                if (fineGranted || coarseGranted) {
-
-                    checkLocationSettings(
-                        context = context,
-                        settingsClient = settingsClient,
-                        onSettingsDisabled = {
-                            // Don't repeatedly launch settings automatically here.
-                            Log.d(
-                                "STATUS_LOCATION",
-                                "Location settings disabled"
-                            )
-                        },
-                        onSettingsEnabled = {
-                            fetchCurrentLocation(
-                                context = context,
-                                fusedLocationClient = fusedLocationClient,
-                                viewModel = viewModel
-                            )
-                        }
-                    )
-                }
-            }
-        }
-
-        lifecycleOwner.lifecycle.addObserver(observer)
-
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
+    // Billing is not allowed without location: the gate covers the screen until there is a fix.
+    // A fix already taken for this consumer (e.g. coming back from a reading screen) is reused.
+    LaunchedEffect(consumerNo) {
+        session.location(consumerNo)?.let { (lat, lon) ->
+            if (!uiState.isLocationFetched) viewModel.setLocation(lat, lon)
         }
     }
-    val locationPermissionLauncher =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions()
-        ) { permissions ->
-
-            val granted =
-                permissions[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                        permissions[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-
-            if (granted) {
-                fusedLocationClient.lastLocation
-                    .addOnSuccessListener { location ->
-
-                        if (location != null) {
-                            viewModel.setLocation(
-                                location.latitude.toString(),
-                                location.longitude.toString()
-                            )
-
-                            viewModel.setLocationFetched(true)
-                        }
-                    }
-            }
-        }
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    LocationGate(
+        hasLocation = uiState.isLocationFetched || session.location(consumerNo) != null,
+        onLocation = { lat, lon ->
+            viewModel.setLocation(lat, lon)
+            session.saveLocation(consumerNo, lat, lon)
+        },
+        onExit = { activity.finish() },
+    )
 
     var showAbnormalityDialog by remember {
         mutableStateOf(false)
@@ -401,89 +330,6 @@ fun StatusScreen(
 
     }
 
-    LaunchedEffect(Unit) {
-
-        val fineGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
-        val coarseGranted = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
-        if (fineGranted || coarseGranted) {
-
-            fusedLocationClient.lastLocation
-                .addOnSuccessListener { location ->
-
-                    if (location != null) {
-                        viewModel.setLocation(
-                            location.latitude.toString(),
-                            location.longitude.toString()
-                        )
-
-                        viewModel.setLocationFetched(true)
-                    }
-                }
-
-        } else {
-
-            locationPermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-            )
-        }
-    }
-
-    LaunchedEffect(Unit) {
-
-        val fineGranted =
-            ActivityCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-
-        val coarseGranted =
-            ActivityCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_COARSE_LOCATION
-            ) == PackageManager.PERMISSION_GRANTED
-
-        if (fineGranted || coarseGranted) {
-
-            checkLocationSettings(
-                context = context,
-                settingsClient = settingsClient,
-
-                onSettingsDisabled = {
-                    locationSettingsLauncher.launch(
-                        Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
-                    )
-                },
-
-                onSettingsEnabled = {
-                    fetchCurrentLocation(
-                        context = context,
-                        fusedLocationClient = fusedLocationClient,
-                        viewModel = viewModel
-                    )
-                }
-            )
-
-        } else {
-
-            locationPermissionLauncher.launch(
-                arrayOf(
-                    Manifest.permission.ACCESS_FINE_LOCATION,
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                )
-            )
-        }
-    }
 
     LaunchedEffect(
         showMd,
@@ -531,6 +377,11 @@ fun StatusScreen(
             uiState
         } else {
             uiState.copy(abnormalities = selectedReason)
+        }
+
+        if (!currentState.isLocationFetched) {
+            Toast.makeText(context, "Location is required to continue", Toast.LENGTH_SHORT).show()
+            return
         }
 
         if (currentState.status != "Ok") {
@@ -1004,7 +855,7 @@ fun StatusScreen(
                 SecondaryTrueReadButton(
                     text = "SAVE FOR LATER",
                     onClick = onSaveForLater,
-                    enabled = if (uiState.isSpecialStatus) {
+                    enabled = uiState.isLocationFetched && if (uiState.isSpecialStatus) {
                         uiState.imageUri != null && uiState.abnormalities.isNotBlank()
                     } else {
                         uiState.hasKwh &&
@@ -1023,7 +874,7 @@ fun StatusScreen(
                     onClick = {
                         saveStatusReading()
                     },
-                    enabled = if (uiState.isSpecialStatus) {
+                    enabled = uiState.isLocationFetched && if (uiState.isSpecialStatus) {
                         uiState.imageUri != null && uiState.abnormalities.isNotBlank()
                     } else {
                         uiState.isClick
@@ -1166,95 +1017,6 @@ fun StatusScreen(
 }
 
 
-
-private fun checkLocationSettings(
-    context: Context,
-    settingsClient: SettingsClient,
-    onSettingsDisabled: () -> Unit,
-    onSettingsEnabled: () -> Unit
-) {
-
-    val locationRequest = LocationRequest.Builder(
-        com.google.android.gms.location.Priority.PRIORITY_HIGH_ACCURACY,
-        10000L
-    ).build()
-
-    val locationSettingsRequest =
-        LocationSettingsRequest.Builder()
-            .addLocationRequest(locationRequest)
-            .setAlwaysShow(true)
-            .build()
-
-    settingsClient
-        .checkLocationSettings(locationSettingsRequest)
-        .addOnSuccessListener {
-            onSettingsEnabled()
-        }
-        .addOnFailureListener {
-            onSettingsDisabled()
-        }
-}
-
-private fun fetchCurrentLocation(
-    context: Context,
-    fusedLocationClient: com.google.android.gms.location.FusedLocationProviderClient,
-    viewModel: StatusViewModel
-) {
-
-    val fineGranted =
-        ActivityCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_FINE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
-    val coarseGranted =
-        ActivityCompat.checkSelfPermission(
-            context,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-
-    if (!fineGranted && !coarseGranted) {
-        return
-    }
-
-    fusedLocationClient.lastLocation
-        .addOnSuccessListener { location ->
-
-            if (location != null) {
-
-                viewModel.setLocation(
-                    location.latitude.toString(),
-                    location.longitude.toString()
-                )
-
-                viewModel.setLocationFetched(true)
-
-                Log.d(
-                    "STATUS_LOCATION",
-                    "Location: ${location.latitude}, ${location.longitude}"
-                )
-
-            } else {
-
-                viewModel.setLocationFetched(false)
-
-                Log.d(
-                    "STATUS_LOCATION",
-                    "Last location is null"
-                )
-            }
-        }
-        .addOnFailureListener { exception ->
-
-            viewModel.setLocationFetched(false)
-
-            Log.e(
-                "STATUS_LOCATION",
-                "Failed to get location",
-                exception
-            )
-        }
-}
 
 @Composable
 fun StatusOption(
