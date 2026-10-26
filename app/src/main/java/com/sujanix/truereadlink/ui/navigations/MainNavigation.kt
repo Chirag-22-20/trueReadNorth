@@ -1,5 +1,8 @@
 package com.sujanix.truereadlink.ui.navigations
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
 import com.sujanix.truereadlink.session.consumerSession
 import android.util.Log
 import androidx.compose.runtime.Composable
@@ -108,7 +111,9 @@ fun MainNavigation() {
             val summaryConsumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: ""
             // The billing app's LAT / LONG when it sends them, otherwise the GPS fix the Status
             // screen required before billing.
-            val gpsFix = activity.consumerSession().location(summaryConsumerNo)
+            val session = activity.consumerSession()
+            val gpsFix by remember(summaryConsumerNo) { session.observeLocation(summaryConsumerNo) }
+                .collectAsState(initial = session.location(summaryConsumerNo))
 
             SummaryScreen(
                 navController = navController,

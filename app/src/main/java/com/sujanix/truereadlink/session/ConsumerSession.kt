@@ -35,7 +35,7 @@ class ConsumerSession @Inject constructor(
 ) {
     private val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val previousStatuses = MutableStateFlow<Map<String, String>>(emptyMap())
-    private val locations = java.util.concurrent.ConcurrentHashMap<String, Pair<String, String>>()
+    private val locations = MutableStateFlow<Map<String, Pair<String, String>>>(emptyMap())
 
     // ---------------------------------------------------------------- consumer lifecycle
 
@@ -44,7 +44,7 @@ class ConsumerSession @Inject constructor(
      * (reopened before submitting) keeps its choices.
      */
     fun begin(consumerNo: String) {
-        locations.clear() // every visit needs its own fresh GPS fix
+        locations.value = emptyMap() // every visit needs its own fresh GPS fix
         if (consumerNo.isBlank()) return
         val previous = prefs.getString(KEY_CONSUMER, null)
         if (previous == consumerNo) return
@@ -54,7 +54,8 @@ class ConsumerSession @Inject constructor(
 
     /** The consumer's summary was saved. */
     fun finish(consumerNo: String) {
-        locations.remove(consumerNo)
+        locations.update { it - consumerNo }
+        com.sujanix.truereadlink.ui.location.LocationTracker.stop()
         clearChoices(reason = "summary saved for $consumerNo")
         prefs.edit().remove(KEY_CONSUMER).apply()
     }
@@ -111,15 +112,19 @@ class ConsumerSession @Inject constructor(
 
     // ---------------------------------------------------------------- location
     /**
-     * The meter reader's GPS fix taken on the Status screen (billing needs a location). Kept in
-     * memory for this visit; Submit uses it when the billing app sends no LAT / LONG.
+     * The meter reader's GPS fix for this visit, found in the background after the Status screen
+     * (LocationTracker). Kept in memory; Submit uses it when the billing app sends no LAT / LONG.
      */
     fun saveLocation(consumerNo: String, latitude: String, longitude: String) {
         if (consumerNo.isBlank() || latitude.isBlank() || longitude.isBlank()) return
-        locations[consumerNo] = latitude to longitude
+        locations.update { it + (consumerNo to (latitude to longitude)) }
     }
 
-    fun location(consumerNo: String): Pair<String, String>? = locations[consumerNo]
+    fun location(consumerNo: String): Pair<String, String>? = locations.value[consumerNo]
+
+    /** Emits the latest fix (or null) so a fix that arrives late still reaches the Summary screen. */
+    fun observeLocation(consumerNo: String): Flow<Pair<String, String>?> =
+        locations.map { it[consumerNo] }.distinctUntilChanged()
 
     // ---------------------------------------------------------------- previous billing status
 

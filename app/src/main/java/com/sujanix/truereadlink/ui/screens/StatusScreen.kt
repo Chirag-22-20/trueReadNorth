@@ -140,7 +140,6 @@ import com.sujanix.truereadlink.ui.theme.PrimaryCharcoal
 import com.sujanix.truereadlink.ui.theme.Success
 import com.sujanix.truereadlink.ui.theme.SuccessBackground
 import com.sujanix.truereadlink.utils.SavedMeterImage
-import com.sujanix.truereadlink.session.consumerSession
 import com.sujanix.truereadlink.ui.location.LocationGate
 import java.io.File
 
@@ -168,19 +167,17 @@ fun StatusScreen(
 
     val context = LocalContext.current
     val activity = context as MainActivity
-    val session = remember(context) { context.consumerSession() }
     activity.getSubdivisionFromRemoteConfig(mr_id)
     var showRemarkField by rememberSaveable { mutableStateOf(false) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    // Billing is not allowed without location: checked every time this screen is shown and every
-    // time the app comes back, with a fresh fix; NEXT / SAVE FOR LATER wait for it.
+    // Location must be ON to bill: checked every time this screen is shown and every time the app
+    // comes back. The GPS fix itself is looked for in the background (it can take long without
+    // internet), so reading the meter does not wait for it; Submit uses it when found.
     LocationGate(
-        onLocation = { lat, lon ->
-            viewModel.setLocation(lat, lon)
-            session.saveLocation(consumerNo, lat, lon)
-        },
-        onLost = { viewModel.setLocationFetched(false) },
+        consumerNo = consumerNo,
+        onReady = { viewModel.setLocationFetched(true) },
+        onBlocked = { viewModel.setLocationFetched(false) },
         onExit = { activity.finish() },
     )
 
@@ -375,7 +372,7 @@ fun StatusScreen(
         }
 
         if (!currentState.isLocationFetched) {
-            Toast.makeText(context, "Location is required to continue", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Please turn ON location to continue", Toast.LENGTH_SHORT).show()
             return
         }
 
