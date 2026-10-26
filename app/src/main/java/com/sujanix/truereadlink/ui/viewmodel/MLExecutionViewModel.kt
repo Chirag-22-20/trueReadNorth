@@ -125,13 +125,16 @@ class MLExecutionViewModel @Inject constructor(
                 "ekvah{${fileState(meterData.eKvah_Image)}}"
         )
         repository.insert(meterData)
+        // Keeps meter type / kVAh status and the save time for the DynamoDB record (the billing
+        // merge overwrites those meter_table columns before the reading is sent).
+        userRepository.saveSubmitSnapshot(meterData)
         Log.i("METER_IMAGE_TRACE", "stage=summary_save_complete consumer=$consumerNo")
         val synced = try {
             val syncResult = userRepository.syncBulkData()
-            Log.d(TAG, "Summary record saved; bulk sync result: $syncResult")
+            Log.d(TAG, "Summary record saved; DynamoDB sync result: $syncResult")
             syncResult is Resource.Success && syncResult.value.status == "true"
         } catch (e: Exception) {
-            Log.e(TAG, "Summary record saved, but bulk sync failed", e)
+            Log.e(TAG, "Summary record saved, but DynamoDB sync failed", e)
             false
         }
         // The reading is safe on the device either way; make sure it goes up once there is network.

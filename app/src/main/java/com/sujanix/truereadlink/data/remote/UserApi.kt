@@ -124,16 +124,7 @@ interface UserApi {
 
     ): AddConsumerResponse
 
-    /**
-     * Uploads a bulk list of consumers.
-     *
-     * @param bulkConsumer A list of [MeterDataRemote] representing the consumers to be added.
-     * @return [AddConsumerResponse] The response after uploading the consumers.
-     */
-    @POST("consumers_bulk/")
-    suspend fun uploadBulkConsumer(
-        @Body bulkConsumer: List<MeterDataRemote>
-    ): AddConsumerResponse
+    // consumers_bulk/ removed on purpose: readings are written straight to DynamoDB (data/intake/IntakeSync).
 //
 //    @POST("consumers_batch/")
 //    suspend fun uploadBulkS3Consumer(

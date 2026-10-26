@@ -29,7 +29,6 @@ import com.sujanix.truereadlink.data.model.LoginData
 import com.sujanix.truereadlink.data.model.MeterData
 import com.sujanix.truereadlink.data.model.MrSubDivRequest
 import com.sujanix.truereadlink.data.model.MrSubdivResponse
-import com.sujanix.truereadlink.data.model.toMeterDataRemote
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.UserApi
 import com.sujanix.truereadlink.data.remote.request.MeterDataRemote
@@ -73,6 +72,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import com.sujanix.truereadlink.data.remote.S3Uploader
 import com.sujanix.truereadlink.data.remote.response.ErrorConsumer
+import com.sujanix.truereadlink.data.intake.IntakeSync
+import com.sujanix.truereadlink.data.local.dao.OutboxDao
 
 /**
  * Repository for managing user-related operations and interacting with AWS S3 and local databases.
@@ -93,7 +94,9 @@ class UserRepository @Inject constructor(
     private val meterDao: MeterDao,
     @ApplicationContext private val context: Context,
     private val preferences: UserPreferences,
-    private val s3Uploader: S3Uploader
+    private val s3Uploader: S3Uploader,
+    private val intakeSync: IntakeSync,
+    private val outboxDao: OutboxDao,
 ) : BaseRepository() {
 
     private val TAG: String = "UserRepository"
@@ -165,10 +168,15 @@ class UserRepository @Inject constructor(
     private val syncMutex = Mutex()
 
     /**
-     * Pushes un-synced readings to the server in batches.
+     * Pushes un-synced readings in batches, now straight to DynamoDB (TrueReadIntakeSouth) instead
+     * of consumers_bulk. Everything about WHEN and HOW MUCH is unchanged:
      *
      * Foreground rule (unchanged): a batch is only sent once at least `batchSize` readings are
      * pending or one is older than two hours. Background syncs always send.
+     *
+     * A reading is done (isPushed) once DynamoDB confirms it: written to TrueReadIntakeSouth, or,
+     * when it breaks a contract rule, reported to TrueReadFailedSouth. Network, throttling and
+     * key problems stop the run with everything not yet confirmed still pending, as before.
      *
      * What changed:
      *  - A reading is sent only after every one of its images is confirmed in S3; otherwise it
@@ -187,6 +195,7 @@ class UserRepository @Inject constructor(
             val attempted = HashSet<String>()
             val failed = mutableListOf<ErrorConsumer>()
             var pushed = 0
+            var reported = 0
 
             while (true) {
                 val pending = getMeterData().filter { !it.isPushed && it.consumerAcNo !in attempted }
@@ -203,57 +212,50 @@ class UserRepository @Inject constructor(
                 batch.filter { it.consumerAcNo !in preparedIds }.forEach {
                     failed += ErrorConsumer(it.consumerAcNo, "Image upload failed; will retry")
                 }
-                // Convert each record on its own: one record that cannot be converted is reported
-                // and skipped instead of failing the batch (which looked like a network error and
-                // stopped the whole sync, every run).
-                val converted = prepared.mapNotNull { data ->
-                    runCatching { data to data.toMeterDataRemote() }
-                        .onFailure {
-                            Log.e(TAG, "Cannot convert ${data.consumerAcNo} for upload; skipped", it)
-                            failed += ErrorConsumer(data.consumerAcNo, "Invalid record: ${it.message}")
+                // Each prepared reading is written to DynamoDB on its own (this replaces the one
+                // consumers_bulk call per batch). IntakeSync builds the contract record, validates
+                // it and picks the table.
+                for (data in prepared) {
+                    when (val outcome = intakeSync.send(data)) {
+                        IntakeSync.Outcome.Sent -> {
+                            meterDao.dataPushed(true, data.consumerAcNo); pushed++
                         }
-                        .getOrNull()
-                }
-                if (converted.isEmpty()) continue
-                val sent = converted.map { it.first }
-
-                when (val response = safeApiCall { api.uploadBulkConsumer(converted.map { it.second }) }) {
-                    is Resource.Success -> {
-                        val body = response.value
-                        if (body.status == "true") {
-                            sent.forEach { meterDao.dataPushed(true, it.consumerAcNo); pushed++ }
-                        } else {
-                            val rejected = body.failed_consumers.map { it.consumer_ac_no }.toSet()
-                            if (rejected.isEmpty()) {
-                                // Server said "failed" without naming records: keep the whole batch pending.
-                                sent.forEach { failed += ErrorConsumer(it.consumerAcNo, body.message) }
-                            } else {
-                                sent.filter { it.consumerAcNo !in rejected }.forEach {
-                                    meterDao.dataPushed(true, it.consumerAcNo); pushed++
-                                }
-                                failed += body.failed_consumers
-                            }
+                        is IntakeSync.Outcome.FailedReported -> {
+                            // In TrueReadFailedSouth with its error code: done, nothing is lost.
+                            meterDao.dataPushed(true, data.consumerAcNo); reported++
+                        }
+                        is IntakeSync.Outcome.NotReported ->
+                            failed += ErrorConsumer(data.consumerAcNo, outcome.reason)
+                        // Network / throttling / keys: stop here, everything not yet confirmed stays pending.
+                        is IntakeSync.Outcome.Retry, is IntakeSync.Outcome.AuthProblem -> {
+                            val reason = (outcome as? IntakeSync.Outcome.Retry)?.reason
+                                ?: (outcome as IntakeSync.Outcome.AuthProblem).reason
+                            Log.w(TAG, "DynamoDB upload stopped after pushing $pushed: $reason")
+                            return@withLock Resource.Failure(
+                                isNetworkError = outcome is IntakeSync.Outcome.Retry,
+                                errorCode = null, message = reason, errorBody = null
+                            )
                         }
                     }
-                    // Network or server down: stop here, everything not yet pushed stays pending.
-                    is Resource.Failure -> {
-                        Log.w(TAG, "Bulk upload failed after pushing $pushed: ${response.message}")
-                        return@withLock response
-                    }
-                    Resource.Loading -> Unit
                 }
             }
 
-            Log.i(TAG, "Sync finished: pushed=$pushed failed=${failed.size}")
+            Log.i(TAG, "Sync finished: pushed=$pushed reportedToFailedTable=$reported failed=${failed.size}")
             Resource.Success(
                 AddConsumerResponse(
                     status = if (failed.isEmpty()) "true" else "false",
-                    message = "pushed=$pushed failed=${failed.size}",
+                    message = "pushed=$pushed reported=$reported failed=${failed.size}",
                     failed_consumers = failed,
                     version = ""
                 )
             )
         }
+
+    /** Called at Submit, after the reading is saved: see [IntakeSync.captureAtSubmit]. */
+    suspend fun saveSubmitSnapshot(meterData: MeterData) = intakeSync.captureAtSubmit(meterData)
+
+    /** 60-day clean-up of outbox rows that reached TrueReadIntakeSouth. */
+    suspend fun deleteSentOutboxOlderThan(cutoff: Long): Int = outboxDao.deleteSentOlderThan(cutoff)
 
     /** Number of readings saved on this device that have not reached the server yet. */
     suspend fun pendingCount(): Int = getMeterData().count { !it.isPushed }

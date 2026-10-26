@@ -24,6 +24,11 @@ def localProps = new Properties()
 def localPropsFile = rootProject.file('local.properties')
 if (localPropsFile.exists()) localPropsFile.withInputStream { localProps.load(it) }
 def secret = { String key, String env -> (localProps.getProperty(key) ?: System.getenv(env) ?: '').trim() }
+// First key that is set; lets a build fall back to the S3 keys until a job's own IAM user exists.
+def secretOr = { String key, String env, String fallbackKey, String fallbackEnv ->
+    def v = secret(key, env)
+    v ? v : secret(fallbackKey, fallbackEnv)
+}
 
 android {
     compileSdk 34
@@ -49,6 +54,14 @@ android {
         buildConfigField("String", "BASE_URL", "\"https://main.true-read.com/\"")
         buildConfigField("String", "AWS_ACCESS_KEY", "\"${secret('aws.accessKey', 'TRL_AWS_ACCESS_KEY')}\"")
         buildConfigField("String", "AWS_SECRET_KEY", "\"${secret('aws.secretKey', 'TRL_AWS_SECRET_KEY')}\"")
+        // DynamoDB (TrueReadIntakeSouth / TrueReadFailedSouth): its own IAM user allowed only PutItem
+        // on those two tables. Until those keys are in local.properties the S3 keys are used.
+        buildConfigField("String", "AWS_DYNAMO_ACCESS_KEY", "\"${secretOr('aws.dynamoAccessKey', 'TRL_AWS_DYNAMO_ACCESS_KEY', 'aws.accessKey', 'TRL_AWS_ACCESS_KEY')}\"")
+        buildConfigField("String", "AWS_DYNAMO_SECRET_KEY", "\"${secretOr('aws.dynamoSecretKey', 'TRL_AWS_DYNAMO_SECRET_KEY', 'aws.secretKey', 'TRL_AWS_SECRET_KEY')}\"")
+        buildConfigField("String", "AWS_DYNAMO_REGION", "\"${secret('aws.dynamoRegion', 'TRL_AWS_DYNAMO_REGION') ?: 'us-east-1'}\"")
+        // CSV export (FileUtils.uploadToS3); was written in the code before.
+        buildConfigField("String", "AWS_EXPORT_ACCESS_KEY", "\"${secretOr('aws.exportAccessKey', 'TRL_AWS_EXPORT_ACCESS_KEY', 'aws.accessKey', 'TRL_AWS_ACCESS_KEY')}\"")
+        buildConfigField("String", "AWS_EXPORT_SECRET_KEY", "\"${secretOr('aws.exportSecretKey', 'TRL_AWS_EXPORT_SECRET_KEY', 'aws.secretKey', 'TRL_AWS_SECRET_KEY')}\"")
         // URL of the secondary address of your web panel, called when the primary host is not available.
         // Could be equal to the BASE_URL parameter
         buildConfigField("String", "SECONDARY_BASE_URL", "\"https://trueread.xyz/\"")
@@ -236,6 +249,7 @@ dependencies {
     implementation "io.coil-kt:coil-compose:2.6.0"
     def aws_version = "2.69.0"
     implementation "com.amazonaws:aws-android-sdk-s3:$aws_version"
+    implementation "com.amazonaws:aws-android-sdk-ddb:$aws_version"
     implementation "androidx.compose.material:material-icons-extended"
     implementation ("com.amazonaws:aws-android-sdk-mobile-client:$aws_version") { transitive = true }
 // END AWS DEPENDENCIES

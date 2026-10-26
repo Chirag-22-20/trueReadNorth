@@ -9,8 +9,10 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.sujanix.truereadlink.data.local.dao.MeterDao
 import com.sujanix.truereadlink.data.local.dao.NotificationDao
+import com.sujanix.truereadlink.data.local.dao.OutboxDao
 import com.sujanix.truereadlink.data.local.entity.Meter
 import com.sujanix.truereadlink.data.local.entity.Notification
+import com.sujanix.truereadlink.data.local.entity.OutboxReading
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
 
@@ -19,14 +21,17 @@ import com.sujanix.truereadlink.data.model.MeterData
         MeterData::class,
         Meter::class,
         Notification::class,
-        SectionData::class
+        SectionData::class,
+        OutboxReading::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 8, to = 9),
-        AutoMigration(from = 11, to = 12)
+        AutoMigration(from = 11, to = 12),
+        // 13 only adds outbox_readings (DynamoDB upload); no existing table changes.
+        AutoMigration(from = 12, to = 13)
     ]
 )
 abstract class MeterDatabase : RoomDatabase() {
@@ -34,6 +39,8 @@ abstract class MeterDatabase : RoomDatabase() {
     abstract fun meterDao(): MeterDao
 
     abstract fun notificationDao(): NotificationDao
+
+    abstract fun outboxDao(): OutboxDao
 
     companion object {
 

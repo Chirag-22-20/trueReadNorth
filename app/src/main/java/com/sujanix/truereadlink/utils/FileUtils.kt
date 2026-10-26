@@ -1,5 +1,6 @@
 package com.sujanix.truereadlink.utils
 
+import com.sujanix.truereadlink.BuildConfig
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
@@ -208,7 +209,8 @@ fun Activity.exportBillingCsv(list: List<BillingData>){
 fun Activity.uploadToS3(file: File){
     val region = Region.getRegion(Regions.US_EAST_1)
     val credentials =
-        BasicAWSCredentials("REMOVED", "REMOVED")
+        // Export keys come from local.properties (aws.exportAccessKey / aws.exportSecretKey), never from source.
+        BasicAWSCredentials(BuildConfig.AWS_EXPORT_ACCESS_KEY, BuildConfig.AWS_EXPORT_SECRET_KEY)
     val provider = StaticCredentialsProvider(credentials)
     val s3Client = AmazonS3Client(provider, region)
     val transferUtility = TransferUtility.builder()

@@ -38,7 +38,8 @@ class CleanupWorker @AssistedInject constructor(
             ).forEach(::deleteLocalImage)
             repository.delete(meterData)
         }
-        Log.d(TAG, "Removed ${old.size} synced readings older than $RETENTION_DAYS days")
+        val outbox = repository.deleteSentOutboxOlderThan(cutoff)
+        Log.d(TAG, "Removed ${old.size} synced readings and $outbox sent outbox rows older than $RETENTION_DAYS days")
         return Result.success()
     }
 
