@@ -1,8 +1,4 @@
 
-@file:OptIn(
-    androidx.camera.core.ExperimentalUseCaseGroup::class,
-    androidx.camera.lifecycle.ExperimentalUseCaseGroupLifecycle::class
-)
 package com.sujanix.truereadlink.ui.screens
 
 import android.net.Uri
