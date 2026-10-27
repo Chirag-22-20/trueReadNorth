@@ -47,7 +47,9 @@ android {
         buildConfig true
     }
     lint {
-        abortOnError false
+        // Lint errors fail the lint task (warnings are reported only, e.g. newer library versions).
+        abortOnError true
+        warningsAsErrors false
     }
     testOptions {
         // android.util.Log etc. return defaults in JVM unit tests instead of throwing.
@@ -95,6 +97,8 @@ dependencies {
     implementation libs.firebase.config.ktx.engine
 
     testImplementation libs.junit
+    // Local HTTP server for the model download tests (test only, not in the APK).
+    testImplementation libs.okhttp.mockwebserver
     androidTestImplementation libs.androidx.test.ext.junit
     androidTestImplementation libs.espresso.core
 }

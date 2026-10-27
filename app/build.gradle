@@ -83,7 +83,9 @@ android {
         jvmTarget = '17'
     }
     lint {
-        abortOnError false
+        // Lint errors fail the lint task (warnings are reported only, e.g. newer library versions).
+        abortOnError true
+        warningsAsErrors false
     }
 
     testOptions {
