@@ -78,6 +78,37 @@ internal object StatusRules {
         it.isKwhOrMD == "E" && (it.meterStatus == "Door Locked" || it.meterStatus == "Meter Defective")
     }
 
+    private val READING_TYPES = setOf("KWH", "MD", "PF", "KVAH", "EKWH", "EKVAH")
+
+    /** At least one reading (kWh, MD, PF, kVAh, E-kWh, E-kVAh) is saved for this consumer. */
+    fun hasCapturedReading(consumerMeters: List<Meter>): Boolean =
+        consumerMeters.any { it.isKwhOrMD in READING_TYPES }
+
+    /**
+     * Offline status lock: the status this visit is locked to, or null. Never locks online.
+     * - Door Locked / Meter Defective with its photo taken: locked to that status.
+     * - Otherwise, any reading captured: locked to "Ok".
+     * The caller keeps the lock for the rest of the visit (also if the internet comes back).
+     */
+    fun statusLock(
+        isOffline: Boolean,
+        status: String,
+        hasCapturedReading: Boolean,
+        specialPhotoTaken: Boolean,
+    ): String? = when {
+        !isOffline -> null
+        status == "Door Locked" || status == "Meter Defective" -> if (specialPhotoTaken) status else null
+        hasCapturedReading -> "Ok"
+        else -> null
+    }
+
+    /** Shown when the reader taps a status the lock does not allow. */
+    fun lockMessage(lockedStatus: String): String = when (lockedStatus) {
+        "Door Locked" -> "Door locked photo already taken. Status can't be changed."
+        "Meter Defective" -> "Meter defective photo already taken. Status can't be changed."
+        else -> "Readings already captured for OK. Status can't be changed."
+    }
+
     fun nextEnabled(state: StatusUiState): Boolean =
         state.isLocationFetched && if (state.isSpecialStatus) {
             state.imageUri != null && state.abnormalities.isNotBlank()

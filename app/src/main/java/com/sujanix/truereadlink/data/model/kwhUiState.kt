@@ -44,6 +44,8 @@ data class StatusUiState(
     // Mode
     val isOfflineMode: Boolean = false,
     val showSaveForLater: Boolean = false,
+    /** Offline status lock ("Ok", "Door Locked", "Meter Defective"), kept for the rest of the visit. */
+    val lockedStatus: String? = null,
 
     // Click state
     val isClickable: Boolean = true,

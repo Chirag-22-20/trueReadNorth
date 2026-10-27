@@ -174,6 +174,51 @@ class StatusScreenUiTest {
         compose.onNodeWithText("Reason not selected").assertIsDisplayed()
     }
 
+    // ---------------------------------------------------------------- offline status lock
+
+    @Test
+    fun lockedToOkTheOtherStatusesExplainInsteadOfSwitching() {
+        val selected = mutableListOf<String>()
+        val lockedTaps = mutableListOf<String>()
+        show {
+            MeterStatusSelector(
+                selectedStatus = "Ok", enabled = true, onStatusSelected = { selected += it },
+                lockedStatus = "Ok", onLockedTap = { lockedTaps += it },
+            )
+        }
+        compose.onNodeWithText("Door locked").performClick()
+        compose.onNodeWithText("Defective").performClick()
+        compose.onNodeWithText("OK").performClick()
+        assertEquals(listOf("Ok"), selected)          // only the locked status reacts
+        assertEquals(listOf("Ok", "Ok"), lockedTaps)  // the others show the lock message
+    }
+
+    @Test
+    fun lockedToDoorLockedOkAndDefectiveAreBlocked() {
+        val selected = mutableListOf<String>()
+        val lockedTaps = mutableListOf<String>()
+        show {
+            MeterStatusSelector(
+                selectedStatus = "Door Locked", enabled = true, onStatusSelected = { selected += it },
+                lockedStatus = "Door Locked", onLockedTap = { lockedTaps += it },
+            )
+        }
+        compose.onNodeWithText("OK").performClick()
+        compose.onNodeWithText("Defective").performClick()
+        assertEquals(emptyList<String>(), selected)
+        assertEquals(listOf("Door Locked", "Door Locked"), lockedTaps)
+    }
+
+    @Test
+    fun withoutALockEveryStatusCanBeChosen() {
+        val selected = mutableListOf<String>()
+        show { MeterStatusSelector(selectedStatus = "Ok", enabled = true, onStatusSelected = { selected += it }) }
+        compose.onNodeWithText("Door locked").performClick()
+        compose.onNodeWithText("Defective").performClick()
+        compose.onNodeWithText("OK").performClick()
+        assertEquals(listOf("Door Locked", "Meter Defective", "Ok"), selected)
+    }
+
     @Test
     fun infoRowShowsCategoryLoadAndLastVisit() {
         show { StatusInfoRow(category = "DS-II (D)", contractLoad = "5.0", previousStatus = "Failed") }

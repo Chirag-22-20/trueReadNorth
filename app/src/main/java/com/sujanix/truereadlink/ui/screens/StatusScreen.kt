@@ -166,6 +166,20 @@ fun StatusScreen(
 
     }
 
+    // Offline status lock: once readings are captured (OK) or the door locked / defective photo is
+    // taken, the other statuses cannot be chosen. Kept for the visit if the internet comes back.
+    val hasCapturedReading = StatusRules.hasCapturedReading(
+        tempMeters.filter { it.consumerNo == consumerNo }
+    )
+    LaunchedEffect(uiState.isOfflineMode, uiState.status, uiState.imageUri, hasCapturedReading) {
+        StatusRules.statusLock(
+            isOffline = uiState.isOfflineMode,
+            status = uiState.status,
+            hasCapturedReading = hasCapturedReading,
+            specialPhotoTaken = uiState.imageUri != null,
+        )?.let { viewModel.lockStatus(it) }
+    }
+
     LaunchedEffect(
         showMd,
         showPf,
@@ -298,6 +312,10 @@ fun StatusScreen(
             MeterStatusSelector(
                 selectedStatus = uiState.status,
                 enabled = true,
+                lockedStatus = uiState.lockedStatus,
+                onLockedTap = { locked ->
+                    Toast.makeText(context, StatusRules.lockMessage(locked), Toast.LENGTH_SHORT).show()
+                },
                 onStatusSelected = { selected ->
 
                     when (selected) {

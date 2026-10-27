@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -244,7 +245,10 @@ internal fun StatusReadingCard(
 internal fun MeterStatusSelector(
     selectedStatus: String,
     enabled: Boolean,
-    onStatusSelected: (String) -> Unit
+    onStatusSelected: (String) -> Unit,
+    /** Offline status lock: the other statuses are greyed out and tapping one calls [onLockedTap]. */
+    lockedStatus: String? = null,
+    onLockedTap: (lockedStatus: String) -> Unit = {},
 ) {
     val statuses = listOf(
         Triple("Ok", "✓", "OK"),
@@ -267,11 +271,13 @@ internal fun MeterStatusSelector(
         statuses.forEach { (value, icon, label) ->
 
             val selected = selectedStatus == value
+            val blocked = lockedStatus != null && value != lockedStatus
 
             Row(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxSize()
+                    .alpha(if (blocked) 0.38f else 1f)
                     .clip(RoundedCornerShape(9.dp))
                     .background(
                         if (selected) {
@@ -283,7 +289,7 @@ internal fun MeterStatusSelector(
                     .clickable(
                         enabled = enabled,
                         onClick = {
-                            onStatusSelected(value)
+                            if (blocked) onLockedTap(lockedStatus!!) else onStatusSelected(value)
                         }
                     )
                     .padding(horizontal = 6.dp),

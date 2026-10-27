@@ -22,6 +22,12 @@ import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
 import com.sujanix.truereadlink.ui.viewmodel.StatusViewModel
 import com.sujanix.truereadlink.utils.SavedMeterImage
 import kotlinx.coroutines.launch
+import android.net.Network
+import androidx.compose.runtime.State
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
 fun StatusRoute(
@@ -67,19 +73,9 @@ fun StatusRoute(
 
     Log.d("STATUS_READINGS", "REQ_READING_VALUES = $readings")
 
-    val isOffline = remember {
-        val connectivityManager =
-            activity.getSystemService(Context.CONNECTIVITY_SERVICE)
-                    as ConnectivityManager
-
-        val network = connectivityManager.activeNetwork
-        val capabilities =
-            connectivityManager.getNetworkCapabilities(network)
-
-        capabilities?.hasCapability(
-            NetworkCapabilities.NET_CAPABILITY_VALIDATED
-        ) != true
-    }
+    // Same "no working internet" test as before, but followed live: it used to be checked once when
+    // the screen opened, so SAVE FOR LATER stayed even after the internet came back.
+    val isOffline by rememberIsOffline(activity)
 
     LaunchedEffect(isOffline) {
         statusViewModel.setOfflineMode(isOffline)
@@ -163,4 +159,34 @@ fun StatusRoute(
         onCaptureImage = onCaptureImage,
         contractLoad = contractLoad.toString()
     )
+}
+
+/** No validated internet on the active network (the test the Status screen always used). */
+private fun isOfflineNow(context: Context): Boolean {
+    val connectivityManager =
+        context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    val capabilities = connectivityManager.getNetworkCapabilities(connectivityManager.activeNetwork)
+    return capabilities?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) != true
+}
+
+/** [isOfflineNow], updated whenever the phone's default network changes (Android 8+ API). */
+@Composable
+private fun rememberIsOffline(context: Context): State<Boolean> {
+    val updates = remember(context) {
+        callbackFlow {
+            val connectivityManager =
+                context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) { trySend(isOfflineNow(context)) }
+                override fun onLost(network: Network) { trySend(isOfflineNow(context)) }
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    trySend(isOfflineNow(context))
+                }
+            }
+            trySend(isOfflineNow(context))
+            connectivityManager.registerDefaultNetworkCallback(callback)
+            awaitClose { connectivityManager.unregisterNetworkCallback(callback) }
+        }.distinctUntilChanged()
+    }
+    return updates.collectAsState(initial = isOfflineNow(context))
 }

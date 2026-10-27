@@ -180,6 +180,16 @@ class StatusViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Offline status lock (see StatusRules.statusLock): set once and kept for the rest of the
+     * visit, also if the internet comes back. There is no undo.
+     */
+    fun lockStatus(value: String) {
+        _uiState.update {
+            if (it.lockedStatus != null) it else it.copy(lockedStatus = value)
+        }
+    }
+
     fun setShowSaveForLater(value: Boolean) {
         _uiState.update {
             it.copy(showSaveForLater = value)
