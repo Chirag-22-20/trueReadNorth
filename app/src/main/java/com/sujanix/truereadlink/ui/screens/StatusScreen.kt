@@ -84,7 +84,11 @@ fun StatusScreen(
 
     val context = LocalContext.current
     val activity = context as MainActivity
-    activity.getSubdivisionFromRemoteConfig(mr_id)
+    // Forced-update check (Remote Config): once each time this consumer's Status screen opens.
+    // It used to run on every redraw (5-8 times per consumer).
+    LaunchedEffect(consumerNo, mr_id) {
+        activity.getSubdivisionFromRemoteConfig(mr_id)
+    }
     var showRemarkField by rememberSaveable { mutableStateOf(false) }
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
