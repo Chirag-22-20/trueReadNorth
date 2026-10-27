@@ -95,7 +95,11 @@ class MainActivity : AppCompatActivity() {
 
     /** Forced update from Remote Config; the other values it fetches are handled here as before. */
     private val forceUpdate by lazy {
-        ForceUpdateChecker(this) { remoteConfig ->
+        ForceUpdateChecker(
+            this,
+            // new_sb_fg_version -> subdivision -> engine_version_code: forced Engine update.
+            onEngineVersion = { required -> engineInstaller.setRequiredVersion(required) },
+        ) { remoteConfig ->
             // Preserve the existing Remote Config values.
             val mrIdsJson = remoteConfig.getString("mr_ids")
             isServerActive = remoteConfig.getBoolean("server_active")

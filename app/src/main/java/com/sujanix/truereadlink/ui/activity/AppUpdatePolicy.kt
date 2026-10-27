@@ -25,6 +25,14 @@ internal object AppUpdatePolicy {
         data class UpToDate(val entry: JSONObject) : Decision()
     }
 
+    /**
+     * Required TrueRead Engine version for the subdivision: `engine_version_code` in its entry,
+     * e.g. {"name":"DAUD","version_code":14,...,"engine_version_code":3}. Null when missing or not
+     * a positive number (then the app's built-in minimum applies, as before).
+     */
+    fun engineVersion(entry: JSONObject): Int? =
+        entry.optInt("engine_version_code", -1).takeIf { it > 0 }
+
     /** Throws like the old code did on JSON that cannot be read (the caller logs it). */
     fun decide(json: String, subDiv: String, currentVersion: () -> Int): Decision {
         val root = JSONObject(json)

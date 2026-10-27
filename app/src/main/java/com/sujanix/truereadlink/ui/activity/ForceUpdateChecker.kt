@@ -26,6 +26,8 @@ import org.json.JSONObject
  */
 internal class ForceUpdateChecker(
     private val activity: AppCompatActivity,
+    /** `engine_version_code` of the subdivision entry, when set (MainActivity's forced Engine update). */
+    private val onEngineVersion: (Int) -> Unit = {},
     private val onRemoteValues: (FirebaseRemoteConfig) -> Unit,
 ) {
 
@@ -158,6 +160,12 @@ internal class ForceUpdateChecker(
                                     isForcedUpdateDialogShowing = false
                                     // Keep existing model-version handling unchanged.
                                     handleModelsVersionCheck(decision.entry)
+                                    // Forced Engine update: only once the app itself is up to date
+                                    // (an outdated app shows the app's own update dialog first).
+                                    AppUpdatePolicy.engineVersion(decision.entry)?.let { required ->
+                                        Log.d("UPDATE", "engine_version_code=$required")
+                                        onEngineVersion(required)
+                                    }
                                 }
 
                                 AppUpdatePolicy.Decision.NotFound -> Log.e(

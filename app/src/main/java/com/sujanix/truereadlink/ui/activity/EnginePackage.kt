@@ -22,6 +22,12 @@ internal class EnginePackage(private val context: Context) {
     private val packageManager: PackageManager get() = context.packageManager
     private val cacheDir: File get() = context.cacheDir
 
+    /**
+     * Engine version needed to bill: the app's minimum [REQUIRED_VERSION], or higher when Remote
+     * Config `new_sb_fg_version` sets `engine_version_code` for the reader's subdivision.
+     */
+    var requiredVersion: Long = REQUIRED_VERSION.toLong()
+
     /** True only for a complete APK of the Engine package at the required version or newer. */
     @Suppress("DEPRECATION")
     fun isValidApk(file: File): Boolean {
@@ -29,7 +35,7 @@ internal class EnginePackage(private val context: Context) {
         val info = packageManager.getPackageArchiveInfo(file.absolutePath, 0) ?: return false
         if (info.packageName != PACKAGE) return false
         val version = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
-        return version >= REQUIRED_VERSION
+        return version >= requiredVersion
     }
 
     fun isInstalled(): Boolean {
@@ -164,7 +170,12 @@ internal class EnginePackage(private val context: Context) {
         const val PACKAGE =
             "com.sujanix.trueread.engine"
 
+        /** The app's built-in minimum Engine version. */
         const val REQUIRED_VERSION = 2
+
+        /** Remote Config may raise the required version, never lower it below [REQUIRED_VERSION]. */
+        fun requiredVersion(remote: Int?): Long =
+            maxOf(REQUIRED_VERSION.toLong(), (remote ?: 0).toLong())
 
         const val APK_URL =
             "https://true-read.com/trueread/engine/download"
