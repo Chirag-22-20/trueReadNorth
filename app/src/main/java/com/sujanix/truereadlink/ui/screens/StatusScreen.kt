@@ -111,6 +111,9 @@ fun StatusScreen(
     var showAllSpecialReasons by remember {
         mutableStateOf(false)
     }
+    var showRemarksDialog by remember {
+        mutableStateOf(false)
+    }
 
     val isReadingPf = StatusRules.isReadingPf(category)
     val required = StatusRules.required(category, readings)
@@ -367,7 +370,21 @@ fun StatusScreen(
             ).count { it }
 
             if (uiState.isSpecialStatus) {
-                StatusSpecialDetails(uiState = uiState)
+                if (uiState.isOfflineMode) {
+                    // Offline door locked / defective: checked here and saved with SAVE FOR LATER
+                    // (there is no Summary screen in this case): photo, reason, then remarks.
+                    StatusOfflineSpecialReview(
+                        uiState = uiState,
+                        onRetake = { viewModel.setCameraOpen(true) },
+                        onChangeReason = {
+                            showAllSpecialReasons = false
+                            showSpecialReasonSheet = true
+                        },
+                    )
+                    SummaryRemarksButton(remarks = uiState.remark, onClick = { showRemarksDialog = true })
+                } else {
+                    StatusSpecialDetails(uiState = uiState)
+                }
             } else {
                 // ---------------------------------------------------------
                 // READING CARDS
@@ -474,7 +491,8 @@ fun StatusScreen(
             onImageCaptured = { photoFile ->
                 viewModel.setImageUri(Uri.fromFile(photoFile))
                 viewModel.setCameraOpen(false)
-                showSpecialReasonSheet = true
+                // A retake offline keeps the reason already chosen; otherwise the reason comes next.
+                showSpecialReasonSheet = !(uiState.isOfflineMode && uiState.abnormalities.isNotBlank())
             },
             onDismiss = {
                 viewModel.setCameraOpen(false)
@@ -505,10 +523,25 @@ fun StatusScreen(
             onPick = { reason ->
                 viewModel.selectAbnormality(reason.id, reason.postContent)
                 showSpecialReasonSheet = false
-                saveStatusReading(reason.postContent)
+                // Online: continue to Summary as before. Offline: stay here to check the photo,
+                // reason and remarks, then SAVE FOR LATER (it used to save and close at once).
+                if (!uiState.isOfflineMode) saveStatusReading(reason.postContent)
             },
             onToggleAll = { showAllSpecialReasons = !showAllSpecialReasons },
             onDismiss = { showSpecialReasonSheet = false },
+        )
+    }
+
+    if (showRemarksDialog) {
+        var draft by remember { mutableStateOf(uiState.remark) }
+        SummaryRemarksDialog(
+            remarks = draft,
+            onRemarksChange = { draft = it },
+            onSave = {
+                viewModel.setRemark(draft)
+                showRemarksDialog = false
+            },
+            onDismiss = { showRemarksDialog = false },
         )
     }
 }
