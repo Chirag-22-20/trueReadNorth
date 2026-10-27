@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -78,9 +79,22 @@ fun SummaryScreen(
 
     val tempMeters by viewModel.tempGetMeter.observeAsState(emptyList())
 
-    val currentConsumerData = tempMeters.filter {
+    val summaryViewModel: SummaryViewModel = hiltViewModel()
+    val isSubmitting by summaryViewModel.isSubmitting.collectAsStateWithLifecycle()
+
+    val liveConsumerData = tempMeters.filter {
         it.consumerNo == consumerNo
     }
+
+    // Submit deletes this consumer's temporary readings just before the app closes; the screen
+    // used to redraw for that moment as "Meter OK, 0 photos, no readings". While submitting, the
+    // screen keeps showing what was submitted. Display only: the saved record is built at the tap.
+    var lastShownConsumerData by remember { mutableStateOf(liveConsumerData) }
+    LaunchedEffect(liveConsumerData, isSubmitting) {
+        if (!isSubmitting || liveConsumerData.isNotEmpty()) lastShownConsumerData = liveConsumerData
+    }
+    val currentConsumerData =
+        if (isSubmitting && liveConsumerData.isEmpty()) lastShownConsumerData else liveConsumerData
 
     LaunchedEffect(currentConsumerData) {
         currentConsumerData.forEach { meter ->
@@ -252,9 +266,6 @@ fun SummaryScreen(
     var showSpecialRetakeCamera by rememberSaveable {
         mutableStateOf(false)
     }
-    val summaryViewModel: SummaryViewModel = hiltViewModel()
-    val isSubmitting by summaryViewModel.isSubmitting.collectAsStateWithLifecycle()
-
     fun sendDataBack() {
 
         // One submit at a time: a second tap is ignored while the first is running.
