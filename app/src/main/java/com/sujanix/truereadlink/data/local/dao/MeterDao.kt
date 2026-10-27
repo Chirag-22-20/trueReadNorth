@@ -6,6 +6,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.local.entity.Meter
@@ -199,6 +200,13 @@ interface MeterDao {
      */
     @Query("DELETE FROM section_data")
     suspend fun sectionDataDeleteAll()
+
+    /** Replaces the whole section list in one transaction: readers never see it empty half-way. */
+    @Transaction
+    suspend fun replaceSectionData(sectionList: List<SectionData>) {
+        sectionDataDeleteAll()
+        insertSectionData(sectionList)
+    }
 
     @Query("SELECT mr_id FROM meter_table ")
     suspend fun getMrID(): String

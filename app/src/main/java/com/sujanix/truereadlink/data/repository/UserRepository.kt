@@ -701,6 +701,9 @@ class UserRepository @Inject constructor(
         meterDao.sectionDataDeleteAll()
     }
 
+    /** Old list out, new list in, as one database step (see MeterDao.replaceSectionData). */
+    suspend fun replaceSectionList(sectionList: List<SectionData>) = meterDao.replaceSectionData(sectionList)
+
     /**
      * Retrieves all SectionData objects from the local database.
      *

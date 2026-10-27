@@ -40,8 +40,7 @@ internal object SectionDataSync {
         val list = parse(json)
         try {
             if (list.isNotEmpty()) {
-                repository.deleteSectionData()
-                repository.insertSectionList(list)
+                repository.replaceSectionList(list) // one transaction: never empty half-way
                 Log.i(TAG, "Saved ${list.size} sections from Remote Config")
             } else if (repository.getSectionData().isEmpty()) {
                 Log.w(TAG, "No usable $KEY; saving the built-in section.json")
