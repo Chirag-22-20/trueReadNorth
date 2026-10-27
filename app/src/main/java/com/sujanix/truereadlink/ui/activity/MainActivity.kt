@@ -14,119 +14,85 @@ limitations under the License.
 ==============================================================================>>
 */
 
+
 package com.sujanix.truereadlink.ui.activity
 
 import android.Manifest
-import com.sujanix.truereadlink.session.consumerSession
-import android.app.Dialog
-import android.content.ActivityNotFoundException
-import android.content.Context
-import androidx.core.location.LocationManagerCompat
-import android.content.pm.PackageInfo
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Color
-import android.location.LocationManager
 import android.net.ConnectivityManager
 import android.net.NetworkRequest
-import android.net.Uri
-import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
-import android.os.Environment
-import android.content.Intent
-import android.os.Handler
-import android.os.Looper
-import android.provider.Settings
-import com.sujanix.truereadlink.utils.AppLog as Log
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.FileOutputStream
-import java.io.IOException
-import java.util.zip.ZipInputStream
-import android.view.View
-import android.view.ViewGroup
-import android.widget.*
+import android.widget.Toast
 import androidx.activity.compose.setContent
 import androidx.activity.viewModels
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.camera.core.*
-import androidx.camera.core.ImageCapture.*
-import androidx.camera.view.PreviewView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
-import com.sujanix.truereadlink.BuildConfig
-import com.google.firebase.crashlytics.internal.common.CrashlyticsCore
-import com.google.firebase.remoteconfig.FirebaseRemoteConfig
-import com.google.firebase.remoteconfig.FirebaseRemoteConfigSettings
+import androidx.lifecycle.lifecycleScope
 import com.google.gson.Gson
-//import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.R
-import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
-import com.sujanix.truereadlink.data.remote.Resource
-import com.sujanix.truereadlink.data.remote.UserApi
 import com.sujanix.truereadlink.data.remote.request.MrId
-import com.sujanix.truereadlink.data.remote.response.AnalogMeterResponse
-import com.sujanix.truereadlink.data.repository.MeterRepository
 import com.sujanix.truereadlink.data.repository.UserRepository
-import com.sujanix.truereadlink.service.ModelVersionStore
 import com.sujanix.truereadlink.service.EngineConnectionManager
+import com.sujanix.truereadlink.session.consumerSession
 import com.sujanix.truereadlink.ui.navigations.MainNavigation
 import com.sujanix.truereadlink.ui.theme.TrueReadLinkTheme
 import com.sujanix.truereadlink.ui.viewmodel.MLExecutionViewModel
+import com.sujanix.truereadlink.utils.AppLog as Log
 import com.sujanix.truereadlink.utils.ChangeLanguageHelper
 import com.sujanix.truereadlink.utils.ConnectivityCallback
-import com.sujanix.truereadlink.utils.Constants.NEW_APK_URL
-import com.sujanix.truereadlink.utils.DownloadHelper
 import com.sujanix.truereadlink.utils.UserPreferences
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.*
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import okhttp3.MediaType
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
-import okhttp3.MultipartBody
-import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody
-import okhttp3.Response
-import org.json.JSONObject
-import retrofit2.Retrofit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import java.io.File
-import java.io.InputStream
-import java.lang.reflect.Method
-import java.text.SimpleDateFormat
-import java.util.*
-import java.util.concurrent.Executors
+import java.util.Calendar
 import javax.inject.Inject
 
-
 /**
- * MainActivity serves as the entry point of the application. It sets up the initial configuration,
- * handles navigation, and manages various app components and utilities.
+ * The billing flow, opened by the billing app for one consumer (Status -> readings -> Summary).
+ *
+ * The parts that used to live here are in their own classes:
+ *  - EngineInstaller: download / install / update of the TrueRead Engine APK
+ *  - ForceUpdateChecker: forced app update from Remote Config
+ *  - SectionDataSync: section / office list from Remote Config
  */
-
-
 @AndroidEntryPoint
 class MainActivity : AppCompatActivity() {
 
+    private val viewModel: MLExecutionViewModel by viewModels()
 
+    @Inject
+    lateinit var repository: UserRepository
 
+    @Inject
+    lateinit var userPref: UserPreferences
+
+    @Inject
+    lateinit var connectivityCallback: ConnectivityCallback
+
+    /** Reader ID sent by the billing app (METER_READER_ID). */
+    var mrId: String? = ""
+
+    var isServerActive: Boolean? = null
+
+    private lateinit var connectivityManager: ConnectivityManager
+    private lateinit var engineConnectionManager: EngineConnectionManager
     private var engineBackgroundNoticeShown = false
     private var engineReadyNoticeShown = false
-    private var awaitingEngineInstallPermission = false
-    private var pendingEngineApk: File? = null
 
-    private val engineDownloadDialog = EngineDownloadDialog(this)
-    private val enginePackage by lazy { EnginePackage(this) }
+    private val engineInstaller by lazy {
+        EngineInstaller(
+            activity = this,
+            isEngineReady = { engineConnectionManager.state == EngineConnectionManager.State.READY },
+            connectEngine = { engineConnectionManager.connect() },
+        )
+    }
+
     /** Forced update from Remote Config; the other values it fetches are handled here as before. */
     private val forceUpdate by lazy {
         ForceUpdateChecker(this) { remoteConfig ->
@@ -153,37 +119,6 @@ class MainActivity : AppCompatActivity() {
             Log.d("UPDATE", "server_active=$isServerActive")
         }
     }
-    private val viewModel: MLExecutionViewModel by viewModels()
-
-    private lateinit var engineConnectionManager: EngineConnectionManager
-
-    @Inject
-    lateinit var repository: UserRepository
-
-    @Inject
-    lateinit var userPref: UserPreferences
-    private var subDiv : String = ""
-
-//    private var ocrModel: OCRModelExecutor? = null
-    private var pendingData : Int = 0
-    var mrId: String? = ""
-    private var list: List<MeterData> = mutableListOf()
-
-
-
-    //    private lateinit var cameraExecutor: ExecutorService
-    private var mFirebaseRemoteConfig: FirebaseRemoteConfig? = null
-    private lateinit var downloadHelper: DownloadHelper
-
-
-    private lateinit var connectivityManager: ConnectivityManager
-
-    private var engineInstallInProgress = false
-
-    @Inject
-    lateinit var connectivityCallback: ConnectivityCallback
-
-    var isServerActive: Boolean? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -221,62 +156,35 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-
         checkEngine()
 
-//        Log.d("TrueReadEngineClient", "bindService result = $bound")
-
-//        val fileDownloader = FileDownloader(this)
-//        fileDownloader.startDownload()
-
-//        // After downloading the models, initialize OCRModelExecutor
-//        CoroutineScope(Dispatchers.IO).launch {
-//            try {
-//                val ocrModelExecutor = OCRModelExecutor(this@MainActivity)
-//                Log.d("OCRModel", "Models initialized successfully")
-//            } catch (e: Exception) {
-//                Log.e("OCRModel", "Error initializing models: ${e.message}")
-//            }
-//        }
-
-
-
-//        executeMethodOnce(this)
         ChangeLanguageHelper(this).also { it.loadLocale() }
         mrId = intent.getStringExtra("METER_READER_ID").orEmpty()
         userPref = UserPreferences(applicationContext)
-        checkAppVersion()
-        CoroutineScope(Dispatchers.IO).launch {
-            repository.getBillingData()
-            userPref.accessUserData.collect {
 
+        // The billing merge is data work: it is not cancelled when this screen closes.
+        val billingMerge = CoroutineScope(Dispatchers.IO).launch {
+            repository.getBillingData()
+        }
+        // The login check only matters while this screen is open (it used to keep running
+        // after the screen closed). Same order as before: after the billing merge.
+        lifecycleScope.launch(Dispatchers.IO) {
+            billingMerge.join()
+            userPref.accessUserData.collect {
                 Log.d("Data", it.toString())
-                Log.d("FATAL", "onCreate: triggered0 $isServerActive")
                 if (it == null && (isServerActive == true)) {
                     val i = Intent(this@MainActivity, StartActivity::class.java)
                     i.putExtra("METER_READER_ID", mrId)
                     startActivity(i)
-                } else {
-                    subDiv = it?.subdivision.toString()
-                    Log.d(TAG, "onCreate: triggered")
                 }
             }
         }
 
         viewModel.getMeterDataLive.observe(this) { list ->
-            CoroutineScope(Dispatchers.Main).launch {
-                if (list.isNotEmpty()) {
-                    checkPending(list)
-                    Log.d("pending112", pendingData.toString())
-
-                }
-            }
+            if (list.isNotEmpty()) checkPending(list)
         }
         // Section / office list from Firebase Remote Config (was the getofficedatalist API).
         SectionDataSync.refresh(this, repository)
-
-//        viewModel.tempDeleteAll()
-//        uninstallApp()
 
         if (!allPermissionsGranted()) {
             ActivityCompat.requestPermissions(this, REQUIRED_PERMISSIONS, REQUEST_CODE_PERMISSIONS)
@@ -285,251 +193,32 @@ class MainActivity : AppCompatActivity() {
         connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
     }
 
-    override fun onResume() {
+    override fun onStart() {
+        super.onStart()
+        Log.d("MR_SUBDIV", "========== onStart ==========")
+        Log.d("MR_SUBDIV", "mrId = [$mrId]")
+        getSubdivisionFromRemoteConfig(mrId)
+    }
 
+    override fun onResume() {
         super.onResume()
         val networkRequest = NetworkRequest.Builder().build()
         connectivityManager.registerNetworkCallback(networkRequest, connectivityCallback)
-
-        if (awaitingEngineInstallPermission) {
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()) {
-                awaitingEngineInstallPermission = false
-                val apkFile = pendingEngineApk
-                pendingEngineApk = null
-                if (apkFile != null) installEngine(apkFile) else checkEngine()
-            } else {
-                Log.d("ENGINE", "Waiting for unknown-app install permission")
-            }
-        } else if (engineInstallInProgress) {
-
-            Log.d(
-                "ENGINE",
-                "Returned to TrueReadLink after Engine installation"
-            )
-
-            if (enginePackage.isInstalled()) {
-
-                val installedVersion = enginePackage.installedVersion()
-
-                Log.d(
-                    "ENGINE",
-                    "Engine installed version = $installedVersion"
-                )
-
-                engineInstallInProgress = false
-                if (installedVersion >= EnginePackage.REQUIRED_VERSION) {
-                    Log.d("ENGINE", "Engine installation/update successful")
-                    bindToEngine()
-                } else {
-                    Log.e("ENGINE", "Engine installation cancelled or version is still outdated")
-                }
-            } else {
-                engineInstallInProgress = false
-                Log.e("ENGINE", "Engine installation cancelled; package is still absent")
-            }
-        } else if (engineConnectionManager.state != EngineConnectionManager.State.READY) {
-            checkEngine()
-        }
+        engineInstaller.onResume()
     }
 
-    fun checkEngine() {
-
-        if (engineInstallInProgress) {
-            Log.d("ENGINE", "Engine installation already in progress")
-            return
-        }
-        if (awaitingEngineInstallPermission) {
-            Log.d("ENGINE", "Waiting for Engine install permission")
-            return
-        }
-        if (!enginePackage.isInstalled()) {
-
-            Log.d(
-                "ENGINE",
-                "Engine is NOT installed"
-            )
-
-            downloadEngine()
-
-            return
-        }
-
-        val installedVersion = enginePackage.installedVersion()
-
-        Log.d(
-            "ENGINE",
-            "Installed version = $installedVersion"
-        )
-
-        Log.d(
-            "ENGINE",
-            "Required version = ${EnginePackage.REQUIRED_VERSION}"
-        )
-
-        if (installedVersion < EnginePackage.REQUIRED_VERSION) {
-
-            Log.d(
-                "ENGINE",
-                "Engine update required"
-            )
-
-            downloadEngine()
-
-        } else {
-
-            Log.d(
-                "ENGINE",
-                "Engine is up to date"
-            )
-
-            bindToEngine()
-        }
+    override fun onPause() {
+        super.onPause()
+        connectivityManager.unregisterNetworkCallback(connectivityCallback)
     }
 
-    private fun downloadEngine() {
-
-        if (engineInstallInProgress) {
-            return
-        }
-
-        val apkFile = File(
-            cacheDir,
-            EnginePackage.APK_NAME
-        )
-
-        // APK already downloaded → don't download again, but only if it is a complete,
-        // valid Engine build. A partial/corrupt file is discarded instead of being re-offered
-        // to the installer on every launch.
-        if (apkFile.exists() && !enginePackage.isValidApk(apkFile)) {
-            Log.w("ENGINE_FLOW", "Discarding invalid cached Engine APK")
-            apkFile.delete()
-        }
-        if (apkFile.exists() && apkFile.length() > 0) {
-
-            Log.d(
-                "ENGINE_FLOW",
-                "Engine APK already downloaded: ${apkFile.absolutePath}"
-            )
-
-
-
-            installEngine(apkFile)
-
-            return
-        }
-
-
-
-        engineDownloadDialog.show()
-
-        lifecycleScope.launch {
-
-            try {
-
-                Log.e("ENGINE_FLOW", "Starting Engine download")
-
-                val apkFile = enginePackage.download { progress -> engineDownloadDialog.update(progress) }
-
-                Log.e(
-                    "ENGINE_FLOW",
-                    "Engine APK downloaded: ${apkFile.absolutePath}"
-                )
-
-                engineDownloadDialog.dismiss()
-
-                installEngine(apkFile)
-
-            } catch (e: Exception) {
-
-                Log.e(
-                    "ENGINE_FLOW"
-                    ,
-                    "Engine download failed",
-                    e
-                )
-
-                engineDownloadDialog.dismiss()
-
-                engineInstallInProgress = false
-
-                Toast.makeText(
-                    this@MainActivity,
-                    "Engine download failed",
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-        }
+    override fun onDestroy() {
+        if (::engineConnectionManager.isInitialized) engineConnectionManager.close()
+        super.onDestroy()
     }
 
-    private fun installEngine(apkFile: File) {
-
-        if (!apkFile.exists()) {
-            engineInstallInProgress = false
-            Log.e(
-                "ENGINE",
-                "APK file does not exist"
-            )
-
-            return
-        }
-
-        Log.d(
-            "ENGINE",
-            "Installing Engine APK"
-        )
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-
-            if (!packageManager.canRequestPackageInstalls()) {
-
-                Log.d(
-                    "ENGINE",
-                    "Unknown sources permission required"
-                )
-                val intent = Intent(
-                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                    Uri.parse("package:$packageName")
-                )
-
-                pendingEngineApk = apkFile
-                awaitingEngineInstallPermission = true
-                startActivity(intent)
-
-                return
-            }
-        }
-
-        val apkUri = FileProvider.getUriForFile(
-            this,
-            "$packageName.fileprovider",
-            apkFile
-        )
-
-        val intent = Intent(
-            Intent.ACTION_VIEW
-        ).apply {
-
-            setDataAndType(
-                apkUri,
-                "application/vnd.android.package-archive"
-            )
-
-            addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
-            )
-
-        }
-
-        engineInstallInProgress = true
-        startActivity(intent)
-    }
-
-    private fun bindToEngine() {
-        if (engineConnectionManager.state == EngineConnectionManager.State.READY) {
-            return
-        }
-        engineConnectionManager.connect()
-    }
+    /** Makes sure the Engine is installed and up to date, then connects to it. */
+    fun checkEngine() = engineInstaller.checkEngine()
 
     fun sendImageToEngine(
         imageUri: String,
@@ -544,34 +233,15 @@ class MainActivity : AppCompatActivity() {
         engineConnectionManager.processReading(imageUri, callback)
     }
 
-    /**
-     * Caches section data by observing the section data response from the ViewModel.
-     * The data is then inserted into the local database or read from assets if needed.
-     */
+    /** Reader -> subdivision -> forced-update check, all from Remote Config (see ForceUpdateChecker). */
+    fun getSubdivisionFromRemoteConfig(mrId: String?) = forceUpdate.checkForReader(mrId)
 
-
-    override fun onPause() {
-        super.onPause()
-        connectivityManager.unregisterNetworkCallback(connectivityCallback);
-    }
-
-
-    /**
-     * Checks if all necessary permissions are granted.
-     *
-     * @return Boolean indicating whether all required permissions are granted.
-     */
+    /** Checks if all necessary permissions are granted. */
     fun allPermissionsGranted() = REQUIRED_PERMISSIONS.all {
         ContextCompat.checkSelfPermission(baseContext, it) == PackageManager.PERMISSION_GRANTED
     }
 
-    /**
-     * Retrieves the directory for saving output files.
-     *
-     * @return The output directory as a File object.
-     */
-
-
+    /** Where captured photos are kept (app storage, hidden from the gallery). */
     fun getOutputDirectory(): File {
         val dir = File(filesDir, "trueread_images").apply {
             if (!exists()) mkdirs()
@@ -586,224 +256,27 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Provides a list of meter abnormalities.
-     *
-     * @return List of Pair objects containing abnormality types and descriptions.
+     * Shows a reminder when a reading saved before today has still not reached the server.
      */
-    fun getAbnormalitiesList(): List<Pair<String, String>> {
-        return listOf(
-            Pair("Inside the Premises", "Meter Shifting to Doorbell Loc"),
-            Pair("On Height", "Meter On Height "),
-            Pair("Dirty", "Dirty Meter"),
-            Pair("Broken", "Broken Meter /Seal"),
-            Pair("Broken Seal", "Broken Meter /Seal"),
-            Pair("No Meter", "No Meter"),
-            Pair("Bypass", "Meter Bypass"),
-            Pair("Electro-Mechanical", "Electro-Mechanical Meter"),
-            Pair("Serial Mismatch", "Meter number Mismatch"),
-            Pair("Theft", "Theft"),
-            Pair("Faulty", "Suspected Faulty"),
-            Pair("Refused Reading", "Reading Refused by Consumer"),
-            Pair("Untraceable", "Consumer Not Traceable"),
-            Pair("Category Mismatch", "Category Mismatch"),
-        )
-    }
+    private fun checkPending(meterData: List<MeterData>) {
+        if (meterData.isEmpty()) return
 
-    /**
-     * Checks if automatic date and time setting is enabled.
-     * Shows an alert dialog if it is not enabled.
-     */
-    fun checkDateTimeAutomatic() {
-        if (Settings.Global.getInt(contentResolver, Settings.Global.AUTO_TIME, 0) != 1) {
-            val alertDialog = AlertDialog.Builder(this)
-                .setTitle("Date Error!")
-                .setMessage("कृपया दिनांक समय सेटिंग को ऑटोमैटिक करें |")
-                .setCancelable(false)
-                .setPositiveButton("Ok") { box, id ->
-                    box.dismiss()
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        startActivity(Intent(Settings.ACTION_DATE_SETTINGS))
-                    }
-                }
-            alertDialog.show()
-        }
-    }
-
-
-    //
-    /**
-     * checkInternetConnectivity() is used to check the internet connectivity.
-     * and show dialog if both mobile data and wifi is disabled.
-     */
-    fun checkInternetConnectivity() {
-        var mobileDataEnabled = false // Assume disabled
-
-        val cm: ConnectivityManager =
-            this.getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
-        val wifiManager = getSystemService(WIFI_SERVICE) as WifiManager
         try {
-            val cmClass = Class.forName(cm.javaClass.name)
-            val method: Method = cmClass.getDeclaredMethod("getMobileDataEnabled")
-            method.isAccessible = true // Make the method callable
-            // get the setting for "mobile data"
-            mobileDataEnabled = method.invoke(cm) as Boolean
-        } catch (e: java.lang.Exception) {
+            val startOfToday = Calendar.getInstance().apply {
+                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+            if (meterData.any { !it.isPushed && (it.readingDate.toString().toLongOrNull() ?: Long.MAX_VALUE) < startOfToday }) {
+                Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.pending_data_message),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        } catch (e: Exception) {
             e.printStackTrace()
         }
-
-        if (!mobileDataEnabled && !(wifiManager.isWifiEnabled)) {
-            val alertDialog = AlertDialog.Builder(this)
-                .setTitle("Internet Required!")
-                .setMessage("Please turn on your mobile data")
-                .setCancelable(false)
-                .setPositiveButton("Ok") { box, id ->
-                    box.dismiss()
-//                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-//                        startActivity(Intent(android.provider.Settings.Panel.ACTION_INTERNET_CONNECTIVITY))
-//                    }
-                }
-            alertDialog.show()
-        }
     }
-
-    fun getCorrespondingAbnormalities(position: Int): String {
-        val abnormalities = getAbnormalitiesList().map {
-            it.second
-        }
-        return abnormalities[position]
-    }
-
-    fun isLocationEnabledd(): Boolean {
-        val locationManager = getSystemService(Context.LOCATION_SERVICE) as LocationManager
-        return locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER) or locationManager.isProviderEnabled(
-            LocationManager.NETWORK_PROVIDER
-        )
-    }
-
-    fun getExceptionList(): List<String> {
-        return listOf(
-            "Incorrect",
-            "Unclear",
-            "Unavailable",
-            "Invalid",
-            "Spoofed",
-            "Stain on Decimal",
-            "Mismatched Meter",
-            "On Height",
-            "Dirty",
-            "Display Broken",
-            "Daylight Reflection On Meter",
-            "Backlight Reflection"
-        )
-    }
-
-    /**
-     * This function is used to check the version of the app.
-     */
-    // New SubDivision wise update
-    /**
-     * This function shows a dialog to update the app.
-     */
-
-    private fun showEngineInstallDialog(apkFile: File) {
-
-        AlertDialog.Builder(this)
-            .setTitle("Engine Update Required")
-            .setMessage(
-                "A new Engine is ready to be installed. " +
-                        "Please install it to continue."
-            )
-            .setCancelable(false)
-            .setPositiveButton("INSTALL") { _, _ ->
-
-                installEngine(apkFile)
-            }
-//            .setNegativeButton("CANCEL") { _, _ ->
-//
-//                // Keep APK so we don't download it again
-//                engineInstallInProgress = false
-//            }
-            .show()
-    }
-    private fun checkAppVersion() {
-        val sharedPreferences = getSharedPreferences("version", MODE_PRIVATE)
-        val currVersion =
-            sharedPreferences.getString("appVersion", BuildConfig.VERSION_CODE.toString())
-                ?.toInt()!!
-        val oldAppVersion = currVersion > BuildConfig.VERSION_CODE
-        Log.d("FATAL", "checkAppVersion: $currVersion")
-//        if(oldAppVersion) showTheDialog()
-    }
-    /**
-     * This function shows a dialog to update the app.
-     */
-    private fun showTheDialog() {
-        downloadHelper = DownloadHelper(this, NEW_APK_URL)
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Update")
-            .setMessage("New update available. Please update to the latest version.")
-            .setPositiveButton("UPDATE", null)
-            .show()
-        dialog.setCancelable(false)
-        dialog.setCanceledOnTouchOutside(false)
-        val positiveButton = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
-        positiveButton.setOnClickListener { v: View? ->
-            try {
-                startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse(NEW_APK_URL)
-                    )
-                )
-//                downloadHelper.enqueueDownload()
-            } catch (anfe: ActivityNotFoundException) {
-                startActivity(
-                    Intent(
-                        Intent.ACTION_VIEW,
-                        Uri.parse(NEW_APK_URL)
-                    )
-                )
-            }
-        }
-    }
-
-    /**
-     * This function gets the version code of the app.
-     */
-//    fun getVersionCode(): Int {
-//        var pInfo: PackageInfo? = null
-//        try {
-//            pInfo = packageManager.getPackageInfo(packageName, 0)
-//        } catch (e: PackageManager.NameNotFoundException) {
-//            Log.i("MYLOG", "NameNotFoundException: " + e.message)
-//        }
-//        assert(pInfo != null)
-//        return pInfo!!.versionCode
-//    }
-
-
-    private fun getVersionCode(): Int {
-        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
-            packageManager.getPackageInfo(packageName, 0).longVersionCode.toInt()
-        } else {
-            @Suppress("DEPRECATION")
-            packageManager.getPackageInfo(packageName, 0).versionCode
-        }
-    }
-
-    //VersionDialog
-
-    override fun onStart() {
-        super.onStart()
-        Log.d("MR_SUBDIV", "========== onStart ==========")
-        Log.d("MR_SUBDIV", "mrId = [$mrId]")
-        getSubdivisionFromRemoteConfig(mrId)
-//        appUpdate(subDiv)
-    }
-
-
-    /** Reader -> subdivision -> forced-update check, all from Remote Config (see ForceUpdateChecker). */
-    fun getSubdivisionFromRemoteConfig(mrId: String?) = forceUpdate.checkForReader(mrId)
 
     companion object {
         const val TAG = "CameraXBasic"
@@ -822,65 +295,5 @@ class MainActivity : AppCompatActivity() {
             if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.P) add(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
         }.toTypedArray()
-
     }
-
-    /**
-     * Checks for pending meter data that has not been pushed to the server.
-     *
-     * This function examines a list of `MeterData` objects to determine if there
-     * are any entries that have not been pushed (`isPushed` is false) and whose
-     * `readingDate` is before the current date. If such entries are found, it
-     * displays a toast message to inform the user about the pending data.
-     *
-     * @param meterData A list of `MeterData` objects representing meter readings.
-     */
-    private fun checkPending(meterData: List<MeterData>) {
-        if (meterData.isEmpty()) return
-
-        try {
-            pendingData = meterData.count { !it.isPushed }
-            val startOfToday = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-            if (meterData.any { !it.isPushed && (it.readingDate.toString().toLongOrNull() ?: Long.MAX_VALUE) < startOfToday }) {
-                Toast.makeText(
-                    this@MainActivity,
-                    getString(R.string.pending_data_message),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
-
-    //    private fun executeMethodOnce(context: Context) {
-//        val sharedPreferences = PreferenceManager.getDefaultSharedPreferences(context)
-//        val methodExecuted = sharedPreferences.getBoolean("methodExecuted", false)
-//
-//        if (!methodExecuted) {
-//            // Your method logic here
-//            CoroutineScope(Dispatchers.IO).launch {
-//                repository.pushDataForOnce()
-//            }
-//            // Save the flag in SharedPreferences
-//            val editor = sharedPreferences.edit()
-//            editor.putBoolean("methodExecuted", true)
-//            editor.apply()
-//        }
-//    }
-    override fun onDestroy() {
-        if (::engineConnectionManager.isInitialized) engineConnectionManager.close()
-        try {
-//            viewModel.tempDeleteAll()
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-
-        super.onDestroy()
-    }
-
-
 }

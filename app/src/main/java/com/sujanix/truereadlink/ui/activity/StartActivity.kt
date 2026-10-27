@@ -33,6 +33,7 @@ import com.sujanix.truereadlink.utils.Constants.NEW_APK_URL
 import com.sujanix.truereadlink.utils.DownloadHelper
 import com.sujanix.truereadlink.utils.UserPreferences
 import dagger.hilt.android.AndroidEntryPoint
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -104,10 +105,8 @@ class StartActivity : AppCompatActivity() {
         //viewModel.addConsumer()
         ChangeLanguageHelper(this).also { it.loadLocale() }
 
-        CoroutineScope(Dispatchers.IO).launch {
-//            repository.getBillingData()
-
-
+        // Reader profile: only needed while this screen is open (it used to keep collecting after it closed).
+        lifecycleScope.launch(Dispatchers.IO) {
             preferences.accessUserData.collect {
 
                 if (it != null) {
