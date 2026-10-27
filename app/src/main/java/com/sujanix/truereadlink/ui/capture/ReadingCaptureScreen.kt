@@ -97,8 +97,20 @@ fun ReadingCaptureScreen(
     val event by viewModel.events.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
-        viewModel.start(parameter, args)
+        viewModel.start(parameter, args, isOfflineNow = context.isOffline())
         activity.checkEngine() // make sure the Engine is installed before the first capture
+    }
+
+    // kWh confirmed offline, opened online: send the saved photo to the Engine again (re-verify).
+    LaunchedEffect(state.needsReread) {
+        if (!state.needsReread) return@LaunchedEffect
+        // Null when the saved photo is missing: the view model then opens the camera instead.
+        val id = viewModel.beginReread() ?: return@LaunchedEffect
+        val uri = viewModel.state.value.imageUri ?: return@LaunchedEffect
+        activity.sendImageToEngine(uri.toString(), parameter.engineParameter) { result ->
+            Log.d("ENGINE_RESULT", "ENGINE RETURNED (re-verify): $result")
+            viewModel.onEngineResult(id, result)
+        }
     }
 
     LaunchedEffect(event) {

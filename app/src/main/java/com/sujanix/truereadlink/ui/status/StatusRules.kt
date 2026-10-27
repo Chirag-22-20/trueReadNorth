@@ -109,11 +109,19 @@ internal object StatusRules {
         else -> "Readings already captured for OK. Status can't be changed."
     }
 
+    /**
+     * Online, a kWh reading confirmed while offline must be confirmed again (open kWh, Confirm)
+     * before NEXT: the internet coming back used to enable NEXT with the offline reading as it was.
+     * The latest kWh row is the one that counts (Summary uses the latest one too).
+     */
+    fun kwhNeedsReverify(consumerMeters: List<Meter>, isOffline: Boolean): Boolean =
+        !isOffline && consumerMeters.lastOrNull { it.isKwhOrMD == "KWH" }?.isOflineMode == true
+
     fun nextEnabled(state: StatusUiState): Boolean =
         state.isLocationFetched && if (state.isSpecialStatus) {
             state.imageUri != null && state.abnormalities.isNotBlank()
         } else {
-            state.isClick
+            state.isClick && !state.kwhNeedsReverify
         }
 
     /** Enabled state only; whether the button is shown at all is the view model's offline rule. */

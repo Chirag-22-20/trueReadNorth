@@ -180,6 +180,16 @@ fun StatusScreen(
         )?.let { viewModel.lockStatus(it) }
     }
 
+    // Online, a kWh confirmed offline must be confirmed again before NEXT (open kWh, Confirm).
+    LaunchedEffect(tempMeters, consumerNo, uiState.isOfflineMode) {
+        viewModel.setKwhNeedsReverify(
+            StatusRules.kwhNeedsReverify(
+                tempMeters.filter { it.consumerNo == consumerNo },
+                isOffline = uiState.isOfflineMode,
+            )
+        )
+    }
+
     LaunchedEffect(
         showMd,
         showPf,

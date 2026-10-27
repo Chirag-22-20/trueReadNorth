@@ -46,6 +46,8 @@ data class StatusUiState(
     val showSaveForLater: Boolean = false,
     /** Offline status lock ("Ok", "Door Locked", "Meter Defective"), kept for the rest of the visit. */
     val lockedStatus: String? = null,
+    /** Online with a kWh confirmed offline: NEXT waits until kWh is confirmed again. */
+    val kwhNeedsReverify: Boolean = false,
 
     // Click state
     val isClickable: Boolean = true,

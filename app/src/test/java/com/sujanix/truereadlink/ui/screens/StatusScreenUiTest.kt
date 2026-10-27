@@ -174,6 +174,18 @@ class StatusScreenUiTest {
         compose.onNodeWithText("Reason not selected").assertIsDisplayed()
     }
 
+    @Test
+    fun onlineWithAnOfflineKwhNextWaitsAndSaysWhy() {
+        val state = mutableStateOf(StatusUiState(isLocationFetched = true, isClick = true, kwhNeedsReverify = true))
+        show { StatusActions(uiState = state.value, onSaveForLater = {}, onNext = {}) }
+        compose.onNodeWithText("NEXT").assertIsNotEnabled()
+        compose.onNodeWithText("kWh was read offline", substring = true).assertIsDisplayed()
+
+        state.value = state.value.copy(kwhNeedsReverify = false) // kWh confirmed again online
+        compose.onNodeWithText("NEXT").assertIsEnabled()
+        compose.onNodeWithText("kWh was read offline", substring = true).assertDoesNotExist()
+    }
+
     // ---------------------------------------------------------------- offline status lock
 
     @Test

@@ -318,6 +318,16 @@ internal fun StatusActions(uiState: StatusUiState, onSaveForLater: () -> Unit, o
 
     if (!uiState.isOfflineMode) {
 
+        if (!uiState.isSpecialStatus && uiState.kwhNeedsReverify) {
+            Text(
+                text = "kWh was read offline. Open kWh and press Confirm & next to verify it.",
+                fontFamily = Manrope,
+                fontSize = 12.sp,
+                color = Color(0xFF8B5A00),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         Button(
             onClick = {
                 onNext()

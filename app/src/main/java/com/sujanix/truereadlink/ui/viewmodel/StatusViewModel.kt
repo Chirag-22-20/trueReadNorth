@@ -190,6 +190,12 @@ class StatusViewModel @Inject constructor(
         }
     }
 
+    fun setKwhNeedsReverify(value: Boolean) {
+        _uiState.update {
+            it.copy(kwhNeedsReverify = value)
+        }
+    }
+
     fun setShowSaveForLater(value: Boolean) {
         _uiState.update {
             it.copy(showSaveForLater = value)
