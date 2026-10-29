@@ -102,6 +102,11 @@ internal object StatusRules {
         else -> null
     }
 
+    /** kVAh opens only after kWh is captured (asked 29 Oct 2026); otherwise [KWH_FIRST_MESSAGE]. */
+    fun canOpenKvah(hasKwh: Boolean): Boolean = hasKwh
+
+    const val KWH_FIRST_MESSAGE = "Please capture kWh first"
+
     /** Shown when the reader taps a status the lock does not allow. */
     fun lockMessage(lockedStatus: String): String = when (lockedStatus) {
         "Door Locked" -> "Door locked photo already taken. Status can't be changed."

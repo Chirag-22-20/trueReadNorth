@@ -402,7 +402,13 @@ fun StatusScreen(
                     onKwhClick = onKwhClick,
                     onMdClick = onMdClick,
                     onPfClick = onPfClick,
-                    onKvahClick = onKvahClick,
+                    onKvahClick = {
+                        if (StatusRules.canOpenKvah(uiState.hasKwh)) {
+                            onKvahClick()
+                        } else {
+                            Toast.makeText(context, context.tr(StatusRules.KWH_FIRST_MESSAGE), Toast.LENGTH_SHORT).show()
+                        }
+                    },
                     onEkwhClick = onEkwhClick,
                     onEkvahClick = onEkvahClick,
                 )
