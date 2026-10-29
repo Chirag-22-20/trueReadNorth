@@ -129,6 +129,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setTheme(R.style.AppTheme_OCR)
+        keepSplashBehindFirstScreen() // no white screen between the splash and Status
         // Per-consumer choices (KVA/PF/kVAh available, meter type) must not carry over.
         consumerSession().begin(intent?.extras?.getString("CONSUMER_NO").orEmpty())
         engineConnectionManager = EngineConnectionManager(applicationContext) { state ->
@@ -160,6 +161,7 @@ class MainActivity : AppCompatActivity() {
             TrueReadLinkTheme {
                 MainNavigation()
             }
+            ReleaseSplashAfterFirstFrame(this@MainActivity)
         }
 
         checkEngine()
