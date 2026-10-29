@@ -47,6 +47,25 @@ class SummaryRecordTest {
     )
 
     @Test
+    fun parameterTypesComeFromEachTempRow() {
+        val d = build(
+            kwhMeter = kwh.copy(readingType = "kvah"),
+            mdMeter = md.copy(readingType = "md"),
+            pfMeter = pf.copy(readingType = ""),
+        )
+        assertEquals("kvah", d.kwhParameterType)
+        assertEquals("md", d.mdParameterType)
+        assertEquals("", d.pfParameterType)
+    }
+
+    @Test
+    fun noTempRowMeansNoParameterType() {
+        val d = build(mdMeter = null, pfMeter = null)
+        assertEquals("", d.mdParameterType)
+        assertEquals("", d.pfParameterType)
+    }
+
+    @Test
     fun everyFieldIsFilledAsBefore() {
         val d = build()
         val expected = linkedMapOf<String, Any?>(
