@@ -105,7 +105,8 @@ internal object SummaryRecord {
         pfManualReading = pfManualReading,
         pfOcrException = pfMeter?.exceptions.orEmpty(),
         pfImage = pfImage,
-        modelVersion = "7.2.13 SB",
+        // Same "<version> SB" format as before; the version now follows the build (was fixed at 7.2.13).
+        modelVersion = "${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} SB",
         phone_maker = phoneMaker,
         androidVersion = androidVersion,
         readingDate = readingDate,

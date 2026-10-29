@@ -28,7 +28,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,7 +57,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import com.sujanix.truereadlink.utils.AppLog as Log
 import com.sujanix.truereadlink.data.remote.response.RegisterData
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
@@ -73,12 +71,9 @@ import androidx.navigation.NavController
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.remote.Resource
-import com.sujanix.truereadlink.ui.theme.TrueReadLinkTheme
 import com.sujanix.truereadlink.ui.viewmodel.SignUpViewModel
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

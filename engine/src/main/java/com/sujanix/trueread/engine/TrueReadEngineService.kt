@@ -52,6 +52,11 @@ class TrueReadEngineService : Service() {
             enforceTrustedCaller()
             return runtime.modelStatus()
         }
+
+        override fun processReadingV3(imagePath: String): String {
+            enforceTrustedCaller()
+            return runtime.processReadingV3(imagePath)
+        }
     }
 
     private fun enforceTrustedCaller() {

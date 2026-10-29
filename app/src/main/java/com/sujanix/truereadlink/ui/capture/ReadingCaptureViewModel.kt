@@ -263,14 +263,15 @@ class ReadingCaptureViewModel @Inject constructor(
                 exception = if (response.spoof) "Image Spoofed" else "",
                 isLoading = false,
                 isNextEnabled = true,
-                isEngineReading = true,
-                isApiReading = false
+                // Engine 4+ says which path read it; an older Engine is treated as before (local).
+                isEngineReading = !response.isApiReading,
+                isApiReading = response.isApiReading
             )
         }
         if (response.meterType.isNotBlank()) {
             session.saveMeterType(response.meterType)
         }
-        Log.i("BILLING_RESULT_SOURCE", "parameter=${parameter.key} source=local")
+        Log.i("BILLING_RESULT_SOURCE", "parameter=${parameter.key} source=${response.source.ifBlank { "local (Engine < 4)" }}")
     }
 
     fun canEdit(state: ReadingCaptureState = _state.value): Boolean {

@@ -22,7 +22,10 @@ internal class MeterProcessingRouter(
     private val apiHealth = PathHealth("api")
     private val localHealth = PathHealth("local")
 
-    fun process(bitmap: Bitmap): String {
+    fun process(bitmap: Bitmap): String = processWithSource(bitmap).first
+
+    /** The result and the path that produced it: [SOURCE_LOCAL] or [SOURCE_API]. */
+    fun processWithSource(bitmap: Bitmap): Pair<String, String> {
         configRepository.refreshIfStale("reading") // background; this reading uses the saved mode
         val config = configRepository.current()
         val preferred = config.mode
@@ -68,18 +71,18 @@ internal class MeterProcessingRouter(
 
     fun currentConfig(): ProcessingConfig = configRepository.current()
 
-    private fun localThenApi(bitmap: Bitmap): String {
+    private fun localThenApi(bitmap: Bitmap): Pair<String, String> {
         val local = tracked(localHealth) { local(bitmap) }
-        if (isSuccess(local)) return local
+        if (isSuccess(local)) return local to SOURCE_LOCAL
         Log.i(TAG, "PROCESS_FALLBACK from=local to=api reason=${reason(local)}")
-        return tracked(apiHealth) { api(bitmap) }
+        return tracked(apiHealth) { api(bitmap) } to SOURCE_API
     }
 
-    private fun apiThenLocal(bitmap: Bitmap): String {
+    private fun apiThenLocal(bitmap: Bitmap): Pair<String, String> {
         val api = tracked(apiHealth) { api(bitmap) }
-        if (isSuccess(api)) return api
+        if (isSuccess(api)) return api to SOURCE_API
         Log.i(TAG, "PROCESS_FALLBACK from=api to=local reason=${reason(api)}")
-        return tracked(localHealth) { local(bitmap) }
+        return tracked(localHealth) { local(bitmap) } to SOURCE_LOCAL
     }
 
     /**
@@ -160,6 +163,13 @@ internal class MeterProcessingRouter(
 
     companion object {
         private const val TAG = "MeterProcessingRouter"
+        const val SOURCE_LOCAL = "local"
+        const val SOURCE_API = "api"
+
+        /** V3 contract: the five V2 fields + the source, only for a successful reading. */
+        fun withSource(result: String, source: String): String =
+            if (result.split('|').let { it.size == 5 && runCatching { BigDecimal(it[0]) }.isSuccess }) "$result|$source"
+            else result
         private const val LOCAL_TIMEOUT_MS = 20_000L
         private const val LOAD_POLL_MS = 100L
         private const val API_TIMEOUT_MS = 8_000L

@@ -65,6 +65,34 @@ class ParameterTypeSaveTest {
         assertEquals("kvah", savedType("KWH"))
     }
 
+    private fun savedRemark(key: String): String? {
+        repeat(50) {
+            db.openHelper.readableDatabase
+                .query("SELECT remark FROM temp_meter_table WHERE isKwhOrMD = ?", arrayOf(key))
+                .use { if (it.moveToFirst()) return it.getString(0) }
+            Thread.sleep(50)
+        }
+        return null
+    }
+
+    @Test
+    fun apiReadingFromEngine4IsSavedAsApiReading() {
+        capture(ReadingParameters.KWH, "6350|digital|false|kwh|0.0000|api")
+        assertEquals("API Reading", savedRemark("KWH"))
+    }
+
+    @Test
+    fun localReadingFromEngine4IsSavedAsLocalReading() {
+        capture(ReadingParameters.KWH, "6350|digital|false|kwh|0.9800|local")
+        assertEquals("Local Reading", savedRemark("KWH"))
+    }
+
+    @Test
+    fun olderEngineWithoutSourceStaysLocalReadingAsBefore() {
+        capture(ReadingParameters.KWH, "6350|digital|false|kwh|0.9800")
+        assertEquals("Local Reading", savedRemark("KWH"))
+    }
+
     @Test
     fun mdPhotoSavesMd() {
         capture(ReadingParameters.MD, "7.04|digital|false|md|0.9500")

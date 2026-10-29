@@ -113,7 +113,7 @@ class SummaryRecordTest {
             "mdOcrException" to "md-exc", "mdImage" to "/m.jpg",
             "ocrPfStatus" to "pf-st", "presentPf" to "0.9", "pfManualReading" to "0.91",
             "pfOcrException" to "pf-exc", "pfImage" to "/p.jpg",
-            "modelVersion" to "7.2.13 SB", "phone_maker" to "XiaomiRedmi Note 9 Pro", "androidVersion" to "12",
+            "modelVersion" to "${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} SB", "phone_maker" to "XiaomiRedmi Note 9 Pro", "androidVersion" to "12",
             "readingDate" to "1793007595405", "cameraResolution" to "3.1", "qcRequired" to "Yes",
             "preReadingUnit" to "KVAH", "dtc" to "Ok", "feederName" to "kwh-rmk",
             "consumerAddress" to "kwh-ev", "consumerPhone" to "md-ev", "villageName" to "pf-ev",
@@ -126,7 +126,10 @@ class SummaryRecordTest {
     }
 
     @Test
-    fun aiModelVersionIsUnchanged() = assertEquals("7.2.13 SB", build().modelVersion)
+    fun versionFollowsTheBuildInTheSameFormat() {
+        assertEquals("${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} SB", build().modelVersion)
+        assertTrue(!build().modelVersion.startsWith("7.2.13 ") || com.sujanix.truereadlink.BuildConfig.VERSION_NAME == "7.2.13")
+    }
 
     @Test
     fun missingExtrasAndMetersFallBackAsBefore() {

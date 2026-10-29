@@ -136,6 +136,18 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
         "ERROR|${error.message ?: error.javaClass.simpleName}"
     }
 
+    /** Same reading as [processReadingV2], plus a 6th field saying which path read it: local / api. */
+    fun processReadingV3(imagePath: String): String = onRequestThread {
+        Log.d(TAG, "processReadingV3() called: $imagePath state=$state")
+        val bitmap = loadBitmapFromUri(imagePath)
+            ?: return@onRequestThread "ERROR|Unable to decode image"
+        val (result, source) = processingRouter.processWithSource(bitmap)
+        MeterProcessingRouter.withSource(result, source)
+    }.getOrElse { error ->
+        Log.e(TAG, "ONNX reading failed", error)
+        "ERROR|${error.message ?: error.javaClass.simpleName}"
+    }
+
     fun classifyImage(imagePath: String): Boolean = onRuntimeThread {
         pipeline?.classifyImage(loadBitmapFromUri(imagePath) ?: return@onRuntimeThread false)
             ?: false

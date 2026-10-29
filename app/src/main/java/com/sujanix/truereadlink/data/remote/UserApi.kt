@@ -1,12 +1,10 @@
 package com.sujanix.truereadlink.data.remote
 
-import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.LoginData
 import com.sujanix.truereadlink.data.remote.request.MrId
 import com.sujanix.truereadlink.data.remote.response.*
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
-import retrofit2.Response
 import retrofit2.http.*
 
 /**

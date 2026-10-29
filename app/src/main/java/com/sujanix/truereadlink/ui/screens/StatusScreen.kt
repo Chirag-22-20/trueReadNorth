@@ -53,8 +53,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.sujanix.truereadlink.data.remote.Resource
-import com.sujanix.truereadlink.ui.theme.Success
 import com.sujanix.truereadlink.utils.SavedMeterImage
 import com.sujanix.truereadlink.ui.location.LocationGate
 import com.sujanix.truereadlink.ui.status.StatusRules

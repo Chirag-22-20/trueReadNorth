@@ -13,7 +13,6 @@ import com.sujanix.truereadlink.worker.MeterDataWorker
 import com.sujanix.truereadlink.data.model.ModelExecutionResult
 //import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.data.local.entity.Meter
-import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.request.MrId
@@ -26,7 +25,6 @@ import com.sujanix.truereadlink.di.AppModule.ApplicationScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
@@ -230,76 +228,6 @@ class MLExecutionViewModel @Inject constructor(
         applicationScope.launch {
             repository.insertMeterStatus(
                 consumerNo, meterStatus, abnormalities, remark, image
-            )
-        }
-    }
-
-    fun insertReadingData(
-        consumerNo: String,
-        ocrKwhStatus: String,
-        kwhImage: String,
-        ocrKwhReading: String,
-        kwhManualReading: String,
-        ocrKwhException: String,
-        parameterException: String,
-        isObjectMeter: String,
-        mrSuccessRemark: String
-    ){
-        applicationScope.launch {
-            repository.insertReadingData(
-                consumerNo,
-                ocrKwhStatus,
-                kwhImage,
-                ocrKwhReading,
-                kwhManualReading,
-                ocrKwhException,
-                parameterException,
-                isObjectMeter,
-                mrSuccessRemark
-            )
-        }
-    }
-
-    fun insertMdData(
-        consumerNo: String,
-        ocrMdStatus: String,
-        mdImage: String,
-        ocrMdReading: String,
-        mdManualReading: String,
-        ocrMdException: String,
-        parameterException: String
-    ){
-        applicationScope.launch {
-            repository.insertMdData(
-                consumerNo,
-                ocrMdStatus,
-                mdImage,
-                ocrMdReading,
-                mdManualReading,
-                ocrMdException,
-                parameterException
-            )
-        }
-    }
-
-    fun insertPfData(
-        consumerNo: String,
-        ocrPfStatus: String,
-        pfImage: String,
-        ocrPfReading: String,
-        pfManualReading: String,
-        ocrPfException: String,
-        parameterException: String
-    ){
-        applicationScope.launch {
-            repository.insertPfData(
-                consumerNo,
-                ocrPfStatus,
-                pfImage,
-                ocrPfReading,
-                pfManualReading,
-                ocrPfException,
-                parameterException
             )
         }
     }
