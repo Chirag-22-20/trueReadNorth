@@ -86,6 +86,7 @@
     <string name="t_no_data_present">No data present</string>
     <string name="t_export_data">Export Data</string>
     <string name="t_please_turn_on_location_to_continue">Please turn ON location to continue</string>
+    <string name="t_please_capture_kwh_first">Please capture kWh first</string>
     <string name="t_please_capture_meter_image">Please capture meter image</string>
     <string name="t_please_select_abnormality">Please select abnormality</string>
     <string name="t_meter_status">Meter Status:</string>
