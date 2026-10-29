@@ -1,6 +1,7 @@
 package com.sujanix.truereadlink.data.intake
 
 import com.sujanix.truereadlink.data.model.MeterData
+import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -95,8 +96,8 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         v["kwh_img_key"] = imageKey(data.kwhImage)
         v["kwh_parameter_type"] = text(data.kwhParameterType) // from the Engine (local or API); null if none
         v["reader_remark"] = text(data.mrRemark)
-        v["latitude"] = text(data.latitude)
-        v["longitude"] = text(data.longitude)
+        v["latitude"] = coordinate(data.latitude)
+        v["longitude"] = coordinate(data.longitude)
         v["is_spoofed"] = data.isSpoof
         v["change_type"] = null                    // decided: NULL
         v["synced_at"] = null                      // decided: NULL
@@ -148,6 +149,16 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
     fun text(value: String?): String? {
         val t = value?.trim() ?: return null
         return if (t.lowercase() in rules.nullSentinels) null else t
+    }
+
+    /**
+     * Latitude / longitude cut to 6 decimals (numeric(9,6)), e.g. 25.59409512345 -> 25.594095.
+     * Cut, not rounded. Text that is not a number is kept for the validator to report.
+     */
+    fun coordinate(value: String?): String? {
+        val t = text(value) ?: return null
+        val number = t.toBigDecimalOrNull() ?: return t
+        return number.setScale(6, RoundingMode.DOWN).toPlainString()
     }
 
     fun imageKey(value: String?): String? {
