@@ -364,8 +364,16 @@ internal fun StatusReasonSheet(
     onToggleAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    // A reason must be picked: swipe down, tap outside and Back no longer close the sheet
+    // (closing it left the visit with a photo but no reason, and NEXT stayed off).
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = true,
+        confirmValueChange = { it != SheetValue.Hidden }
+    )
     ModalBottomSheet(
-        onDismissRequest = { onDismiss() },
+        onDismissRequest = { /* must pick a reason */ },
+        sheetState = sheetState,
+        properties = ModalBottomSheetProperties(shouldDismissOnBackPress = false),
         containerColor = Color(0xFFFBFAF8)
     ) {
         Column(
