@@ -162,7 +162,8 @@ fun ReadingCaptureScreen(
                     .padding(horizontal = 16.dp)
             ) {
                 TopBar(parameter, onClose = { navController.popBackStack() })
-                ProgressBar(parameter.progress)
+                // Progress bar and "1 of 3" count removed from the header (29 Oct 2026).
+                Spacer(modifier = Modifier.height(14.dp))
                 MeterImage(state, onRetake = viewModel::openCamera)
                 Spacer(modifier = Modifier.height(14.dp))
                 ReadingCard(
@@ -293,27 +294,6 @@ private fun TopBar(parameter: ReadingParameter, onClose: () -> Unit) {
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             color = Ink
-        )
-        Text(text = tr(parameter.step), fontSize = 11.sp, color = Muted)
-    }
-}
-
-@Composable
-private fun ProgressBar(progress: Float) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 2.dp, end = 2.dp, top = 2.dp, bottom = 14.dp)
-            .height(4.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .background(Border)
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(progress)
-                .fillMaxHeight()
-                .clip(RoundedCornerShape(4.dp))
-                .background(Accent)
         )
     }
 }
