@@ -341,6 +341,8 @@ class ReadingCaptureViewModel @Inject constructor(
             meterStatus = s.meterStatus,
             imageKwhOrMd = s.imageFilePath,
             evOk = parameter.evOk,
+            // Parameter the Engine (local model or API) returned for this photo: kwh / kvah / md / pf.
+            readingType = s.paramValue,
             readingKwh = s.reading,
             kwhStatus = if (edited) "Failed" else "Passed",
             exceptions = s.exception,

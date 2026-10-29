@@ -3,7 +3,6 @@ package com.sujanix.truereadlink.data.remote
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.LoginData
 import com.sujanix.truereadlink.data.remote.request.MrId
-import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
 import com.sujanix.truereadlink.data.remote.response.*
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
@@ -161,17 +160,6 @@ interface UserApi {
     suspend fun isImageSpoof(
         @Part image: MultipartBody.Part
     ): SpoofResponse
-
-    /**
-     * Checks the past status of a consumer based on the provided consumer number.
-     *
-     * @param consumerNo The consumer number for checking past status.
-     * @return [PastStatusResponse] The response containing the past status information.
-     */
-    @POST("cons_prev_status_check/")
-    suspend fun checkPastStatus(
-        @Body consumerNo: PastStatusRequest
-    ): PastStatusResponse
 
     /**
      * Triggers a spoof image check.

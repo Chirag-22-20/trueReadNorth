@@ -65,7 +65,7 @@ class StatusLockTest {
 
     @Test
     fun theLockIsSetOnceAndStaysWhenTheInternetComesBack() {
-        val vm = StatusViewModel(ConsumerSession(ApplicationProvider.getApplicationContext()))
+        val vm = StatusViewModel(ConsumerSession(ApplicationProvider.getApplicationContext())) { null }
         vm.setOfflineMode(true)
         vm.lockStatus("Door Locked")
         vm.lockStatus("Ok") // a later lock does not replace it (no undo)

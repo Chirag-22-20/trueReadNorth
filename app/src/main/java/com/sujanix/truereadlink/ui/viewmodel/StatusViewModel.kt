@@ -5,6 +5,10 @@ import androidx.lifecycle.ViewModel
 import com.sujanix.truereadlink.data.model.StatusAbnormality
 import com.sujanix.truereadlink.data.model.StatusUiState
 import com.sujanix.truereadlink.session.ConsumerSession
+import com.sujanix.truereadlink.session.PreviousStatusLookup
+import com.sujanix.truereadlink.session.PreviousStatusRules
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,10 +19,22 @@ import javax.inject.Inject
 @HiltViewModel
 class StatusViewModel @Inject constructor(
     private val session: ConsumerSession,
+    private val previousStatusLookup: PreviousStatusLookup,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StatusUiState())
     val uiState: StateFlow<StatusUiState> = _uiState.asStateFlow()
+
+    /**
+     * Previous kWh status from this phone's saved readings (no API call). Consumer not found,
+     * or the lookup fails, gives "Failed".
+     */
+    fun loadPreviousStatus(consumerNo: String) {
+        viewModelScope.launch {
+            val latest = runCatching { previousStatusLookup.latestKwhStatus(consumerNo) }.getOrNull()
+            setPreviousStatus(consumerNo, PreviousStatusRules.resolve(latest))
+        }
+    }
 
 
     fun setPreviousStatus(status: String) {

@@ -75,6 +75,21 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.rememberCoroutineScope
 import com.sujanix.truereadlink.utils.ChangeLanguageHelper
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import com.sujanix.truereadlink.ui.theme.AccentRust
+import com.sujanix.truereadlink.ui.theme.AccentSoft
+import com.sujanix.truereadlink.ui.theme.Background
+import com.sujanix.truereadlink.ui.theme.Border
+import com.sujanix.truereadlink.ui.theme.Error
+import com.sujanix.truereadlink.ui.theme.Success
+import com.sujanix.truereadlink.ui.theme.Surface
+import com.sujanix.truereadlink.ui.theme.TextPrimary
+import com.sujanix.truereadlink.ui.theme.TextSecondary
 import java.io.File
 
 @Composable
@@ -296,33 +311,28 @@ fun ProfileScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(Background)
             .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
     ) {
 
-        // Header
+        // Header: title + version, then the same two buttons and menu as before.
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp)
-                .background(ProfileOrange),
+                .height(64.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-
-            Column(
-                modifier = Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Dashboard",
-                    color = Color.White,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.SemiBold
+                    color = TextPrimary,
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold
                 )
-
                 Text(
-                    text = "7.2.13 (SB-FG)",
-                    color = Color.White,
+                    text = "v${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} (SB-FG)",
+                    color = TextSecondary,
                     fontSize = 12.sp
                 )
             }
@@ -345,28 +355,22 @@ fun ProfileScreen(
                 Icon(
                     imageVector = Icons.Default.Notifications,
                     contentDescription = "Notification",
-                    tint = Color.White
+                    tint = TextPrimary
                 )
             }
 
             Box {
-                IconButton(
-                    onClick = {
-                        showMenu = true
-                    }
-                ) {
+                IconButton(onClick = { showMenu = true }) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
                         contentDescription = "Menu",
-                        tint = Color.White
+                        tint = TextPrimary
                     )
                 }
 
                 DropdownMenu(
                     expanded = showMenu,
-                    onDismissRequest = {
-                        showMenu = false
-                    }
+                    onDismissRequest = { showMenu = false }
                 ) {
                     DropdownMenuItem(
                         text = { Text("Notification") },
@@ -388,9 +392,7 @@ fun ProfileScreen(
                         text = { Text("Language") },
                         onClick = {
                             showMenu = false
-
                             val activity = context as? Activity
-
                             if (activity != null) {
                                 ChangeLanguageHelper(activity).changeLanguage()
                             }
@@ -401,17 +403,8 @@ fun ProfileScreen(
                         text = { Text("Settings") },
                         onClick = {
                             showMenu = false
-
-                            val intent = Intent(
-                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-                            )
-
-                            intent.data = Uri.fromParts(
-                                "package",
-                                context.packageName,
-                                null
-                            )
-
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                            intent.data = Uri.fromParts("package", context.packageName, null)
                             if (intent.resolveActivity(context.packageManager) != null) {
                                 context.startActivity(intent)
                             }
@@ -419,238 +412,233 @@ fun ProfileScreen(
                     )
                 }
             }
-            if (showLogoutDialog) {
-                AlertDialog(
-                    onDismissRequest = {
-                        showLogoutDialog = false
-                    },
-                    title = {
-                        Text("Logout!")
-                    },
-                    text = {
-                        Text("Are you sure, you want to logout?")
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                showLogoutDialog = false
-                                navController.popBackStack()
-                                scope.launch {
-                                    profileViewModel.preferences.clear()
-                                }
+        }
+
+        if (showLogoutDialog) {
+            AlertDialog(
+                onDismissRequest = { showLogoutDialog = false },
+                title = { Text("Logout!") },
+                text = { Text("Are you sure, you want to logout?") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            showLogoutDialog = false
+                            navController.popBackStack()
+                            scope.launch {
+                                profileViewModel.preferences.clear()
                             }
-                        ) {
-                            Text("YES")
                         }
-                    },
-                    dismissButton = {
-                        TextButton(
-                            onClick = {
-                                showLogoutDialog = false
-                            }
-                        ) {
-                            Text("NO")
+                    ) {
+                        Text("YES")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showLogoutDialog = false }) {
+                        Text("NO")
+                    }
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        // Reader card: photo, name, MR ID, section; today / this month / accuracy.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(TextPrimary, RoundedCornerShape(20.dp))
+                .padding(18.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                AsyncImage(
+                    model = userData?.mrPhoto,
+                    contentDescription = "Profile Photo",
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(CircleShape)
+                        .background(AccentSoft, CircleShape),
+                    contentScale = ContentScale.Crop,
+                    placeholder = painterResource(R.drawable.add_user),
+                    error = painterResource(R.drawable.add_user)
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column {
+                    Text(
+                        text = userData?.mrName.orEmpty(),
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val section = userData?.section.orEmpty()
+                    Text(
+                        text = if (section.isBlank()) "MR ${userData?.mrId.orEmpty()}"
+                        else "MR ${userData?.mrId.orEmpty()} · $section",
+                        color = OnDarkMuted,
+                        fontSize = 13.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Row(modifier = Modifier.fillMaxWidth()) {
+                HeroNumber("Today", todayData.toString(), Color.White, Modifier.weight(1f))
+                HeroNumber("This month", monthlyData.toString(), Color.White, Modifier.weight(1f))
+                HeroNumber("Accuracy", "$accuracy%", AccentOnDark, Modifier.weight(1f))
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Sync card: same Sync action as before.
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Surface, RoundedCornerShape(16.dp))
+                .border(1.5.dp, if (pendingData > 0) AccentBorder else Border, RoundedCornerShape(16.dp))
+                .padding(14.dp)
+        ) {
+            Text(
+                text = if (pendingData > 0) "$pendingData readings waiting to sync" else "All readings synced",
+                color = TextPrimary,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = if (pendingData > 0) "Sync when you have internet" else "Nothing pending on this phone",
+                color = TextSecondary,
+                fontSize = 13.sp
+            )
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    if (!isSyncing) {
+                        if (isInternetAvailable()) {
+                            isSyncing = true
+                            viewModel.uploadBulkConsumer()
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "No internet available",
+                                Toast.LENGTH_SHORT
+                            ).show()
                         }
                     }
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp),
+                shape = RoundedCornerShape(12.dp),
+                enabled = !isSyncing,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = AccentRust,
+                    contentColor = Color.White
+                )
+            ) {
+                if (isSyncing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        color = Color.White,
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("Sync Data", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+
+        SectionLabel("THIS MONTH · METER STATUS")
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            StatusTile("OK Meter", okMeter.toString(), Success, Modifier.weight(1f))
+            StatusTile("Door Lock", doorLock.toString(), AccentRust, Modifier.weight(1f))
+            StatusTile("Defective", defective.toString(), Error, Modifier.weight(1f))
+        }
+
+        SectionLabel("THIS MONTH · kWh PHOTO CHECK")
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Surface, RoundedCornerShape(14.dp))
+                .border(1.dp, Border, RoundedCornerShape(14.dp))
+                .padding(14.dp)
+        ) {
+            Row(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = "$passed",
+                    color = TextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "  Passed",
+                    color = TextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier
+                        .weight(1f)
+                        .align(Alignment.CenterVertically)
+                )
+                Text(
+                    text = "$failed",
+                    color = TextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "  Failed",
+                    color = TextSecondary,
+                    fontSize = 14.sp,
+                    modifier = Modifier.align(Alignment.CenterVertically)
                 )
             }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        // Profile card
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            shape = RoundedCornerShape(16.dp),
-            elevation = CardDefaults.cardElevation(8.dp)
-        ) {
-
-            Column {
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-
-                    // Temporary profile image
-                    AsyncImage(
-                        model = userData?.mrPhoto,
-                        contentDescription = "Profile Photo",
-                        modifier = Modifier
-                            .size(70.dp)
-                            .clip(RoundedCornerShape(35.dp)),
-                        contentScale = ContentScale.Crop,
-                        placeholder = painterResource(R.drawable.add_user),
-                        error = painterResource(R.drawable.add_user)
-                    )
-
-                    Spacer(modifier = Modifier.width(13.dp))
-
-                    Column {
-                        Text(
-                            text = userData?.mrName ?: "",
-                            fontSize = 20.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-
-                        Text(
-                            text = userData?.mrId ?: "",
-                            fontSize = 16.sp
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Border)
+            ) {
+                if (passed + failed > 0) {
+                    if (passed > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(passed.toFloat())
+                                .fillMaxHeight()
+                                .background(Success)
                         )
                     }
-                }
-
-                // This month / Accuracy
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(LightGray),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-
-                    ProfileSummary(
-                        title = "This Month",
-                        value = monthlyData.toString()
-                    )
-
-                    ProfileSummary(
-                        title = "Accuracy",
-                        value = "$accuracy%"
-                    )
+                    if (passed > 0 && failed > 0) {
+                        Spacer(modifier = Modifier.width(2.dp))
+                    }
+                    if (failed > 0) {
+                        Box(
+                            modifier = Modifier
+                                .weight(failed.toFloat())
+                                .fillMaxHeight()
+                                .background(Error)
+                        )
+                    }
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
-
-        // Statistics
+        SectionLabel("DATA ON THIS PHONE")
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-
-            ProfileStatCard(
-                title = "Today Data",
-                value = todayData.toString(),
-                modifier = Modifier.weight(1f)
-            )
-
-            ProfileStatCard(
-                title = "OK Meter",
-                value = okMeter.toString(),
-                modifier = Modifier.weight(1f)
-            )
+            StatusTile("Synced Data", syncedData.toString(), Success, Modifier.weight(1f))
+            StatusTile("Pending Data", pendingData.toString(), AccentRust, Modifier.weight(1f))
         }
 
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(20.dp))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-
-            ProfileStatCard(
-                title = "Door Lock",
-                value = doorLock.toString(),
-                modifier = Modifier.weight(1f)
-            )
-
-            ProfileStatCard(
-                title = "Defective",
-                value = defective.toString(),
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-
-            ProfileStatCard(
-                title = "Passed",
-                value = passed.toString(),
-                modifier = Modifier.weight(1f)
-            )
-
-            ProfileStatCard(
-                title = "Failed",
-                value = failed.toString(),
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(24.dp)
-        ) {
-
-            ProfileStatCard(
-                title = "Synced Data",
-                value = syncedData.toString(),
-                modifier = Modifier.weight(1f)
-            )
-
-            ProfileStatCard(
-                title = "Pending Data",
-                value = pendingData.toString(),
-                modifier = Modifier.weight(1f)
-            )
-        }
-
-        Spacer(modifier = Modifier.height(24.dp))
-
-        Button(
-            onClick = {
-                if (!isSyncing) {
-                    if (isInternetAvailable()) {
-                        isSyncing = true
-                        viewModel.uploadBulkConsumer()
-                    } else {
-                        Toast.makeText(
-                            context,
-                            "No internet available",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .height(56.dp),
-            shape = RoundedCornerShape(16.dp),
-            enabled = !isSyncing
-        ) {
-            if (isSyncing) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp
-                )
-            } else {
-                Text("Sync Data")
-            }
-        }
-
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Button(
+        // Export: same action as before.
+        OutlinedButton(
             onClick = {
                 val activity = context as? Activity
 
@@ -682,11 +670,57 @@ fun ProfileScreen(
             },
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .height(56.dp),
-            shape = RoundedCornerShape(16.dp)
+                .height(52.dp),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.5.dp, TextPrimary),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
         ) {
-            Text("Export Data")
+            Text("Export Data", fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
+
+        Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+private val OnDarkMuted = Color(0xFFCFCBC1)
+private val AccentOnDark = Color(0xFFF2A878)
+private val AccentBorder = Color(0xFFE7B999)
+
+@Composable
+private fun HeroNumber(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
+        Text(text = value, color = valueColor, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(text = label, color = OnDarkMuted, fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text,
+        color = TextSecondary,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(top = 20.dp, bottom = 10.dp)
+    )
+}
+
+@Composable
+private fun StatusTile(label: String, value: String, dot: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .background(Surface, RoundedCornerShape(14.dp))
+            .border(1.dp, Border, RoundedCornerShape(14.dp))
+            .padding(12.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .size(10.dp)
+                .background(dot, CircleShape)
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(text = value, color = TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Text(text = label, color = TextSecondary, fontSize = 13.sp)
     }
 }

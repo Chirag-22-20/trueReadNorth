@@ -31,10 +31,8 @@ import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.UserApi
 import com.sujanix.truereadlink.data.remote.request.MeterDataRemote
 import com.sujanix.truereadlink.data.remote.request.MrId
-import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
 import com.sujanix.truereadlink.data.remote.response.AddConsumerResponse
 import com.sujanix.truereadlink.data.remote.response.LogsRequest
-import com.sujanix.truereadlink.data.remote.response.PastStatusResponse
 import com.sujanix.truereadlink.data.remote.response.RegisterData
 import com.sujanix.truereadlink.data.remote.response.SpoofResponse
 import com.sujanix.truereadlink.ui.activity.MainActivity
@@ -726,17 +724,6 @@ class UserRepository @Inject constructor(
         }
     }
 
-    /**
-     * Checks the past status of a consumer using the API.
-     *
-     * @param consumerNo The consumer number.
-     * @return A [Resource] representing the result of the API call.
-     */
-    suspend fun checkPastStatus(consumerNo: PastStatusRequest): Resource<PastStatusResponse>{
-        return safeApiCall {
-            api.checkPastStatus(consumerNo)
-        }
-    }
 
 
 

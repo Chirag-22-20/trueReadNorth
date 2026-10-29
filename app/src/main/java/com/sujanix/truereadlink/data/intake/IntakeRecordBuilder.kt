@@ -93,7 +93,7 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         v["kwh_reading"] = text(data.kwhManualReading)
         v["kwh_ocr_reading"] = text(data.ocrKwhReading)
         v["kwh_img_key"] = imageKey(data.kwhImage)
-        v["kwh_parameter_type"] = null             // decided: empty for now
+        v["kwh_parameter_type"] = text(data.kwhParameterType) // from the Engine (local or API); null if none
         v["reader_remark"] = text(data.mrRemark)
         v["latitude"] = text(data.latitude)
         v["longitude"] = text(data.longitude)
@@ -106,12 +106,12 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         v["md_ocr_reading"] = text(data.ocrMdReading)
         v["md_ocr_status"] = text(data.ocrMdStatus)
         v["md_img_key"] = imageKey(data.mdImage)
-        v["md_parameter_type"] = null
+        v["md_parameter_type"] = text(data.mdParameterType)
         v["pf_reading"] = text(data.pfManualReading)
         v["pf_ocr_reading"] = text(data.presentPf)
         v["pf_ocr_status"] = text(data.ocrPfStatus)
         v["pf_img_key"] = imageKey(data.pfImage)
-        v["pf_parameter_type"] = null
+        v["pf_parameter_type"] = text(data.pfParameterType)
         v["kvah_reading"] = text(data.manualKvah)
         v["kvah_ocr_reading"] = text(data.Kvah_Reading)
         v["kvah_ocr_status"] = kvahStatus

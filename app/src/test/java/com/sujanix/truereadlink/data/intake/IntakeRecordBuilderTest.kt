@@ -63,6 +63,24 @@ class IntakeRecordBuilderTest {
     }
 
     @Test
+    fun parameterTypesFromTheEngineAreSent() {
+        val r = build(digital().copy(kwhParameterType = "kwh", mdParameterType = "md", pfParameterType = "pf"))
+        assertLands(r)
+        assertEquals("kwh", r["kwh_parameter_type"])
+        assertEquals("md", r["md_parameter_type"])
+        assertEquals("pf", r["pf_parameter_type"])
+    }
+
+    @Test
+    fun aDifferentParameterOnThePhotoIsSentAsTheEngineSawIt() {
+        // e.g. the reader photographed the kVAh screen for kWh: the model says "kvah".
+        val r = build(digital().copy(kwhParameterType = "kvah"))
+        assertLands(r)
+        assertEquals("kvah", r["kwh_parameter_type"])
+        assertNull(r["md_parameter_type"])
+    }
+
+    @Test
     fun digitalReadingLandsWithValuesUnchanged() {
         val r = build(digital())
         assertLands(r)

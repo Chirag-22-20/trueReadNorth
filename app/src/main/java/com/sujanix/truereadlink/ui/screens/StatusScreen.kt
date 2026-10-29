@@ -54,7 +54,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sujanix.truereadlink.data.remote.Resource
-import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
 import com.sujanix.truereadlink.ui.theme.Success
 import com.sujanix.truereadlink.utils.SavedMeterImage
 import com.sujanix.truereadlink.ui.location.LocationGate
@@ -204,29 +203,9 @@ fun StatusScreen(
         viewModel.setShowKvah(showKVAH)
     }
 
-    val pastStatusResponse by mlViewModel.pastStatusResponse.observeAsState()
+    // Previous kWh status now comes from this phone's meter_table (cons_prev_status_check removed).
     LaunchedEffect(consumerNo) {
-        mlViewModel.checkPastBillingStatus(
-            PastStatusRequest(consumerNo)
-        )
-    }
-    LaunchedEffect(pastStatusResponse) {
-
-        when (val response = pastStatusResponse) {
-
-            is Resource.Success -> {
-                val previousStatus =
-                    if (response.value.status == "Passed") {
-                        "Passed"
-                    } else {
-                        "Failed"
-                    }
-
-                viewModel.setPreviousStatus(consumerNo, previousStatus)
-            }
-
-            else -> Unit
-        }
+        viewModel.loadPreviousStatus(consumerNo)
     }
 
     fun saveStatusReading(selectedReason: String? = null) {

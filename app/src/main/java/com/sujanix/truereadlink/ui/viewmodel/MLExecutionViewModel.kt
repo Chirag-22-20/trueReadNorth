@@ -17,9 +17,7 @@ import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.request.MrId
-import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
 import com.sujanix.truereadlink.data.remote.response.AddConsumerResponse
-import com.sujanix.truereadlink.data.remote.response.PastStatusResponse
 import com.sujanix.truereadlink.data.remote.response.SpoofResponse
 import com.sujanix.truereadlink.data.remote.response.TriggerResponse
 import com.sujanix.truereadlink.data.repository.MeterRepository
@@ -206,18 +204,6 @@ class MLExecutionViewModel @Inject constructor(
         viewModelScope.launch {
             _spoofResponse.postValue(Resource.Loading)
             _spoofResponse.postValue(userRepository.isImageSpoof(file))
-        }
-    }
-
-    private val _pastStatusResponse: MutableLiveData<Resource<PastStatusResponse>> =
-        MutableLiveData()
-    val pastStatusResponse: LiveData<Resource<PastStatusResponse>>
-        get() = _pastStatusResponse
-
-    fun checkPastBillingStatus(consumerNo: PastStatusRequest){
-        viewModelScope.launch {
-            _pastStatusResponse.postValue(Resource.Loading)
-            _pastStatusResponse.postValue(userRepository.checkPastStatus(consumerNo))
         }
     }
 

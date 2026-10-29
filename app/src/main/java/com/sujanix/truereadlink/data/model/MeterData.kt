@@ -354,6 +354,18 @@ data class MeterData(
     @ColumnInfo(name = "calculatedKvah" , defaultValue = "")
     var calculatedKvah: String = "",
 
+    /** Parameter the Engine (local model or API) saw on the kWh photo: kwh / kvah / md / pf. */
+    @ColumnInfo(name = "kwh_parameter_type", defaultValue = "")
+    val kwhParameterType: String = "",
+
+    /** Parameter the Engine saw on the MD photo. */
+    @ColumnInfo(name = "md_parameter_type", defaultValue = "")
+    val mdParameterType: String = "",
+
+    /** Parameter the Engine saw on the PF photo. */
+    @ColumnInfo(name = "pf_parameter_type", defaultValue = "")
+    val pfParameterType: String = "",
+
     @ColumnInfo(defaultValue = "0")
     val isSpoof : Boolean = false,
 )

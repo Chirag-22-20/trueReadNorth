@@ -129,7 +129,7 @@ class ConsumerSession @Inject constructor(
     // ---------------------------------------------------------------- previous billing status
 
     /**
-     * "Passed" / "Failed" from cons_prev_status_check. The check takes about 2 s; screens that
+     * "Passed" / "Failed" from this phone's meter_table (see PreviousStatus.kt). Screens that
      * are already open pick it up through [observePreviousStatus].
      */
     fun publishPreviousStatus(consumerNo: String, status: String) {
