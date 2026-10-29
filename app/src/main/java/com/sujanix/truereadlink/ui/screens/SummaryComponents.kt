@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -65,7 +67,7 @@ internal fun SummaryStatusChip(
             )
 
             Text(
-                text = text,
+                text = tr(text),
                 fontSize = 11.sp,
                 color = contentColor
             )
@@ -156,7 +158,7 @@ internal fun SummaryReadingCard(
             ) {
 
                 Text(
-                    text = title,
+                    text = tr(title),
                     fontSize = 11.sp,
                     color = Color(0xFF777777)
                 )
@@ -172,7 +174,7 @@ internal fun SummaryReadingCard(
 
                     Text(
                         text = value.ifBlank {
-                            "Not Found"
+                            tr("Not Found")
                         },
 
                         fontSize = 16.sp,
@@ -240,7 +242,7 @@ internal fun SummaryReadingCard(
                     color = Color(0xFFFCE3E3)
                 ) {
                     Text(
-                        text = "✎ ${sourceLabel ?: "Manual"}",
+                        text = "✎ ${sourceLabel ?: tr("Manual")}",
                         fontSize = 9.sp,
                         color = Color(0xFFC62828),
                         modifier = Modifier.padding(

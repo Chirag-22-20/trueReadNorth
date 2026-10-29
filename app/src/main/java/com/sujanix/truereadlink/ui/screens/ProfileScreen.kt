@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -323,7 +325,7 @@ fun ProfileScreen(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Dashboard",
+                    text = tr("Dashboard"),
                     color = TextPrimary,
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold
@@ -344,7 +346,7 @@ fun ProfileScreen(
                     } else {
                         Toast.makeText(
                             context,
-                            "No Door Locked data present",
+                            context.tr("No Door Locked data present"),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -352,7 +354,7 @@ fun ProfileScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Notifications,
-                    contentDescription = "Notification",
+                    contentDescription = tr("Notification"),
                     tint = TextPrimary
                 )
             }
@@ -361,7 +363,7 @@ fun ProfileScreen(
                 IconButton(onClick = { showMenu = true }) {
                     Icon(
                         imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Menu",
+                        contentDescription = tr("Menu"),
                         tint = TextPrimary
                     )
                 }
@@ -371,7 +373,7 @@ fun ProfileScreen(
                     onDismissRequest = { showMenu = false }
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Notification") },
+                        text = { Text(tr("Notification")) },
                         onClick = {
                             showMenu = false
                             // Notification later
@@ -379,7 +381,7 @@ fun ProfileScreen(
                     )
 
                     DropdownMenuItem(
-                        text = { Text("Logout") },
+                        text = { Text(tr("Logout")) },
                         onClick = {
                             showMenu = false
                             showLogoutDialog = true
@@ -387,7 +389,7 @@ fun ProfileScreen(
                     )
 
                     DropdownMenuItem(
-                        text = { Text("Language") },
+                        text = { Text(tr("Language")) },
                         onClick = {
                             showMenu = false
                             val activity = context as? Activity
@@ -398,7 +400,7 @@ fun ProfileScreen(
                     )
 
                     DropdownMenuItem(
-                        text = { Text("Settings") },
+                        text = { Text(tr("Settings")) },
                         onClick = {
                             showMenu = false
                             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
@@ -415,8 +417,8 @@ fun ProfileScreen(
         if (showLogoutDialog) {
             AlertDialog(
                 onDismissRequest = { showLogoutDialog = false },
-                title = { Text("Logout!") },
-                text = { Text("Are you sure, you want to logout?") },
+                title = { Text(tr("Logout!")) },
+                text = { Text(tr("Are you sure, you want to logout?")) },
                 confirmButton = {
                     TextButton(
                         onClick = {
@@ -427,12 +429,12 @@ fun ProfileScreen(
                             }
                         }
                     ) {
-                        Text("YES")
+                        Text(tr("YES"))
                     }
                 },
                 dismissButton = {
                     TextButton(onClick = { showLogoutDialog = false }) {
-                        Text("NO")
+                        Text(tr("NO"))
                     }
                 }
             )
@@ -450,7 +452,7 @@ fun ProfileScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AsyncImage(
                     model = userData?.mrPhoto,
-                    contentDescription = "Profile Photo",
+                    contentDescription = tr("Profile Photo"),
                     modifier = Modifier
                         .size(56.dp)
                         .clip(CircleShape)
@@ -480,9 +482,9 @@ fun ProfileScreen(
             Spacer(modifier = Modifier.height(18.dp))
 
             Row(modifier = Modifier.fillMaxWidth()) {
-                HeroNumber("Today", todayData.toString(), Color.White, Modifier.weight(1f))
-                HeroNumber("This month", monthlyData.toString(), Color.White, Modifier.weight(1f))
-                HeroNumber("Accuracy", "$accuracy%", AccentOnDark, Modifier.weight(1f))
+                HeroNumber(tr("Today"), todayData.toString(), Color.White, Modifier.weight(1f))
+                HeroNumber(tr("This month"), monthlyData.toString(), Color.White, Modifier.weight(1f))
+                HeroNumber(tr("Accuracy"), "$accuracy%", AccentOnDark, Modifier.weight(1f))
             }
         }
 
@@ -497,14 +499,14 @@ fun ProfileScreen(
                 .padding(14.dp)
         ) {
             Text(
-                text = if (pendingData > 0) "$pendingData readings waiting to sync" else "All readings synced",
+                text = if (pendingData > 0) tr("%1\$d readings waiting to sync", pendingData) else tr("All readings synced"),
                 color = TextPrimary,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = if (pendingData > 0) "Sync when you have internet" else "Nothing pending on this phone",
+                text = if (pendingData > 0) tr("Sync when you have internet") else tr("Nothing pending on this phone"),
                 color = TextSecondary,
                 fontSize = 13.sp
             )
@@ -518,7 +520,7 @@ fun ProfileScreen(
                         } else {
                             Toast.makeText(
                                 context,
-                                "No internet available",
+                                context.tr("No internet available"),
                                 Toast.LENGTH_SHORT
                             ).show()
                         }
@@ -541,22 +543,22 @@ fun ProfileScreen(
                         strokeWidth = 2.dp
                     )
                 } else {
-                    Text("Sync Data", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(tr("Sync Data"), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
-        SectionLabel("THIS MONTH · METER STATUS")
+        SectionLabel(tr("THIS MONTH · METER STATUS"))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatusTile("OK Meter", okMeter.toString(), Success, Modifier.weight(1f))
-            StatusTile("Door Lock", doorLock.toString(), AccentRust, Modifier.weight(1f))
-            StatusTile("Defective", defective.toString(), Error, Modifier.weight(1f))
+            StatusTile(tr("OK Meter"), okMeter.toString(), Success, Modifier.weight(1f))
+            StatusTile(tr("Door Lock"), doorLock.toString(), AccentRust, Modifier.weight(1f))
+            StatusTile(tr("Defective"), defective.toString(), Error, Modifier.weight(1f))
         }
 
-        SectionLabel("THIS MONTH · kWh PHOTO CHECK")
+        SectionLabel(tr("THIS MONTH · kWh PHOTO CHECK"))
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -572,7 +574,7 @@ fun ProfileScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "  Passed",
+                    text = "  " + tr("Passed"),
                     color = TextSecondary,
                     fontSize = 14.sp,
                     modifier = Modifier
@@ -586,7 +588,7 @@ fun ProfileScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "  Failed",
+                    text = "  " + tr("Failed"),
                     color = TextSecondary,
                     fontSize = 14.sp,
                     modifier = Modifier.align(Alignment.CenterVertically)
@@ -624,13 +626,13 @@ fun ProfileScreen(
             }
         }
 
-        SectionLabel("DATA ON THIS PHONE")
+        SectionLabel(tr("DATA ON THIS PHONE"))
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            StatusTile("Synced Data", syncedData.toString(), Success, Modifier.weight(1f))
-            StatusTile("Pending Data", pendingData.toString(), AccentRust, Modifier.weight(1f))
+            StatusTile(tr("Synced Data"), syncedData.toString(), Success, Modifier.weight(1f))
+            StatusTile(tr("Pending Data"), pendingData.toString(), AccentRust, Modifier.weight(1f))
         }
 
         Spacer(modifier = Modifier.height(20.dp))
@@ -646,7 +648,7 @@ fun ProfileScreen(
                     if (list.isNotEmpty()) {
                         Toast.makeText(
                             context,
-                            "Uploading CSV...",
+                            context.tr("Uploading CSV..."),
                             Toast.LENGTH_SHORT
                         ).show()
 
@@ -660,7 +662,7 @@ fun ProfileScreen(
                     } else {
                         Toast.makeText(
                             context,
-                            "No data present",
+                            context.tr("No data present"),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
@@ -673,7 +675,7 @@ fun ProfileScreen(
             border = BorderStroke(1.5.dp, TextPrimary),
             colors = ButtonDefaults.outlinedButtonColors(contentColor = TextPrimary)
         ) {
-            Text("Export Data", fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(tr("Export Data"), fontSize = 15.sp, fontWeight = FontWeight.Bold)
         }
 
         Spacer(modifier = Modifier.height(24.dp))

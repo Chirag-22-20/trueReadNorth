@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import com.sujanix.truereadlink.ui.summary.SummaryRecord
 import JsonBuilder
 import androidx.compose.foundation.layout.Column
@@ -382,7 +384,7 @@ fun SummaryScreen(
             latitude = latitude,
             longitude = longitude,
             onImageMissing = {
-                Toast.makeText(context, "KWH image not found. Please retake the image.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.tr("KWH image not found. Please retake the image."), Toast.LENGTH_LONG).show()
             },
             onImagesReady = { prepared ->
                 // Stamped photo paths go into the upload record, as before.
@@ -454,7 +456,7 @@ fun SummaryScreen(
                 activity.finish()
             },
             onError = {
-                Toast.makeText(context, "Could not submit. Please try again.", Toast.LENGTH_LONG).show()
+                Toast.makeText(context, context.tr("Could not submit. Please try again."), Toast.LENGTH_LONG).show()
             }
         )
     }

@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.activity
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.app.Activity
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -31,7 +33,7 @@ internal class EngineDownloadDialog(private val activity: Activity) {
         }
 
         text = TextView(activity).apply {
-            text = "Downloading Engine... 0%"
+            text = activity.tr("Downloading Engine... %1\$d%%", 0)
             textSize = 16f
         }
 
@@ -63,7 +65,7 @@ internal class EngineDownloadDialog(private val activity: Activity) {
         )
 
         dialog = AlertDialog.Builder(activity)
-            .setTitle("Engine Update")
+            .setTitle(activity.tr("Engine Update"))
             .setView(layout)
             .setCancelable(false)
             .create()
@@ -81,11 +83,11 @@ internal class EngineDownloadDialog(private val activity: Activity) {
             if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
             dismissNow()
             dialog = AlertDialog.Builder(activity)
-                .setTitle("Engine Update")
+                .setTitle(activity.tr("Engine Update"))
                 .setMessage(message)
                 .setCancelable(false)
                 .setPositiveButton(actionLabel) { _, _ -> onAction() }
-                .setNegativeButton("Back to billing app") { _, _ -> onExit() }
+                .setNegativeButton(activity.tr("Back to billing app")) { _, _ -> onExit() }
                 .create()
             dialog?.show()
         }
@@ -94,7 +96,7 @@ internal class EngineDownloadDialog(private val activity: Activity) {
     fun update(progress: Int) {
         activity.runOnUiThread {
             progressBar?.progress = progress
-            text?.text = "Downloading Engine... $progress%"
+            text?.text = activity.tr("Downloading Engine... %1\$d%%", progress)
         }
     }
 

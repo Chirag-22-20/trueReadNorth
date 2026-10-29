@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,7 +47,7 @@ internal fun StatusOfflineSpecialReview(
     val isDoorLocked = uiState.status == "Door Locked"
 
     Text(
-        text = if (isDoorLocked) "Photo of the premises" else "Photo of the meter",
+        text = if (isDoorLocked) tr("Photo of the premises") else tr("Photo of the meter"),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = Color(0xFF17212B)
@@ -62,7 +64,7 @@ internal fun StatusOfflineSpecialReview(
         if (image != null) {
             AsyncImage(
                 model = image,
-                contentDescription = if (isDoorLocked) "Photo of the premises" else "Photo of the meter",
+                contentDescription = if (isDoorLocked) tr("Photo of the premises") else tr("Photo of the meter"),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
@@ -76,7 +78,7 @@ internal fun StatusOfflineSpecialReview(
             color = if (image != null) Color(0xFFE1F1E8) else Color(0xFFFFF1D8)
         ) {
             Text(
-                text = if (image != null) "✓  Photo added" else "No photo yet",
+                text = if (image != null) tr("✓  Photo added") else tr("No photo yet"),
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 color = if (image != null) Color(0xFF14734A) else Color(0xFF8B5A00),
                 fontSize = 11.sp,
@@ -92,7 +94,7 @@ internal fun StatusOfflineSpecialReview(
             shape = RoundedCornerShape(9.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            Text(if (image != null) "↻  Retake" else "Take photo", fontSize = 12.sp, color = Color.White)
+            Text(if (image != null) tr("↻  Retake") else tr("Take photo"), fontSize = 12.sp, color = Color.White)
         }
     }
 
@@ -114,12 +116,12 @@ internal fun StatusOfflineSpecialReview(
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = uiState.abnormalities.ifBlank { "Reason not selected" },
+                    text = tr(uiState.abnormalities.ifBlank { "Reason not selected" }),
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = if (uiState.abnormalities.isBlank()) "Reason · tap to choose" else "Reason · tap to change",
+                    text = if (uiState.abnormalities.isBlank()) tr("Reason · tap to choose") else tr("Reason · tap to change"),
                     fontSize = 11.sp,
                     color = Color(0xFF777777)
                 )
@@ -143,8 +145,8 @@ internal fun StatusOfflineSpecialReview(
             Text("⊘", color = Color(0xFF777777), fontSize = 18.sp)
             Spacer(modifier = Modifier.width(12.dp))
             Column {
-                Text("No readings", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text("Meter not accessible on this visit · saved for later", fontSize = 11.sp, color = Color(0xFF777777))
+                Text(tr("No readings"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("Meter not accessible on this visit · saved for later"), fontSize = 11.sp, color = Color(0xFF777777))
             }
         }
     }

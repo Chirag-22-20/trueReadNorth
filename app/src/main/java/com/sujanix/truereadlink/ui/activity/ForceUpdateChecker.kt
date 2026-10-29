@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.activity
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -198,14 +200,12 @@ internal class ForceUpdateChecker(
         isForcedUpdateDialogShowing = true
 
         val dialog = AlertDialog.Builder(activity)
-            .setTitle("Update Required")
+            .setTitle(activity.tr("Update Required"))
             .setMessage(
-                "Your installed version is $currentVersion, but version " +
-                        "$latestVersion is required for your subdivision.\n\n" +
-                        "Please update TrueReadLink to continue."
+                activity.tr("Your installed version is %1\$d, but version %2\$d is required for your subdivision.\n\nPlease update TrueReadLink to continue.", currentVersion, latestVersion)
             )
             .setCancelable(false)
-            .setPositiveButton("UPDATE", null)
+            .setPositiveButton(activity.tr("UPDATE"), null)
             .create()
 
         forcedUpdateDialog = dialog
@@ -226,7 +226,7 @@ internal class ForceUpdateChecker(
             if (NEW_APK_URL.isBlank()) {
                 Toast.makeText(
                     activity,
-                    "Update URL is not configured.",
+                    activity.tr("Update URL is not configured."),
                     Toast.LENGTH_LONG
                 ).show()
                 return@setOnClickListener
@@ -240,7 +240,7 @@ internal class ForceUpdateChecker(
 
                 Toast.makeText(
                     activity,
-                    "Unable to start the update. Please try again.",
+                    activity.tr("Unable to start the update. Please try again."),
                     Toast.LENGTH_LONG
                 ).show()
             }

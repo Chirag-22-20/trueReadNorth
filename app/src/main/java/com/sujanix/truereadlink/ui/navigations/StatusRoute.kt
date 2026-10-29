@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.navigations
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 
 import android.app.Activity
 import com.sujanix.truereadlink.session.consumerSession
@@ -84,7 +86,7 @@ fun StatusRoute(
 
     fun saveForLater() {
         if (!isOffline) {
-            Toast.makeText(activity, "Save for Later is available offline", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, activity.tr("Save for Later is available offline"), Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -96,15 +98,15 @@ fun StatusRoute(
 
         val imageUri = uiState.imageUri
         if (consumerNo.isBlank()) {
-            Toast.makeText(activity, "Consumer number is missing", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, activity.tr("Consumer number is missing"), Toast.LENGTH_SHORT).show()
             return
         }
         if (uiState.abnormalities.isBlank()) {
-            Toast.makeText(activity, "Please select a reason", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, activity.tr("Please select a reason"), Toast.LENGTH_SHORT).show()
             return
         }
         if (imageUri == null || SavedMeterImage.resolve(activity, imageUri.toString()) == null) {
-            Toast.makeText(activity, "Capture a valid premises photo before saving", Toast.LENGTH_SHORT).show()
+            Toast.makeText(activity, activity.tr("Capture a valid premises photo before saving"), Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -122,11 +124,11 @@ fun StatusRoute(
             runCatching {
                 mlViewModel.saveTempMeter(pending)
             }.onSuccess {
-                Toast.makeText(activity, "Saved for later", Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, activity.tr("Saved for later"), Toast.LENGTH_SHORT).show()
                 activity.finishAffinity()
             }.onFailure { error ->
                 Log.e("StatusRoute", "Failed saving offline status", error)
-                Toast.makeText(activity, "Could not save locally. Please try again", Toast.LENGTH_LONG).show()
+                Toast.makeText(activity, activity.tr("Could not save locally. Please try again"), Toast.LENGTH_LONG).show()
             }
         }
     }

@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.utils
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -62,7 +64,7 @@ class DownloadHelper(
         val apk = File(dir, FILE_NAME).also { if (it.exists()) it.delete() }
 
         val dialog = ProgressDialog(context, R.layout.progress_download).apply {
-            setTitle("Downloading update…")
+            setTitle(context.tr("Downloading update…"))
             show()
         }
 
@@ -70,7 +72,7 @@ class DownloadHelper(
         val request = DownloadManager.Request(Uri.parse(url))
             .setMimeType(MIME_TYPE)
             .setTitle("TrueRead Link")
-            .setDescription("Downloading update…")
+            .setDescription(context.tr("Downloading update…"))
             .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE)
             .setDestinationUri(Uri.fromFile(apk))
         val downloadId = try {
@@ -95,7 +97,7 @@ class DownloadHelper(
                     }
                     is Outcome.Failed -> {
                         dialog.dismiss()
-                        toast("Update download failed (${outcome.reason}). Please try again.")
+                        toast(context.tr("Update download failed (%1\$s). Please try again.", outcome.reason.toString()))
                     }
                 }
             } catch (e: Exception) {
@@ -180,7 +182,7 @@ class DownloadHelper(
     }
 
     private fun toast(message: String) {
-        scope.launch { Toast.makeText(context, message, Toast.LENGTH_LONG).show() }
+        scope.launch { Toast.makeText(context, context.tr(message), Toast.LENGTH_LONG).show() }
     }
 
     companion object {

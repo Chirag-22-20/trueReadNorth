@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.utils
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import com.sujanix.truereadlink.BuildConfig
 import android.app.Activity
 import android.content.Intent
@@ -204,7 +206,7 @@ fun Activity.uploadToS3(file: File){
         override fun onStateChanged(id: Int, state: TransferState?) {
             when (state) {
                 TransferState.COMPLETED -> {
-                    Toast.makeText(this@uploadToS3, "Data exported successfully", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@uploadToS3, this@uploadToS3.tr("Data exported successfully"), Toast.LENGTH_SHORT).show()
                 }
                 TransferState.FAILED -> { /* handle err */
 

@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screen
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -136,7 +138,7 @@ fun SignUpScreen(
 
                 Toast.makeText(
                     context,
-                    response.message ?: "Request failed",
+                    context.tr(response.message ?: "Request failed"),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -202,7 +204,7 @@ fun SignUpScreen(
         } else {
             Toast.makeText(
                 context,
-                "Camera permission is required",
+                context.tr("Camera permission is required"),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -233,7 +235,7 @@ fun SignUpScreen(
         val section = selectedSectionData
         if (section == null) {
             isLoading = false
-            Toast.makeText(context, "Please select section", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.tr("Please select section"), Toast.LENGTH_SHORT).show()
             return
         }
         viewModel.registerWithPhoto(file) { photoUrl ->
@@ -268,17 +270,17 @@ fun SignUpScreen(
     fun onRegister() {
         when {
             !isImageCaptured ->
-                Toast.makeText(context, "Please upload photo", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.tr("Please upload photo"), Toast.LENGTH_SHORT).show()
             mrId.isBlank() ->
-                Toast.makeText(context, "Please enter MR ID", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.tr("Please enter MR ID"), Toast.LENGTH_SHORT).show()
             name.isBlank() ->
-                Toast.makeText(context, "Please enter name", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.tr("Please enter name"), Toast.LENGTH_SHORT).show()
             phone.isBlank() ->
-                Toast.makeText(context, "Please enter phone number", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.tr("Please enter phone number"), Toast.LENGTH_SHORT).show()
             phone.length != 10 ->
-                Toast.makeText(context, "Please enter a valid phone number", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.tr("Please enter a valid phone number"), Toast.LENGTH_SHORT).show()
             selectedSectionData == null ->
-                Toast.makeText(context, "Please select section", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, context.tr("Please select section"), Toast.LENGTH_SHORT).show()
             else -> {
                 isLoading = true
                 photoFile?.let { file -> submit(file) } ?: run { isLoading = false }
@@ -304,12 +306,12 @@ fun SignUpScreen(
             IconButton(onClick = { navController.popBackStack() }) {
                 Icon(
                     imageVector = Icons.Default.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = tr("Back"),
                     tint = TextPrimary
                 )
             }
             Text(
-                text = "Create account",
+                text = tr("Create account"),
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary
@@ -333,7 +335,7 @@ fun SignUpScreen(
                 if (isImageCaptured && bitmap != null) {
                     androidx.compose.foundation.Image(
                         bitmap = bitmap.asImageBitmap(),
-                        contentDescription = "Captured photo",
+                        contentDescription = tr("Captured photo"),
                         modifier = Modifier
                             .size(72.dp)
                             .clip(CircleShape),
@@ -365,7 +367,7 @@ fun SignUpScreen(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Edit,
-                        contentDescription = if (isImageCaptured) "Retake photo" else "Take photo",
+                        contentDescription = if (isImageCaptured) tr("Retake photo") else tr("Take photo"),
                         tint = Color.White,
                         modifier = Modifier.size(14.dp)
                     )
@@ -374,14 +376,14 @@ fun SignUpScreen(
             Spacer(modifier = Modifier.width(16.dp))
             Column {
                 Text(
-                    text = if (isImageCaptured) "Photo added" else "Your photo",
+                    text = if (isImageCaptured) tr("Photo added") else tr("Your photo"),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Bold,
                     color = TextPrimary
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = if (isImageCaptured) "Tap to retake" else "Tap to take a photo. Face clearly visible.",
+                    text = if (isImageCaptured) tr("Tap to retake") else tr("Tap to take a photo. Face clearly visible."),
                     fontSize = 13.sp,
                     color = TextSecondary
                 )
@@ -396,7 +398,7 @@ fun SignUpScreen(
             onValueChange = { mrId = it.uppercase() },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Meter Reader ID") },
+            label = { Text(tr("Meter Reader ID")) },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
             shape = fieldShape,
             colors = fieldColors
@@ -410,7 +412,7 @@ fun SignUpScreen(
             onValueChange = { name = it },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Full name") },
+            label = { Text(tr("Full name")) },
             shape = fieldShape,
             colors = fieldColors
         )
@@ -440,12 +442,12 @@ fun SignUpScreen(
                     .fillMaxWidth()
                     .menuAnchor(MenuAnchorType.PrimaryEditable, true),
                 singleLine = true,
-                label = { Text("Section") },
-                placeholder = { Text("Type to search") },
+                label = { Text(tr("Section")) },
+                placeholder = { Text(tr("Type to search")) },
                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = sectionExpanded) },
                 isError = sectionNotPicked,
                 supportingText = if (sectionNotPicked) {
-                    { Text("Pick your section from the list") }
+                    { Text(tr("Pick your section from the list")) }
                 } else null,
                 shape = fieldShape,
                 colors = fieldColors
@@ -481,7 +483,7 @@ fun SignUpScreen(
             },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
-            label = { Text("Phone number") },
+            label = { Text(tr("Phone number")) },
             prefix = { Text("+91 ") },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
             shape = fieldShape,
@@ -510,7 +512,7 @@ fun SignUpScreen(
                     strokeWidth = 2.dp
                 )
             } else {
-                Text(text = "Register", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                Text(text = tr("Register"), fontSize = 17.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -522,9 +524,9 @@ fun SignUpScreen(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "Already registered?", fontSize = 14.sp, color = TextSecondary)
+            Text(text = tr("Already registered?"), fontSize = 14.sp, color = TextSecondary)
             TextButton(onClick = { navController.popBackStack() }) {
-                Text(text = "Login", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AccentRust)
+                Text(text = tr("Login"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AccentRust)
             }
         }
         Spacer(modifier = Modifier.height(24.dp))

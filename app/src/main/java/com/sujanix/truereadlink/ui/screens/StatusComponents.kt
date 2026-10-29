@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
@@ -111,7 +113,7 @@ internal fun StatusInfoChip(
             Spacer(modifier = Modifier.width(5.dp))
 
             Text(
-                text = text,
+                text = tr(text),
                 fontFamily = Manrope,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -143,7 +145,7 @@ internal fun SecondaryTrueReadButton(
         )
     ) {
         Text(
-            text = text,
+            text = tr(text),
             fontFamily = Manrope,
             fontWeight = FontWeight.Bold,
             fontSize = 15.sp
@@ -219,13 +221,13 @@ internal fun StatusReadingCard(
             ) {
 
                 Text(
-                    text = title,
+                    text = tr(title),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary
                 )
 
                 Text(
-                    text = subtitle,
+                    text = tr(subtitle),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -310,7 +312,7 @@ internal fun MeterStatusSelector(
                 Spacer(modifier = Modifier.width(5.dp))
 
                 Text(
-                    text = label,
+                    text = tr(label),
                     fontFamily = Manrope,
                     fontWeight = if (selected) {
                         FontWeight.Bold
@@ -338,7 +340,7 @@ internal fun StatusAbnormalityDialog(
     androidx.compose.material3.AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text("Select Abnormality")
+            Text(tr("Select Abnormality"))
         },
         text = {
             Column(
@@ -366,12 +368,12 @@ internal fun StatusAbnormalityDialog(
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = abnormality.title,
+                                text = tr(abnormality.title),
                                 fontWeight = FontWeight.Medium
                             )
 
                             Text(
-                                text = abnormality.category,
+                                text = tr(abnormality.category),
                                 fontSize = 12.sp
                             )
                         }

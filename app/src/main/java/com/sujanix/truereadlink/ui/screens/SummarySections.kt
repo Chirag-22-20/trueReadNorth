@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -77,7 +79,7 @@ internal fun SummaryTopBar(consumerNo: String) {
         ) {
 
             Text(
-                text = "Review & submit",
+                text = tr("Review & submit"),
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color(0xFF17212B)
@@ -136,7 +138,7 @@ internal fun SummarySubmitBar(isSubmitting: Boolean, onSubmit: () -> Unit) {
             )
 
             Text(
-                text = if (isSubmitting) "Saving…" else "Submit",
+                text = if (isSubmitting) tr("Saving…") else tr("Submit"),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -181,7 +183,7 @@ internal fun SummaryStatusChips(isSpecialStatus: Boolean, meterStatus: String, i
 
         SummaryStatusChip(
             icon = "▣",
-            text = if (images.size == 1) "1 photo" else "${images.size} photos",
+            text = if (images.size == 1) tr("1 photo") else tr("%1\$d photos", images.size),
             backgroundColor = Color(0xFFF4F1EB),
             contentColor = Color(0xFF555555)
         )
@@ -208,7 +210,7 @@ internal fun ColumnScope.SummarySpecialStatusDetails(
         if (kwhImage.isNotBlank()) {
             AsyncImage(
                 model = Uri.fromFile(File(kwhImage)),
-                contentDescription = "Photo of the premises",
+                contentDescription = tr("Photo of the premises"),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
@@ -222,7 +224,7 @@ internal fun ColumnScope.SummarySpecialStatusDetails(
             color = Color(0xFFE1F1E8)
         ) {
             Text(
-                text = "✓  Photo added",
+                text = tr("✓  Photo added"),
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                 color = Color(0xFF14734A),
                 fontSize = 11.sp,
@@ -238,13 +240,13 @@ internal fun ColumnScope.SummarySpecialStatusDetails(
             shape = RoundedCornerShape(9.dp),
             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
         ) {
-            Text("↻  Retake", fontSize = 12.sp)
+            Text(tr("↻  Retake"), fontSize = 12.sp)
         }
     }
 
     Spacer(modifier = Modifier.height(16.dp))
     Text(
-        text = "Details",
+        text = tr("Details"),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = Color(0xFF17212B)
@@ -277,8 +279,8 @@ internal fun ColumnScope.SummarySpecialStatusDetails(
             Text("ⓘ", color = Color(0xFF8B5A00), fontSize = 18.sp)
             Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(reasonTitle, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text("Reason · tap to change", fontSize = 11.sp, color = Color(0xFF777777))
+                Text(tr(reasonTitle), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("Reason · tap to change"), fontSize = 11.sp, color = Color(0xFF777777))
             }
             Text("›", fontSize = 22.sp, color = Color(0xFF6A6A68))
         }
@@ -302,8 +304,8 @@ internal fun ColumnScope.SummarySpecialStatusDetails(
             Text("⊘", color = Color(0xFF777777), fontSize = 18.sp)
             Spacer(modifier = Modifier.width(12.dp))
             Column {
-                Text("No readings", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                Text("Meter not accessible on this visit", fontSize = 11.sp, color = Color(0xFF777777))
+                Text(tr("No readings"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                Text(tr("Meter not accessible on this visit"), fontSize = 11.sp, color = Color(0xFF777777))
             }
         }
     }
@@ -354,7 +356,7 @@ internal fun ColumnScope.SummaryReadingsDetails(
                             else -> File(imagePath)
                         }
                     },
-                    contentDescription = "Meter image",
+                    contentDescription = tr("Meter image"),
 
                     modifier = Modifier
                         .width(180.dp)
@@ -378,7 +380,7 @@ internal fun ColumnScope.SummaryReadingsDetails(
     // =================================================
 
     Text(
-        text = "Readings",
+        text = tr("Readings"),
         fontSize = 11.sp,
         fontWeight = FontWeight.Bold,
         color = Color(0xFF17212B),
@@ -424,11 +426,11 @@ internal fun ColumnScope.SummaryReadingsDetails(
 
         SummaryReadingCard(
             icon = "◉",
-            title = "Maximum demand",
+            title = tr("Maximum demand"),
             value = displayedReading(mdReading, mdManualReading),
             unit = "kW",
             isOcr = isOcrReading(mdReading, mdManualReading),
-            sourceLabel = if (kvaIsCalculated) "Calculated" else null,
+            sourceLabel = if (kvaIsCalculated) tr("Calculated") else null,
 
             onEdit = {
                 onEdit(
@@ -450,12 +452,12 @@ internal fun ColumnScope.SummaryReadingsDetails(
 
         SummaryReadingCard(
             icon = "ƒx",
-            title = "Power factor",
+            title = tr("Power factor"),
             value = displayedReading(pfReading, pfManualReading),
             unit = "",
 
             isOcr = isOcrReading(pfReading, pfManualReading),
-            sourceLabel = if (pfIsCalculated) "Calculated" else null,
+            sourceLabel = if (pfIsCalculated) tr("Calculated") else null,
 
             onEdit = {
                 onEdit(
@@ -477,7 +479,7 @@ internal fun ColumnScope.SummaryReadingsDetails(
             unit = "",
 
             isOcr = isOcrReading(kvahReading, kvahManualReading),
-            sourceLabel = if (kvahIsCalculated) "Calculated" else null,
+            sourceLabel = if (kvahIsCalculated) tr("Calculated") else null,
 
             onEdit = {
                 onEdit(
@@ -514,7 +516,7 @@ internal fun ColumnScope.SummaryReadingsDetails(
         )
 
         Text(
-            text = "Photos are checked for exceptions automatically",
+            text = tr("Photos are checked for exceptions automatically"),
             fontSize = 10.sp,
             color = Color(0xFF707570)
         )
@@ -587,7 +589,7 @@ internal fun SummaryRemarksDialog(
 
         title = {
             Text(
-                text = "Add remarks"
+                text = tr("Add remarks")
             )
         },
 
@@ -603,7 +605,7 @@ internal fun SummaryRemarksDialog(
                 modifier = Modifier.fillMaxWidth(),
 
                 placeholder = {
-                    Text("Enter remarks")
+                    Text(tr("Enter remarks"))
                 },
 
                 minLines = 3
@@ -617,7 +619,7 @@ internal fun SummaryRemarksDialog(
                     onSave()
                 }
             ) {
-                Text("Save")
+                Text(tr("Save"))
             }
         },
 
@@ -628,7 +630,7 @@ internal fun SummaryRemarksDialog(
                     onDismiss()
                 }
             ) {
-                Text("Cancel")
+                Text(tr("Cancel"))
             }
         }
     )
@@ -653,7 +655,7 @@ internal fun SummaryReasonDialog(
 
     AlertDialog(
         onDismissRequest = { onDismiss() },
-        title = { Text("Change reason") },
+        title = { Text(tr("Change reason")) },
         text = {
             Column(
                 modifier = Modifier
@@ -671,7 +673,7 @@ internal fun SummaryReasonDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = title,
+                            text = tr(title),
                             modifier = Modifier.weight(1f),
                             fontSize = 14.sp
                         )

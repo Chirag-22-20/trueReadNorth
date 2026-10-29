@@ -17,6 +17,8 @@ limitations under the License.
 
 package com.sujanix.truereadlink.ui.activity
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -138,7 +140,7 @@ class MainActivity : AppCompatActivity() {
                         engineBackgroundNoticeShown = true
                         Toast.makeText(
                             this@MainActivity,
-                            "Local models are preparing in the background. You can continue billing.",
+                            this@MainActivity.tr("Local models are preparing in the background. You can continue billing."),
                             Toast.LENGTH_LONG
                         ).show()
                     }
@@ -148,7 +150,7 @@ class MainActivity : AppCompatActivity() {
                     Log.i("LOCAL_ENGINE_READY", "ONNX sessions initialized and health check passed")
                     if (!engineReadyNoticeShown) {
                         engineReadyNoticeShown = true
-                        Toast.makeText(this@MainActivity, "Local models are ready.", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@MainActivity, this@MainActivity.tr("Local models are ready."), Toast.LENGTH_SHORT).show()
                     }
                 }
                 EngineConnectionManager.State.DISCONNECTED -> Unit

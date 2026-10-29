@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.location
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.Manifest
 import android.app.Activity
 import android.content.Context
@@ -165,24 +167,24 @@ fun LocationGate(
     AlertDialog(
         onDismissRequest = { /* cannot be dismissed: billing needs location */ },
         properties = DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false),
-        title = { Text(title) },
-        text = { Text(message) },
+        title = { Text(tr(title)) },
+        text = { Text(tr(message)) },
         confirmButton = {
             when (state) {
-                GateState.NO_PERMISSION -> TextButton(onClick = { askPermission() }) { Text("Allow") }
+                GateState.NO_PERMISSION -> TextButton(onClick = { askPermission() }) { Text(tr("Allow")) }
                 GateState.PERMISSION_BLOCKED -> TextButton(onClick = {
                     context.startActivity(
                         Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     )
-                }) { Text("Open Settings") }
+                }) { Text(tr("Open Settings")) }
                 else -> TextButton(onClick = {
                     context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                }) { Text("Open Settings") }
+                }) { Text(tr("Open Settings")) }
             }
         },
         dismissButton = {
-            TextButton(onClick = onExit) { Text("Exit") }
+            TextButton(onClick = onExit) { Text(tr("Exit")) }
         },
     )
 }

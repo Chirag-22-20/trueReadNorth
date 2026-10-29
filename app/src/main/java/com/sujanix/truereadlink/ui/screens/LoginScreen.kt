@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens.login
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import com.sujanix.truereadlink.utils.AppLog as Log
 import android.widget.Toast
 import androidx.compose.foundation.Image
@@ -147,7 +149,7 @@ fun LoginScreen(
     /** Same login steps as before: check the ID, get the FCM token, then call login. */
     fun onLogin() {
         if (mrId.trim().isEmpty()) {
-            fieldError = "Please enter MR ID"
+            fieldError = context.tr("Please enter MR ID")
         } else {
             FirebaseMessaging
                 .getInstance()
@@ -165,13 +167,13 @@ fun LoginScreen(
 
                             val message = when (task.exception) {
                                 is IOException ->
-                                    "No internet connection"
+                                    navController.context.tr("No internet connection")
 
                                 is FirebaseInstallationsException ->
-                                    "No internet connection"
+                                    navController.context.tr("No internet connection")
 
                                 else ->
-                                    "Something went wrong"
+                                    navController.context.tr("Something went wrong")
                             }
 
                             Toast.makeText(
@@ -224,7 +226,7 @@ fun LoginScreen(
                 )
             ) {
                 Text(
-                    text = "English / हिंदी",
+                    text = tr("English / हिंदी"),
                     fontFamily = montserratSemiBold,
                     fontSize = 13.sp
                 )
@@ -235,7 +237,7 @@ fun LoginScreen(
 
         Image(
             painter = painterResource(id = R.drawable.truereadlogo),
-            contentDescription = "TrueRead Logo",
+            contentDescription = tr("TrueRead Logo"),
             modifier = Modifier
                 .align(Alignment.CenterHorizontally)
                 .wrapContentSize(),
@@ -245,7 +247,7 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(36.dp))
 
         Text(
-            text = "Welcome back",
+            text = tr("Welcome back"),
             fontFamily = montserratBold,
             fontSize = 28.sp,
             fontWeight = FontWeight.Bold,
@@ -253,7 +255,7 @@ fun LoginScreen(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Sign in with your Meter Reader ID to start today's readings.",
+            text = tr("Sign in with your Meter Reader ID to start today's readings."),
             fontFamily = montserratRegular,
             fontSize = 15.sp,
             color = TextSecondary
@@ -273,12 +275,12 @@ fun LoginScreen(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             label = {
-                Text("Meter Reader ID")
+                Text(tr("Meter Reader ID"))
             },
             isError = fieldError != null,
             supportingText = {
                 fieldError?.let {
-                    Text(it)
+                    Text(tr(it))
                 }
             },
             keyboardOptions = KeyboardOptions(
@@ -326,7 +328,7 @@ fun LoginScreen(
             } else {
 
                 Text(
-                    text = "Login",
+                    text = tr("Login"),
                     fontFamily = montserratBold,
                     fontSize = 17.sp
                 )
@@ -342,7 +344,7 @@ fun LoginScreen(
         ) {
 
             Text(
-                text = "New meter reader?",
+                text = tr("New meter reader?"),
                 fontFamily = montserratRegular,
                 fontSize = 14.sp,
                 color = TextSecondary
@@ -355,7 +357,7 @@ fun LoginScreen(
             ) {
 
                 Text(
-                    text = "Register",
+                    text = tr("Register"),
                     fontFamily = montserratBold,
                     fontSize = 14.sp,
                     color = AccentRust
@@ -366,7 +368,7 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(48.dp))
 
         Text(
-            text = "Login needs internet · v${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} (SB-FG)",
+            text = tr("Login needs internet · v%1\$s (SB-FG)", com.sujanix.truereadlink.BuildConfig.VERSION_NAME),
             fontFamily = montserratRegular,
             fontSize = 12.sp,
             color = TextSecondary,

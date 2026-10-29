@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.activity
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -221,9 +223,8 @@ internal class EngineInstaller(
                 engineInstallInProgress = false
 
                 engineDownloadDialog.showBlocked(
-                    message = "Engine download failed. The TrueRead Engine is needed to continue billing.\n\n" +
-                        "Check the internet connection and try again.",
-                    actionLabel = "Retry",
+                    message = activity.tr("Engine download failed. The TrueRead Engine is needed to continue billing.\n\nCheck the internet connection and try again."),
+                    actionLabel = activity.tr("Retry"),
                     onAction = { checkEngine() },
                     onExit = { activity.finish() },
                 )
@@ -301,9 +302,8 @@ internal class EngineInstaller(
     /** Installer cancelled or the version is still too old: billing stays blocked. */
     private fun showInstallNeeded() {
         engineDownloadDialog.showBlocked(
-            message = "TrueRead Engine update required.\n\n" +
-                "Install the Engine (version ${enginePackage.requiredVersion} or newer) to continue billing.",
-            actionLabel = "Install",
+            message = activity.tr("TrueRead Engine update required.\n\nInstall the Engine (version %1\$d or newer) to continue billing.", enginePackage.requiredVersion),
+            actionLabel = activity.tr("Install"),
             onAction = { checkEngine() },
             onExit = { activity.finish() },
         )
@@ -312,9 +312,8 @@ internal class EngineInstaller(
     /** "Install unknown apps" not allowed for TrueRead Link: billing stays blocked. */
     private fun showPermissionNeeded() {
         engineDownloadDialog.showBlocked(
-            message = "To install the TrueRead Engine, allow TrueRead Link to install apps " +
-                "(Install unknown apps), then come back.",
-            actionLabel = "Open settings",
+            message = activity.tr("To install the TrueRead Engine, allow TrueRead Link to install apps (Install unknown apps), then come back."),
+            actionLabel = activity.tr("Open settings"),
             onAction = { openInstallPermissionSettings() },
             onExit = {
                 awaitingEngineInstallPermission = false

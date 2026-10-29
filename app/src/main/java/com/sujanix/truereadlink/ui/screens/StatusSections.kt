@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
@@ -77,7 +79,7 @@ internal fun StatusTopBar(mrId: String, consumerNo: String) {
             Spacer(modifier = Modifier.height(2.dp))
 
             Text(
-                text = "ID $mrId · Meter $consumerNo",
+                text = tr("ID %1\$s · Meter %2\$s", mrId, consumerNo),
                 fontSize = 11.sp,
                 color = Color(0xFF777777)
             )
@@ -107,9 +109,9 @@ internal fun StatusInfoRow(category: String, contractLoad: String, previousStatu
 
         StatusInfoChip(
             text = if (previousStatus == "Passed") {
-                "Last visit passed"
+                tr("Last visit passed")
             } else {
-                "Last visit failed"
+                tr("Last visit failed")
             },
             icon = "!",
             isError = previousStatus != "Passed",
@@ -122,7 +124,7 @@ internal fun StatusInfoRow(category: String, contractLoad: String, previousStatu
 @Composable
 internal fun StatusSpecialDetails(uiState: StatusUiState) {
     Text(
-        text = "Readings",
+        text = tr("Readings"),
         style = MaterialTheme.typography.labelLarge,
         color = TextPrimary,
         modifier = Modifier.padding(top = 4.dp)
@@ -161,12 +163,12 @@ internal fun StatusSpecialDetails(uiState: StatusUiState) {
 
             Column {
                 Text(
-                    text = "No readings needed",
+                    text = tr("No readings needed"),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary
                 )
                 Text(
-                    text = "Meter not accessible on this visit",
+                    text = tr("Meter not accessible on this visit"),
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
@@ -194,12 +196,12 @@ internal fun StatusSpecialDetails(uiState: StatusUiState) {
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
-                    text = "Reason",
+                    text = tr("Reason"),
                     style = MaterialTheme.typography.labelMedium,
                     color = TextSecondary
                 )
                 Text(
-                    text = uiState.abnormalities,
+                    text = tr(uiState.abnormalities),
                     style = MaterialTheme.typography.bodyMedium,
                     color = TextPrimary
                 )
@@ -222,7 +224,7 @@ internal fun StatusReadingCards(
         StatusReadingCard(
             icon = "ϟ",
             title = "kWh",
-            subtitle = "Energy · required",
+            subtitle = tr("Energy · required"),
             completed = uiState.hasKwh,
             enabled = true,
             onClick = onKwhClick
@@ -235,8 +237,8 @@ internal fun StatusReadingCards(
     if (uiState.showMd) {
         StatusReadingCard(
             icon = "◴",
-            title = "Maximum demand",
-            subtitle = "kW · required",
+            title = tr("Maximum demand"),
+            subtitle = tr("kW · required"),
             completed = uiState.hasMd,
             enabled = uiState.showMd && uiState.isClickable,
             onClick = onMdClick
@@ -250,8 +252,8 @@ internal fun StatusReadingCards(
     if (uiState.showPf) {
         StatusReadingCard(
             icon = "ƒx",
-            title = "Power factor",
-            subtitle = "Required",
+            title = tr("Power factor"),
+            subtitle = tr("Required"),
             completed = uiState.hasPf,
             enabled = uiState.showPf && uiState.isClickable,
             onClick = onPfClick
@@ -266,7 +268,7 @@ internal fun StatusReadingCards(
         StatusReadingCard(
             icon = "ϟ",
             title = "kVAh",
-            subtitle = "Energy · required",
+            subtitle = tr("Energy · required"),
             completed = uiState.hasKvah,
             enabled = uiState.showKvah && uiState.isClickable,
             onClick = onKvahClick
@@ -281,7 +283,7 @@ internal fun StatusReadingCards(
         StatusReadingCard(
             icon = "ϟ",
             title = "E-kWh",
-            subtitle = "Energy · required",
+            subtitle = tr("Energy · required"),
             completed = uiState.hasEkwh,
             enabled = uiState.isClick,
             onClick = onEkwhClick
@@ -296,7 +298,7 @@ internal fun StatusReadingCards(
         StatusReadingCard(
             icon = "ϟ",
             title = "E-kVAh",
-            subtitle = "Energy · required",
+            subtitle = tr("Energy · required"),
             completed = uiState.hasEkvah,
             enabled = uiState.isClick,
             onClick = onEkvahClick
@@ -310,7 +312,7 @@ internal fun StatusActions(uiState: StatusUiState, onSaveForLater: () -> Unit, o
     if (uiState.showSaveForLater) {
 
         SecondaryTrueReadButton(
-            text = "SAVE FOR LATER",
+            text = tr("SAVE FOR LATER"),
             onClick = onSaveForLater,
             enabled = StatusRules.saveForLaterEnabled(uiState)
         )
@@ -320,7 +322,7 @@ internal fun StatusActions(uiState: StatusUiState, onSaveForLater: () -> Unit, o
 
         if (!uiState.isSpecialStatus && uiState.kwhNeedsReverify) {
             Text(
-                text = "kWh was read offline. Open kWh and press Confirm & next to verify it.",
+                text = tr("kWh was read offline. Open kWh and press Confirm & next to verify it."),
                 fontFamily = Manrope,
                 fontSize = 12.sp,
                 color = Color(0xFF8B5A00),
@@ -343,7 +345,7 @@ internal fun StatusActions(uiState: StatusUiState, onSaveForLater: () -> Unit, o
             )
         ) {
             Text(
-                text = "NEXT",
+                text = tr("NEXT"),
                 fontFamily = Manrope,
                 fontWeight = FontWeight.Bold,
                 fontSize = 15.sp
@@ -374,12 +376,12 @@ internal fun StatusReasonSheet(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = "Why can’t you read the meter?",
+                text = tr("Why can’t you read the meter?"),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Tap one to continue",
+                text = tr("Tap one to continue"),
                 style = MaterialTheme.typography.bodySmall,
                 color = TextSecondary
             )
@@ -397,7 +399,7 @@ internal fun StatusReasonSheet(
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(horizontal = 8.dp)
                         ) {
-                            Text(reason.title, maxLines = 1)
+                            Text(tr(reason.title), maxLines = 1)
                         }
                     }
                     if (rowReasons.size == 1) Spacer(modifier = Modifier.weight(1f))
@@ -407,7 +409,7 @@ internal fun StatusReasonSheet(
             TextButton(
                 onClick = { onToggleAll() }
             ) {
-                Text(if (showAll) "⌄ Show fewer reasons" else "⌄ All 15 reasons")
+                Text(if (showAll) tr("⌄ Show fewer reasons") else tr("⌄ All 15 reasons"))
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -419,7 +421,7 @@ internal fun StatusReasonSheet(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
-                    text = "Photo saved. No readings are needed for this visit.",
+                    text = tr("Photo saved. No readings are needed for this visit."),
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary
                 )

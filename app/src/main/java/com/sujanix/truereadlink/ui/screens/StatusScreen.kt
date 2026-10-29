@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.foundation.background
@@ -215,7 +217,7 @@ fun StatusScreen(
         }
 
         if (!currentState.isLocationFetched) {
-            Toast.makeText(context, "Please turn ON location to continue", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.tr("Please turn ON location to continue"), Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -224,7 +226,7 @@ fun StatusScreen(
             if (currentState.imageUri == null) {
                 Toast.makeText(
                     context,
-                    "Please capture meter image",
+                    context.tr("Please capture meter image"),
                     Toast.LENGTH_SHORT
                 ).show()
                 return
@@ -233,7 +235,7 @@ fun StatusScreen(
             if (currentState.abnormalities.isBlank()) {
                 Toast.makeText(
                     context,
-                    "Please select abnormality",
+                    context.tr("Please select abnormality"),
                     Toast.LENGTH_SHORT
                 ).show()
                 return
@@ -274,7 +276,7 @@ fun StatusScreen(
         ) {
 
             Text(
-                text = "Meter Status:",
+                text = tr("Meter Status:"),
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -290,7 +292,7 @@ fun StatusScreen(
 //            Meter Status
 //
             Text(
-                text = "Meter status",
+                text = tr("Meter status"),
                 style = MaterialTheme.typography.labelLarge,
                 color = TextPrimary,
                 modifier = Modifier.padding(top = 4.dp)
@@ -301,7 +303,7 @@ fun StatusScreen(
                 enabled = true,
                 lockedStatus = uiState.lockedStatus,
                 onLockedTap = { locked ->
-                    Toast.makeText(context, StatusRules.lockMessage(locked), Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, context.tr(StatusRules.lockMessage(locked)), Toast.LENGTH_SHORT).show()
                 },
                 onStatusSelected = { selected ->
 
@@ -431,9 +433,9 @@ fun StatusScreen(
 
                     Text(
                         text = if (uiState.abnormalities.isBlank()) {
-                            "Add abnormality"
+                            tr("Add abnormality")
                         } else {
-                            uiState.abnormalities
+                            tr(uiState.abnormalities)
                         },
                         style = MaterialTheme.typography.bodyMedium
                     )
