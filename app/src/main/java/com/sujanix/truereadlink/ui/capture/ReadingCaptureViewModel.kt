@@ -1,7 +1,7 @@
 package com.sujanix.truereadlink.ui.capture
 
 import android.net.Uri
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.core.net.toUri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asFlow
@@ -45,6 +45,8 @@ data class ReadingCaptureState(
     val previousStatus: String = "",
     val showAvailabilityPrompt: Boolean = false,
     val availabilityChoice: Int = -1,
+    /** kWh confirmed offline, screen opened online: read the saved photo again (see [ReadingCaptureViewModel.beginReread]). */
+    val needsReread: Boolean = false,
 ) {
     val isNotFound: Boolean get() = reading.equals(NOT_FOUND, ignoreCase = true)
 
@@ -90,7 +92,7 @@ class ReadingCaptureViewModel @Inject constructor(
      * otherwise opens the camera (and asks the availability question when it applies).
      * Survives rotation: a second call does nothing, so the camera never re-opens by itself.
      */
-    fun start(parameter: ReadingParameter, args: ReadingArgs) {
+    fun start(parameter: ReadingParameter, args: ReadingArgs, isOfflineNow: Boolean = false) {
         if (started) return
         started = true
         this.parameter = parameter
@@ -113,6 +115,12 @@ class ReadingCaptureViewModel @Inject constructor(
             if (saved != null) {
                 Log.d(TAG, "${parameter.key}: restoring saved reading")
                 restore(saved)
+                // Decided 27 Oct 2026: a kWh confirmed offline is verified again once online, by
+                // reading its saved photo with the Engine again before Confirm.
+                if (needsReread(parameter.key, saved.isOflineMode, isOfflineNow)) {
+                    Log.i(TAG, "KWH_REVERIFY: confirmed offline, reading the saved photo again with the Engine")
+                    _state.update { it.copy(needsReread = true) }
+                }
             } else {
                 val ask = parameter.availability?.shouldAsk?.invoke(args) == true
                 _state.update { it.copy(isCameraOpen = true, showAvailabilityPrompt = ask, availabilityChoice = -1) }
@@ -182,6 +190,46 @@ class ReadingCaptureViewModel @Inject constructor(
         return id
     }
 
+    /**
+     * Re-verify of a kWh confirmed offline: the saved photo goes to the Engine again, exactly like
+     * a new capture, but it is not counted as another capture (the Edit rule counts captures).
+     * Returns the id to pass to [onEngineResult], or null when the saved photo is missing, in
+     * which case the camera opens for a new photo.
+     */
+    fun beginReread(): Long? {
+        val s = _state.value
+        if (!s.needsReread) return null
+        val path = s.imageFilePath
+        val fileExists = path.isNotBlank() && runCatching {
+            val uri = toImageUri(path)
+            File(if (uri.scheme == "file") uri.path.orEmpty() else path).isFile
+        }.getOrDefault(false)
+        if (s.imageUri == null || !fileExists) {
+            Log.w(TAG, "KWH_REVERIFY: saved photo missing, asking for a new one")
+            _state.update { it.copy(needsReread = false, isNextEnabled = false, isCameraOpen = true) }
+            return null
+        }
+        val id = ++captureId
+        _state.update {
+            it.copy(
+                needsReread = false,
+                reading = "",
+                manualReading = "",
+                meterType = "",
+                meterStatus = "",
+                paramValue = "",
+                ocrConfidence = null,
+                spoofDetected = false,
+                exception = "",
+                isApiReading = false,
+                isEngineReading = false,
+                isLoading = true,
+                isNextEnabled = false
+            )
+        }
+        return id
+    }
+
     fun onEngineResult(id: Long, result: String) {
         if (id != captureId) {
             Log.d(TAG, "Ignoring stale Engine response for capture $id")
@@ -215,14 +263,15 @@ class ReadingCaptureViewModel @Inject constructor(
                 exception = if (response.spoof) "Image Spoofed" else "",
                 isLoading = false,
                 isNextEnabled = true,
-                isEngineReading = true,
-                isApiReading = false
+                // Engine 4+ says which path read it; an older Engine is treated as before (local).
+                isEngineReading = !response.isApiReading,
+                isApiReading = response.isApiReading
             )
         }
         if (response.meterType.isNotBlank()) {
             session.saveMeterType(response.meterType)
         }
-        Log.i("BILLING_RESULT_SOURCE", "parameter=${parameter.key} source=local")
+        Log.i("BILLING_RESULT_SOURCE", "parameter=${parameter.key} source=${response.source.ifBlank { "local (Engine < 4)" }}")
     }
 
     fun canEdit(state: ReadingCaptureState = _state.value): Boolean {
@@ -293,6 +342,8 @@ class ReadingCaptureViewModel @Inject constructor(
             meterStatus = s.meterStatus,
             imageKwhOrMd = s.imageFilePath,
             evOk = parameter.evOk,
+            // Parameter the Engine (local model or API) returned for this photo: kwh / kvah / md / pf.
+            readingType = s.paramValue,
             readingKwh = s.reading,
             kwhStatus = if (edited) "Failed" else "Passed",
             exceptions = s.exception,
@@ -383,5 +434,9 @@ class ReadingCaptureViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "ReadingCapture"
+
+        /** Re-verify only kWh, only a reading confirmed offline, only when the screen opens online. */
+        internal fun needsReread(key: String, savedOffline: Boolean, isOfflineNow: Boolean): Boolean =
+            key == "KWH" && savedOffline && !isOfflineNow
     }
 }

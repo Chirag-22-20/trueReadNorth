@@ -1,17 +1,10 @@
 package com.sujanix.truereadlink.data.remote
 
-import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.LoginData
-import com.sujanix.truereadlink.data.model.MrSubDivRequest
-import com.sujanix.truereadlink.data.model.MrSubdivResponse
-import com.sujanix.truereadlink.data.remote.request.MeterDataRemote
 import com.sujanix.truereadlink.data.remote.request.MrId
-import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
-import com.sujanix.truereadlink.data.remote.request.S3BatchPayload
 import com.sujanix.truereadlink.data.remote.response.*
 import okhttp3.MultipartBody
 import okhttp3.RequestBody
-import retrofit2.Response
 import retrofit2.http.*
 
 /**
@@ -124,16 +117,7 @@ interface UserApi {
 
     ): AddConsumerResponse
 
-    /**
-     * Uploads a bulk list of consumers.
-     *
-     * @param bulkConsumer A list of [MeterDataRemote] representing the consumers to be added.
-     * @return [AddConsumerResponse] The response after uploading the consumers.
-     */
-    @POST("consumers_bulk/")
-    suspend fun uploadBulkConsumer(
-        @Body bulkConsumer: List<MeterDataRemote>
-    ): AddConsumerResponse
+    // consumers_bulk/ removed on purpose: readings are written straight to DynamoDB (data/intake/IntakeSync).
 //
 //    @POST("consumers_batch/")
 //    suspend fun uploadBulkS3Consumer(
@@ -162,13 +146,6 @@ interface UserApi {
         @Body loginData: LoginData
     ) : LoginResponse
 
-    /**
-     * Retrieves section data.
-     *
-     * @return A list of [SectionData] representing the sections.
-     */
-    @GET("getofficedatalist")
-    suspend fun getSectionData(): List<SectionData>
 
     /**
      * Checks if the provided image is a spoof.
@@ -181,17 +158,6 @@ interface UserApi {
     suspend fun isImageSpoof(
         @Part image: MultipartBody.Part
     ): SpoofResponse
-
-    /**
-     * Checks the past status of a consumer based on the provided consumer number.
-     *
-     * @param consumerNo The consumer number for checking past status.
-     * @return [PastStatusResponse] The response containing the past status information.
-     */
-    @POST("cons_prev_status_check/")
-    suspend fun checkPastStatus(
-        @Body consumerNo: PastStatusRequest
-    ): PastStatusResponse
 
     /**
      * Triggers a spoof image check.
@@ -217,8 +183,4 @@ interface UserApi {
         @Body logs: List<LogsRequest>
     ): LogsResponse
 
-    @POST("get_mr_subdiv/")
-    suspend fun getMrSubdiv(
-        @Body request: MrSubDivRequest
-    ): Response<MrSubdivResponse>
 }

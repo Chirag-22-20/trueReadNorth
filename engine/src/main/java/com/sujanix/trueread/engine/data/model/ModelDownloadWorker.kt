@@ -1,7 +1,7 @@
 package com.sujanix.trueread.engine.data.model
 
 import android.content.Context
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 

@@ -1,9 +1,7 @@
 
-@file:OptIn(
-    androidx.camera.core.ExperimentalUseCaseGroup::class,
-    androidx.camera.lifecycle.ExperimentalUseCaseGroupLifecycle::class
-)
 package com.sujanix.truereadlink.ui.screens
+
+import com.sujanix.truereadlink.ui.i18n.tr
 
 import android.net.Uri
 import androidx.compose.foundation.layout.Box
@@ -15,7 +13,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.unit.dp
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import android.util.Size
 import android.view.Surface
 
@@ -302,7 +300,7 @@ fun KwhCameraBottomSheet(
         ) {
 
             Text(
-                text = title,
+                text = tr(title),
                 color = Color.White,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Bold
@@ -310,7 +308,7 @@ fun KwhCameraBottomSheet(
 
             if (subtitle.isNotBlank()) {
                 Text(
-                    text = subtitle,
+                    text = tr(subtitle),
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 11.sp
                 )
@@ -393,7 +391,7 @@ fun KwhCameraBottomSheet(
             painter = painterResource(
                 id = R.drawable.align_meter
             ),
-            contentDescription = "Align meter",
+            contentDescription = tr("Align meter"),
             modifier = Modifier
                 .fillMaxSize(),
             contentScale = ContentScale.FillBounds
@@ -429,7 +427,7 @@ fun KwhCameraBottomSheet(
                 )
 
                 Text(
-                    text = instruction,
+                    text = tr(instruction),
                     color = Color.White,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium
@@ -467,7 +465,7 @@ fun KwhCameraBottomSheet(
                 )
 
                 Text(
-                    text = "Auto-capture when steady",
+                    text = tr("Auto-capture when steady"),
                     color = Color(0xFF27765D),
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium

@@ -6,7 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Binder
 import android.os.IBinder
 import android.os.Process
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -51,6 +51,11 @@ class TrueReadEngineService : Service() {
         override fun getModelStatus(): String {
             enforceTrustedCaller()
             return runtime.modelStatus()
+        }
+
+        override fun processReadingV3(imagePath: String): String {
+            enforceTrustedCaller()
+            return runtime.processReadingV3(imagePath)
         }
     }
 

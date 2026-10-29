@@ -1,8 +1,10 @@
 package com.sujanix.truereadlink.ui.capture
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.content.Context
 import android.net.ConnectivityManager
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -97,13 +99,25 @@ fun ReadingCaptureScreen(
     val event by viewModel.events.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) {
-        viewModel.start(parameter, args)
+        viewModel.start(parameter, args, isOfflineNow = context.isOffline())
         activity.checkEngine() // make sure the Engine is installed before the first capture
+    }
+
+    // kWh confirmed offline, opened online: send the saved photo to the Engine again (re-verify).
+    LaunchedEffect(state.needsReread) {
+        if (!state.needsReread) return@LaunchedEffect
+        // Null when the saved photo is missing: the view model then opens the camera instead.
+        val id = viewModel.beginReread() ?: return@LaunchedEffect
+        val uri = viewModel.state.value.imageUri ?: return@LaunchedEffect
+        activity.sendImageToEngine(uri.toString(), parameter.engineParameter) { result ->
+            Log.d("ENGINE_RESULT", "ENGINE RETURNED (re-verify): $result")
+            viewModel.onEngineResult(id, result)
+        }
     }
 
     LaunchedEffect(event) {
         when (val e = event) {
-            is ReadingCaptureEvent.Message -> Toast.makeText(context, e.text, Toast.LENGTH_LONG).show()
+            is ReadingCaptureEvent.Message -> Toast.makeText(context, context.tr(e.text), Toast.LENGTH_LONG).show()
             ReadingCaptureEvent.MessageImageRequired ->
                 Toast.makeText(context, context.getString(R.string.meter_image_to_proceed), Toast.LENGTH_LONG).show()
             ReadingCaptureEvent.Close -> navController.popBackStack()
@@ -235,9 +249,9 @@ private fun BottomActions(
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Icon(Icons.Outlined.Edit, contentDescription = "Edit", modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Edit, contentDescription = tr("Edit"), modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(text = "Edit", fontWeight = FontWeight.Medium)
+                Text(text = tr("Edit"), fontWeight = FontWeight.Medium)
             }
 
             Button(
@@ -254,9 +268,9 @@ private fun BottomActions(
                 ),
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Icon(Icons.Outlined.Check, contentDescription = "Confirm", modifier = Modifier.size(18.dp))
+                Icon(Icons.Outlined.Check, contentDescription = tr("Confirm"), modifier = Modifier.size(18.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Text(text = "Confirm & next", fontWeight = FontWeight.Bold)
+                Text(text = tr("Confirm & next"), fontWeight = FontWeight.Bold)
             }
         }
     }
@@ -274,13 +288,13 @@ private fun TopBar(parameter: ReadingParameter, onClose: () -> Unit) {
             Text(text = "×", fontSize = 26.sp, color = Color(0xFF37474F))
         }
         Text(
-            text = parameter.title,
+            text = tr(parameter.title),
             modifier = Modifier.weight(1f),
             fontSize = 17.sp,
             fontWeight = FontWeight.Bold,
             color = Ink
         )
-        Text(text = parameter.step, fontSize = 11.sp, color = Muted)
+        Text(text = tr(parameter.step), fontSize = 11.sp, color = Muted)
     }
 }
 
@@ -315,7 +329,7 @@ private fun MeterImage(state: ReadingCaptureState, onRetake: () -> Unit) {
         ) {
             AsyncImage(
                 model = state.imageUri,
-                contentDescription = "Meter image",
+                contentDescription = tr("Meter image"),
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
@@ -334,7 +348,7 @@ private fun MeterImage(state: ReadingCaptureState, onRetake: () -> Unit) {
             ) {
                 Text(text = "↻", fontSize = 17.sp)
                 Spacer(modifier = Modifier.width(4.dp))
-                Text(text = "Retake", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                Text(text = tr("Retake"), fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }
     } else {
@@ -347,7 +361,7 @@ private fun MeterImage(state: ReadingCaptureState, onRetake: () -> Unit) {
                 .clickable(onClick = onRetake),
             contentAlignment = Alignment.Center
         ) {
-            Text(text = "Capture meter image", color = Subtle)
+            Text(text = tr("Capture meter image"), color = Subtle)
         }
     }
 }
@@ -366,13 +380,13 @@ private fun ReadingCard(
         border = BorderStroke(1.dp, Border)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            SectionLabel("OCR READING · ${state.paramValue}")
+            SectionLabel(tr("OCR READING · %1\$s", state.paramValue))
             Spacer(modifier = Modifier.height(10.dp))
 
             when {
                 state.isNotFound -> NotFoundBox()
                 editing -> Column(modifier = Modifier.fillMaxWidth()) {
-                    SectionLabel("EDIT READING · ${state.paramValue}")
+                    SectionLabel(tr("EDIT READING · %1\$s", state.paramValue))
                     Spacer(modifier = Modifier.height(10.dp))
                     when (parameter.input) {
                         ReadingInput.DIGIT_BOXES -> DigitBoxes(state.manualReading, onManualChange)
@@ -381,8 +395,8 @@ private fun ReadingCard(
                     Spacer(modifier = Modifier.height(12.dp))
                     Text(
                         text = when (parameter.input) {
-                            ReadingInput.DIGIT_BOXES -> "Edit the digits to match the meter display"
-                            ReadingInput.DECIMAL -> "Edit the reading; use the decimal key when needed"
+                            ReadingInput.DIGIT_BOXES -> tr("Edit the digits to match the meter display")
+                            ReadingInput.DECIMAL -> tr("Edit the reading; use the decimal key when needed")
                         },
                         fontSize = 11.sp,
                         color = Hint
@@ -397,9 +411,9 @@ private fun ReadingCard(
                 Spacer(modifier = Modifier.width(6.dp))
                 Text(
                     text = when {
-                        state.isNotFound -> "Reading could not be detected"
-                        state.exception == "Incorrect Reading" -> "Review reading"
-                        else -> "All digits read clearly"
+                        state.isNotFound -> tr("Reading could not be detected")
+                        state.exception == "Incorrect Reading" -> tr("Review reading")
+                        else -> tr("All digits read clearly")
                     },
                     fontSize = 11.sp,
                     color = Hint
@@ -425,7 +439,7 @@ private fun NotFoundBox() {
             .border(1.dp, Color(0xFFE5A5A5), RoundedCornerShape(10.dp)),
         contentAlignment = Alignment.Center
     ) {
-        Text(text = "Not Found", fontSize = 22.sp, fontWeight = FontWeight.Medium, color = ErrorRed)
+        Text(text = tr("Not Found"), fontSize = 22.sp, fontWeight = FontWeight.Medium, color = ErrorRed)
     }
 }
 
@@ -498,7 +512,7 @@ private fun DecimalField(value: String, onChange: (String) -> Unit) {
 @Composable
 private fun OcrValue(state: ReadingCaptureState) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        SectionLabel("OCR READING")
+        SectionLabel(tr("OCR READING"))
         Spacer(modifier = Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
             Text(
@@ -518,7 +532,7 @@ private fun OcrValue(state: ReadingCaptureState) {
             )
         }
         Spacer(modifier = Modifier.height(10.dp))
-        Text(text = "Does this match the meter display?", fontSize = 12.sp, color = Subtle)
+        Text(text = tr("Does this match the meter display?"), fontSize = 12.sp, color = Subtle)
     }
 }
 
@@ -544,9 +558,9 @@ private fun LoadingOverlay() {
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(42.dp), strokeWidth = 3.dp, color = Accent)
                 Spacer(modifier = Modifier.height(16.dp))
-                Text(text = "Reading meter...", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF202020))
+                Text(text = tr("Reading meter..."), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF202020))
                 Spacer(modifier = Modifier.height(5.dp))
-                Text(text = "Processing image", fontSize = 12.sp, color = Subtle)
+                Text(text = tr("Processing image"), fontSize = 12.sp, color = Subtle)
             }
         }
     }
@@ -561,7 +575,7 @@ private fun AvailabilityDialog(
 ) {
     AlertDialog(
         onDismissRequest = { /* must answer, as before */ },
-        title = { Text("Select Meter Type") },
+        title = { Text(tr("Select Meter Type")) },
         text = {
             Column {
                 listOf(prompt.availableLabel, prompt.notAvailableLabel).forEachIndexed { index, item ->
@@ -572,11 +586,11 @@ private fun AvailabilityDialog(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         RadioButton(selected = selected == index, onClick = { onSelect(index) })
-                        Text(text = item, modifier = Modifier.padding(start = 8.dp))
+                        Text(text = tr(item), modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onConfirm) { Text("OK") } }
+        confirmButton = { TextButton(onClick = onConfirm) { Text(tr("OK")) } }
     )
 }

@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.utils
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -19,11 +21,11 @@ class ConnectivityCallback @Inject constructor(
 
     override fun onLost(network: Network) {
         super.onLost(network)
-        Toast.makeText(context, "Internet connection lost", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, context.tr("Internet connection lost"), Toast.LENGTH_LONG).show()
     }
 
     override fun onUnavailable() {
         super.onUnavailable()
-        Toast.makeText(context, "No Internet connection available", Toast.LENGTH_LONG).show()
+        Toast.makeText(context, context.tr("No Internet connection available"), Toast.LENGTH_LONG).show()
     }
 }

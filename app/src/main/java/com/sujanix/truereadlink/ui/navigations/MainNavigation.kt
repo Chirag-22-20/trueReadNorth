@@ -1,6 +1,10 @@
 package com.sujanix.truereadlink.ui.navigations
 
-import android.util.Log
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import com.sujanix.truereadlink.session.consumerSession
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.NavHost
@@ -104,14 +108,20 @@ fun MainNavigation() {
         }
 
         composable("summary") { backStackEntry ->
+            val summaryConsumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: ""
+            // The billing app's LAT / LONG when it sends them, otherwise the GPS fix the Status
+            // screen required before billing.
+            val session = activity.consumerSession()
+            val gpsFix by remember(summaryConsumerNo) { session.observeLocation(summaryConsumerNo) }
+                .collectAsState(initial = session.location(summaryConsumerNo))
 
             SummaryScreen(
                 navController = navController,
                 consumerNo = activity.intent.extras?.getString("CONSUMER_NO") ?: "",
                 consumerName = activity.intent.extras?.getString("CONSUMER_NAME") ?: "",
                 meterNo = activity.intent.extras?.getString("METER_NO") ?: "",
-                latitude = activity.intent.extras?.getString("LAT") ?: "",
-                longitude = activity.intent.extras?.getString("LONG") ?: "",
+                latitude = activity.intent.extras?.getString("LAT").orEmpty().ifBlank { gpsFix?.first.orEmpty() },
+                longitude = activity.intent.extras?.getString("LONG").orEmpty().ifBlank { gpsFix?.second.orEmpty() },
                 readings = activity.intent.extras?.getStringArray("REQ_READING_VALUES")?.toList() ?: emptyList(),
                 prevReading = preReadingData.KWH,
                 prevKvah = preReadingData.KVAH

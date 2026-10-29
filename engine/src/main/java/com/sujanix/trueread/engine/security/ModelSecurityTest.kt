@@ -1,7 +1,7 @@
 package com.sujanix.trueread.engine.security
 
 import android.content.Context
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import java.io.File
 
 class ModelSecurityTest(

@@ -2,7 +2,7 @@ package com.sujanix.truereadlink.worker
 
 import android.content.Context
 import android.os.Build
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.annotation.RequiresApi
 import androidx.work.Worker
 import androidx.work.WorkerParameters

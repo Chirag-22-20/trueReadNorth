@@ -1,14 +1,13 @@
 package com.sujanix.truereadlink.utils
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
+import com.sujanix.truereadlink.BuildConfig
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import android.widget.Toast
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.exifinterface.media.ExifInterface
 import com.amazonaws.auth.BasicAWSCredentials
 import com.amazonaws.internal.StaticCredentialsProvider
 import com.amazonaws.mobile.config.AWSConfiguration
@@ -21,21 +20,8 @@ import com.amazonaws.services.s3.AmazonS3Client
 import com.sujanix.truereadlink.data.model.BillingData
 import com.sujanix.truereadlink.data.model.MeterData
 import java.io.File
-import java.io.FileOutputStream
 import java.io.FileWriter
 import java.io.IOException
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
-
-
-fun File.addCustomMetaData(json: String, orientation: String) {
-
-    ExifInterface(this).apply {
-        setAttribute(ExifInterface.TAG_USER_COMMENT, json)
-        setAttribute(ExifInterface.TAG_ORIENTATION, orientation)
-        saveAttributes()
-    }
-}
 
 fun File.copyImage(file: File){
     if (!this.exists()) {
@@ -201,16 +187,15 @@ fun Activity.exportBillingCsv(list: List<BillingData>){
     }
 }
 
-
-
-
-
 fun Activity.uploadToS3(file: File){
     val region = Region.getRegion(Regions.US_EAST_1)
     val credentials =
-        BasicAWSCredentials("REMOVED", "REMOVED")
+        // Export keys come from local.properties (aws.exportAccessKey / aws.exportSecretKey), never from source.
+        BasicAWSCredentials(BuildConfig.AWS_EXPORT_ACCESS_KEY, BuildConfig.AWS_EXPORT_SECRET_KEY)
     val provider = StaticCredentialsProvider(credentials)
     val s3Client = AmazonS3Client(provider, region)
+    // Required before any transfer (the removed aws-mobile-client used to create it as a side effect).
+    com.amazonaws.mobileconnectors.s3.transferutility.TransferNetworkLossHandler.getInstance(applicationContext)
     val transferUtility = TransferUtility.builder()
         .context(this)
         .s3Client(AmazonS3Client(provider, region))
@@ -221,7 +206,7 @@ fun Activity.uploadToS3(file: File){
         override fun onStateChanged(id: Int, state: TransferState?) {
             when (state) {
                 TransferState.COMPLETED -> {
-                    Toast.makeText(this@uploadToS3, "Data exported successfully", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(this@uploadToS3, this@uploadToS3.tr("Data exported successfully"), Toast.LENGTH_SHORT).show()
                 }
                 TransferState.FAILED -> { /* handle err */
 

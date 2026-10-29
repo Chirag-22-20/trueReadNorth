@@ -1,11 +1,12 @@
 package com.sujanix.truereadlink.data.remote
 
 import android.content.Context
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import com.amazonaws.auth.BasicAWSCredentials
 import com.amazonaws.internal.StaticCredentialsProvider
 import com.amazonaws.mobile.config.AWSConfiguration
 import com.amazonaws.mobileconnectors.s3.transferutility.TransferListener
+import com.amazonaws.mobileconnectors.s3.transferutility.TransferNetworkLossHandler
 import com.amazonaws.mobileconnectors.s3.transferutility.TransferState
 import com.amazonaws.mobileconnectors.s3.transferutility.TransferUtility
 import com.amazonaws.regions.Region
@@ -49,6 +50,8 @@ class S3Uploader @Inject constructor(
     }
 
     private val transferUtility by lazy {
+        // Required before any transfer (the removed aws-mobile-client used to create it as a side effect).
+        TransferNetworkLossHandler.getInstance(context.applicationContext)
         TransferUtility.builder()
             .context(context)
             .s3Client(s3Client)

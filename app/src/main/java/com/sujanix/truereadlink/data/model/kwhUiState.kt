@@ -2,17 +2,7 @@ package com.sujanix.truereadlink.data.model
 
 import android.net.Uri
 
-
-
-data class KwhOcrResult(
-    val reading: String,
-    val meterType: String,
-    val parameter: String,
-    val spoof: Boolean
-)
-
 data class StatusUiState(
-
 
     // Status
     val status: String = "Ok",
@@ -54,6 +44,10 @@ data class StatusUiState(
     // Mode
     val isOfflineMode: Boolean = false,
     val showSaveForLater: Boolean = false,
+    /** Offline status lock ("Ok", "Door Locked", "Meter Defective"), kept for the rest of the visit. */
+    val lockedStatus: String? = null,
+    /** Online with a kWh confirmed offline: NEXT waits until kWh is confirmed again. */
+    val kwhNeedsReverify: Boolean = false,
 
     // Click state
     val isClickable: Boolean = true,
@@ -75,7 +69,6 @@ data class StatusUiState(
     val isNBPDCL: Boolean = false
 )
 
-
 data class StatusAbnormality(
     val category: String,
     val title: String,
@@ -89,13 +82,6 @@ data class Abnormality(
     val value: String,
     val id: Int
 )
-
-
-
-
-
-
-
 
 val statusAbnormalities = listOf(
 
@@ -204,8 +190,6 @@ val statusAbnormalities = listOf(
         id = 15
     )
 )
-
-
 
 data class SummarySlideData(
     val title: String,

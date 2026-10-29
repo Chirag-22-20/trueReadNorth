@@ -28,6 +28,31 @@ class EngineReadingResponseTest {
     }
 
     @Test
+    fun fiveFieldsFromAnOlderEngineHaveNoSource() {
+        val r = EngineReadingResponse.parse("6350|digital|false|kwh|0.98")!!
+        assertEquals("", r.source)
+        assertFalse(r.isApiReading)
+    }
+
+    @Test
+    fun sixthFieldFromEngine4SaysLocalOrApi() {
+        val local = EngineReadingResponse.parse("6350|digital|false|kwh|0.9800|local")!!
+        assertEquals("local", local.source)
+        assertFalse(local.isApiReading)
+        val api = EngineReadingResponse.parse("6350|digital|false|kwh|0.0000|api")!!
+        assertEquals("api", api.source)
+        assertTrue(api.isApiReading)
+        assertEquals("6350", api.reading)
+        assertEquals("kwh", api.parameter)
+    }
+
+    @Test
+    fun unknownSourceIsIgnoredAndTooManyFieldsRejected() {
+        assertEquals("", EngineReadingResponse.parse("6350|digital|false|kwh|0.98|cloud")!!.source)
+        assertNull(EngineReadingResponse.parse("6350|digital|false|kwh|0.98|api|x"))
+    }
+
+    @Test
     fun acceptsValidReadingRegardlessOfParameterClassification() {
         val result = EngineReadingResponse.parse("12|digital|true|kwh|0.9")
 

@@ -6,6 +6,7 @@ import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.local.entity.Meter
@@ -62,6 +63,17 @@ interface MeterDao {
      */
     @Query("SELECT id FROM meter_table WHERE consumer_ac_no = :consumerNo")
     fun getConsumerIdByAcNo(consumerNo: String): Int
+
+    /**
+     * kWh OCR status ("Passed" / "Failed") of this consumer's latest saved reading that has one.
+     * Visits without a kWh status (Door Locked, Meter Defective) are skipped. Null if none.
+     */
+    @Query(
+        "SELECT ocr_kwh_status FROM meter_table " +
+            "WHERE consumer_ac_no = :consumerNo AND ocr_kwh_status != '' " +
+            "ORDER BY CAST(reading_date AS INTEGER) DESC, id DESC LIMIT 1"
+    )
+    suspend fun latestKwhStatus(consumerNo: String): String?
 
     /**
      * Updates billing-related information for a specific consumer.
@@ -200,6 +212,13 @@ interface MeterDao {
     @Query("DELETE FROM section_data")
     suspend fun sectionDataDeleteAll()
 
+    /** Replaces the whole section list in one transaction: readers never see it empty half-way. */
+    @Transaction
+    suspend fun replaceSectionData(sectionList: List<SectionData>) {
+        sectionDataDeleteAll()
+        insertSectionData(sectionList)
+    }
+
     @Query("SELECT mr_id FROM meter_table ")
     suspend fun getMrID(): String
 
@@ -222,76 +241,6 @@ interface MeterDao {
         abnormalities: String,
         remark: String,
         image: String
-    )
-
-    /**
-     * Updates reading data for a specific meter.
-     *
-     * @param consumerNo The consumer account number.
-     * @param ocrKwhStatus The OCR KWH status.
-     * @param kwhImage The path to the KWH image.
-     * @param ocrKwhReading The OCR KWH reading.
-     * @param kwhManualReading The manual KWH reading.
-     * @param ocrKwhException The OCR KWH exception.
-     * @param parameterException Any parameter exceptions.
-     * @param isObjectMeter Indicates if the meter is an object meter.
-     * @param mrSuccessRemark Success remarks.
-     */
-    @Query("UPDATE meter_table SET ocr_kwh_status = :ocrKwhStatus, kwh_image= :kwhImage, ocr_kwh_reading= :ocrKwhReading, kwh_manual_reading= :kwhManualReading, kwh_ocr_exception= :ocrKwhException, consumer_address= :parameterException, dtc= :isObjectMeter, feeder_name= :mrSuccessRemark WHERE consumer_ac_no= :consumerNo")
-    suspend fun insertReadingData(
-        consumerNo: String,
-        ocrKwhStatus: String,
-        kwhImage: String,
-        ocrKwhReading: String,
-        kwhManualReading: String,
-        ocrKwhException: String,
-        parameterException: String,
-        isObjectMeter: String,
-        mrSuccessRemark: String
-    )
-
-    /**
-     * Updates MD data for a specific meter.
-     *
-     * @param consumerNo The consumer account number.
-     * @param ocrMdStatus The OCR MD status.
-     * @param mdImage The path to the MD image.
-     * @param ocrMdReading The OCR MD reading.
-     * @param mdManualReading The manual MD reading.
-     * @param ocrMdException The OCR MD exception.
-     * @param parameterException Any parameter exceptions.
-     */
-    @Query("UPDATE meter_table SET ocr_md_status = :ocrMdStatus, md_image= :mdImage, ocr_md_reading= :ocrMdReading, md_manual_reading= :mdManualReading, md_ocr_exception= :ocrMdException, consumer_phone= :parameterException WHERE consumer_ac_no= :consumerNo")
-    suspend fun insertMdData(
-        consumerNo: String,
-        ocrMdStatus: String,
-        mdImage: String,
-        ocrMdReading: String,
-        mdManualReading: String,
-        ocrMdException: String,
-        parameterException: String
-    )
-
-    /**
-     * Updates PF data for a specific meter.
-     *
-     * @param consumerNo The consumer account number.
-     * @param ocrPfStatus The OCR PF status.
-     * @param pfImage The path to the PF image.
-     * @param ocrPfReading The OCR PF reading.
-     * @param pfManualReading The manual PF reading.
-     * @param ocrPfException The OCR PF exception.
-     * @param parameterException Any parameter exceptions.
-     */
-    @Query("UPDATE meter_table SET ocr_pf_status = :ocrPfStatus, pf_image= :pfImage, present_pf= :ocrPfReading, pf_manual_reading= :pfManualReading, pf_ocr_exception= :ocrPfException, village_name= :parameterException WHERE consumer_ac_no= :consumerNo")
-    suspend fun insertPfData(
-        consumerNo: String,
-        ocrPfStatus: String,
-        pfImage: String,
-        ocrPfReading: String,
-        pfManualReading: String,
-        ocrPfException: String,
-        parameterException: String
     )
 
     @Query("SELECT * FROM meter_table WHERE reading_date < :cutoffTimestamp")

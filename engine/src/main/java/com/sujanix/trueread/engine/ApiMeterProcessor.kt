@@ -1,7 +1,7 @@
 package com.sujanix.trueread.engine
 
 import android.graphics.Bitmap
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient

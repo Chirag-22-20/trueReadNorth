@@ -32,3 +32,34 @@
 -dontwarn org.bouncycastle.jsse.**
 -dontwarn org.conscrypt.**
 -dontwarn org.openjsse.**
+
+# Release builds drop debug/info logs (intent extras, FCM token, file paths, reading details
+# and consumer data went to logcat). Warnings and errors stay for field diagnosis.
+-assumenosideeffects class android.util.Log {
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+
+# R8 (AGP 8.7) fails optimising CameraX 1.0.1's CameraUseCaseAdapter.updateViewPort
+# ("Unused argument with users"); leave that class as it is.
+-keepclassmembers class androidx.camera.core.internal.CameraUseCaseAdapter { *; }
+
+# Retrofit 2.9 does not ship R8 full-mode rules (2.10+ does). Without these, release builds lose
+# the generic types of service methods: "Response must include generic type" (getMrSubdiv).
+-keepattributes Signature, InnerClasses, EnclosingMethod
+-keepattributes RuntimeVisibleAnnotations, RuntimeVisibleParameterAnnotations
+-keepattributes AnnotationDefault
+-keepclassmembers,allowshrinking,allowobfuscation interface * {
+    @retrofit2.http.* <methods>;
+}
+-dontwarn javax.annotation.**
+-dontwarn kotlin.Unit
+-dontwarn retrofit2.KotlinExtensions
+-dontwarn retrofit2.KotlinExtensions$*
+-if interface * { @retrofit2.http.* <methods>; }
+-keep,allowobfuscation interface <1>
+-if interface * { @retrofit2.http.* public *** *(...); }
+-keep,allowoptimization,allowshrinking,allowobfuscation class <3>
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response

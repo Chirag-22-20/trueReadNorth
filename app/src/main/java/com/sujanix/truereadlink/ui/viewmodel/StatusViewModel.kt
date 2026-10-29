@@ -5,6 +5,12 @@ import androidx.lifecycle.ViewModel
 import com.sujanix.truereadlink.data.model.StatusAbnormality
 import com.sujanix.truereadlink.data.model.StatusUiState
 import com.sujanix.truereadlink.session.ConsumerSession
+import com.sujanix.truereadlink.session.PreviousStatusLookup
+import com.sujanix.truereadlink.session.PreviousStatusRules
+import com.sujanix.truereadlink.session.LocalPreviousStatusLookup.Companion.TAG as PREV_STATUS_TAG
+import com.sujanix.truereadlink.utils.AppLog as Log
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -15,10 +21,30 @@ import javax.inject.Inject
 @HiltViewModel
 class StatusViewModel @Inject constructor(
     private val session: ConsumerSession,
+    private val previousStatusLookup: PreviousStatusLookup,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(StatusUiState())
     val uiState: StateFlow<StatusUiState> = _uiState.asStateFlow()
+
+    /**
+     * Previous kWh status from this phone's saved readings (no API call). Consumer not found,
+     * or the lookup fails, gives "Failed".
+     */
+    fun loadPreviousStatus(consumerNo: String) {
+        viewModelScope.launch {
+            Log.i(PREV_STATUS_TAG, "consumer=$consumerNo lookup started")
+            val lookup = runCatching { previousStatusLookup.latestKwhStatus(consumerNo) }
+            lookup.exceptionOrNull()?.let { Log.w(PREV_STATUS_TAG, "lookup error: ${it.javaClass.simpleName} -> Failed") }
+            val latest = lookup.getOrNull()
+            val resolved = PreviousStatusRules.resolve(latest)
+            Log.i(
+                PREV_STATUS_TAG,
+                "consumer=$consumerNo RESULT=$resolved (found='${latest ?: "nothing"}'; Passed stays Passed, anything else = Failed)"
+            )
+            setPreviousStatus(consumerNo, resolved)
+        }
+    }
 
 
     fun setPreviousStatus(status: String) {
@@ -177,6 +203,22 @@ class StatusViewModel @Inject constructor(
                 isOfflineMode = value,
                 showSaveForLater = value
             )
+        }
+    }
+
+    /**
+     * Offline status lock (see StatusRules.statusLock): set once and kept for the rest of the
+     * visit, also if the internet comes back. There is no undo.
+     */
+    fun lockStatus(value: String) {
+        _uiState.update {
+            if (it.lockedStatus != null) it else it.copy(lockedStatus = value)
+        }
+    }
+
+    fun setKwhNeedsReverify(value: Boolean) {
+        _uiState.update {
+            it.copy(kwhNeedsReverify = value)
         }
     }
 

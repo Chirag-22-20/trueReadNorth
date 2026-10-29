@@ -145,6 +145,17 @@
 <!--        <meta-data-->
 <!--            android:name="com.google.mlkit.vision.DEPENDENCIES"-->
 <!--            android:value="ocr" />-->
+        <!-- Per-app language (English / Hindi): AppCompat keeps the reader's choice on Android 12
+             and older; Android 13+ keeps it in system settings. -->
+        <service
+            android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
+            android:enabled="false"
+            android:exported="false">
+            <meta-data
+                android:name="autoStoreLocales"
+                android:value="true" />
+        </service>
+
     </application>
 
 

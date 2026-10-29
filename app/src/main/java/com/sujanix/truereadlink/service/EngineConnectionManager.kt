@@ -7,9 +7,10 @@ import android.content.ServiceConnection
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import java.util.concurrent.atomic.AtomicBoolean
 import com.sujanix.trueread.engine.ITrueReadEngine
+import com.sujanix.truereadlink.ui.activity.EnginePackage
 
 /** Owns the client side of the separately installed Engine service. */
 class EngineConnectionManager(
@@ -141,9 +142,13 @@ class EngineConnectionManager(
             }
         }
         mainHandler.postDelayed(timeout, INFERENCE_TIMEOUT_MS)
+        // Engine 4+ also says whether the local model or the API read the photo (6th field).
+        // Older Engines do not have that call, so they keep getting the V2 call.
+        val useV3 = runCatching { EnginePackage(appContext).installedVersion() >= ENGINE_VERSION_WITH_SOURCE }
+            .getOrDefault(false)
         Thread {
             val result = try {
-                currentEngine.processReadingV2(imagePath).also {
+                (if (useV3) currentEngine.processReadingV3(imagePath) else currentEngine.processReadingV2(imagePath)).also {
                     Log.d(TAG, "LOCAL_INFERENCE_RESULT: $it")
                 }
             } catch (error: Exception) {
@@ -215,5 +220,8 @@ class EngineConnectionManager(
         // Must exceed the Engine's own worst case: 20 s local ONNX timeout + 8 s API fallback.
         // At 20 s the app gave up before the Engine's API fallback could ever answer.
         private const val INFERENCE_TIMEOUT_MS = 32_000L
+
+        /** First Engine versionCode with processReadingV3 (reading source). */
+        const val ENGINE_VERSION_WITH_SOURCE = 4L
     }
 }

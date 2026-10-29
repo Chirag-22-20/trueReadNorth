@@ -4,7 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import com.sujanix.trueread.engine.data.model.InstalledModelStore
 import com.sujanix.trueread.engine.data.model.ModelInstaller
 import com.sujanix.trueread.engine.data.model.ModelStorage
@@ -131,6 +131,18 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
         val bitmap = loadBitmapFromUri(imagePath)
             ?: return@onRequestThread "ERROR|Unable to decode image"
         processingRouter.process(bitmap)
+    }.getOrElse { error ->
+        Log.e(TAG, "ONNX reading failed", error)
+        "ERROR|${error.message ?: error.javaClass.simpleName}"
+    }
+
+    /** Same reading as [processReadingV2], plus a 6th field saying which path read it: local / api. */
+    fun processReadingV3(imagePath: String): String = onRequestThread {
+        Log.d(TAG, "processReadingV3() called: $imagePath state=$state")
+        val bitmap = loadBitmapFromUri(imagePath)
+            ?: return@onRequestThread "ERROR|Unable to decode image"
+        val (result, source) = processingRouter.processWithSource(bitmap)
+        MeterProcessingRouter.withSource(result, source)
     }.getOrElse { error ->
         Log.e(TAG, "ONNX reading failed", error)
         "ERROR|${error.message ?: error.javaClass.simpleName}"

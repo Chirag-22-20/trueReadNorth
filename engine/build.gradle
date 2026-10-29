@@ -12,18 +12,12 @@ android {
     defaultConfig {
         applicationId "com.sujanix.trueread.engine"
         minSdk 26
-        targetSdk 33
-        versionCode 3
-        versionName "3.0"
+        targetSdk 34
+        versionCode 4
+        versionName "3.1"
         ndk {
             //noinspection ChromeOsAbiSupport
             abiFilters 'arm64-v8a', 'armeabi-v7a'
-        }
-
-        packagingOptions {
-            jniLibs {
-                useLegacyPackaging = true
-            }
         }
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -37,8 +31,8 @@ android {
         }
     }
 
-    aaptOptions {
-        noCompress "onnx"
+    androidResources {
+        noCompress 'onnx'
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
@@ -50,6 +44,12 @@ android {
 
     buildFeatures {
         aidl true
+        buildConfig true
+    }
+    lint {
+        // Lint errors fail the lint task (warnings are reported only, e.g. newer library versions).
+        abortOnError true
+        warningsAsErrors false
     }
     testOptions {
         // android.util.Log etc. return defaults in JVM unit tests instead of throwing.
@@ -60,42 +60,45 @@ android {
             aidl.srcDirs = ['src/main/aidl']
         }
     }
-    packagingOptions {
-        exclude 'META-INF/LICENSE.md'
-        exclude 'META-INF/LICENSE'
-        exclude 'META-INF/ASL2.0'
-        exclude 'META-INF/NOTICE.md'
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+        resources {
+            excludes += ['META-INF/LICENSE.md', 'META-INF/LICENSE', 'META-INF/ASL2.0', 'META-INF/NOTICE.md']
+        }
     }
 }
 
 dependencies {
-    implementation 'androidx.work:work-runtime-ktx:2.9.0'
+    // Versions: gradle/libs.versions.toml (one version per library, shared with the app).
     implementation fileTree(dir: 'libs', include: ['*.jar', '*.aar'])
-    implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.6.20'
-    implementation 'androidx.core:core-ktx:1.9.0'
-    implementation 'androidx.exifinterface:exifinterface:1.3.7'
-    implementation 'androidx.appcompat:appcompat:1.4.1'
-    implementation 'com.google.android.material:material:1.6.1'
 
-    // Navigation
-    implementation 'androidx.navigation:navigation-fragment-ktx:2.5.3'
-    implementation 'androidx.navigation:navigation-ui-ktx:2.5.3'
+    implementation libs.androidx.core.ktx
+    implementation libs.androidx.appcompat
+    implementation libs.material
+    implementation libs.exifinterface
+    implementation libs.work.runtime.ktx
+    implementation libs.gson
 
-    // OpenCV
-    implementation "com.squareup.okhttp3:okhttp:4.9.0"
-    implementation 'com.quickbirdstudios:opencv-contrib:4.5.3.0'
+    // Network (API reading path)
+    implementation libs.okhttp
 
-    // CPU ONNX inference for the new unified model pipeline.
-    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.31.0'
+    // Image processing and CPU ONNX inference for the unified model pipeline
+    implementation libs.opencv.contrib
+    implementation libs.onnxruntime.android
 
-    testImplementation 'junit:junit:4.13.2'
-    androidTestImplementation 'androidx.test.ext:junit:1.1.5'
-    androidTestImplementation 'androidx.test.espresso:espresso-core:3.5.1'
+    // Room
+    implementation libs.room.runtime
+    implementation libs.room.ktx
+    kapt libs.room.compiler
 
-    implementation "androidx.room:room-runtime:2.6.1"
-    implementation "androidx.room:room-ktx:2.6.1"
-    kapt "androidx.room:room-compiler:2.6.1"
+    // Remote Config (separate APK, own client version)
+    implementation libs.firebase.config.ktx.engine
 
-    implementation "com.google.code.gson:gson:2.10.1"
-    implementation 'com.google.firebase:firebase-config-ktx:21.6.1'
+    testImplementation libs.junit
+    // Local HTTP server for the model download tests (test only, not in the APK).
+    testImplementation libs.okhttp.mockwebserver
+    androidTestImplementation libs.androidx.test.ext.junit
+    androidTestImplementation libs.espresso.core
 }

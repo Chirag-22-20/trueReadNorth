@@ -12,7 +12,7 @@
         android:textSize="16sp"
         android:textStyle="bold"
         android:layout_marginBottom="8dp"
-        android:text="Downloading TrueRead Link..."/>
+        android:text="@string/downloading_app"/>
 
     <ProgressBar
         android:id="@+id/progressBar"

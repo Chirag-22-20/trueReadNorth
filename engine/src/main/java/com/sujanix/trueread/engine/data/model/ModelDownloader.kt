@@ -1,7 +1,7 @@
 
 package com.sujanix.trueread.engine.data.model
 
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient

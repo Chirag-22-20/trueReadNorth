@@ -2,7 +2,7 @@ package com.sujanix.truereadlink.worker
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -38,7 +38,8 @@ class CleanupWorker @AssistedInject constructor(
             ).forEach(::deleteLocalImage)
             repository.delete(meterData)
         }
-        Log.d(TAG, "Removed ${old.size} synced readings older than $RETENTION_DAYS days")
+        val outbox = repository.deleteSentOutboxOlderThan(cutoff)
+        Log.d(TAG, "Removed ${old.size} synced readings and $outbox sent outbox rows older than $RETENTION_DAYS days")
         return Result.success()
     }
 

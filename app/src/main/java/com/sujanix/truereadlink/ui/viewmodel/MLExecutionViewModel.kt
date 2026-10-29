@@ -3,7 +3,7 @@ package com.sujanix.truereadlink.ui.viewmodel
 import android.content.Context
 import com.sujanix.truereadlink.session.consumerSession
 import android.graphics.Bitmap
-import android.util.Log
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
@@ -13,14 +13,10 @@ import com.sujanix.truereadlink.worker.MeterDataWorker
 import com.sujanix.truereadlink.data.model.ModelExecutionResult
 //import com.sujanix.truereadlink.OCRModelExecutor
 import com.sujanix.truereadlink.data.local.entity.Meter
-import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
-import com.sujanix.truereadlink.data.model.MrSubdivResponse
 import com.sujanix.truereadlink.data.remote.Resource
 import com.sujanix.truereadlink.data.remote.request.MrId
-import com.sujanix.truereadlink.data.remote.request.PastStatusRequest
 import com.sujanix.truereadlink.data.remote.response.AddConsumerResponse
-import com.sujanix.truereadlink.data.remote.response.PastStatusResponse
 import com.sujanix.truereadlink.data.remote.response.SpoofResponse
 import com.sujanix.truereadlink.data.remote.response.TriggerResponse
 import com.sujanix.truereadlink.data.repository.MeterRepository
@@ -29,7 +25,6 @@ import com.sujanix.truereadlink.di.AppModule.ApplicationScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
@@ -125,13 +120,16 @@ class MLExecutionViewModel @Inject constructor(
                 "ekvah{${fileState(meterData.eKvah_Image)}}"
         )
         repository.insert(meterData)
+        // Keeps meter type / kVAh status and the save time for the DynamoDB record (the billing
+        // merge overwrites those meter_table columns before the reading is sent).
+        userRepository.saveSubmitSnapshot(meterData)
         Log.i("METER_IMAGE_TRACE", "stage=summary_save_complete consumer=$consumerNo")
         val synced = try {
             val syncResult = userRepository.syncBulkData()
-            Log.d(TAG, "Summary record saved; bulk sync result: $syncResult")
+            Log.d(TAG, "Summary record saved; DynamoDB sync result: $syncResult")
             syncResult is Resource.Success && syncResult.value.status == "true"
         } catch (e: Exception) {
-            Log.e(TAG, "Summary record saved, but bulk sync failed", e)
+            Log.e(TAG, "Summary record saved, but DynamoDB sync failed", e)
             false
         }
         // The reading is safe on the device either way; make sure it goes up once there is network.
@@ -183,36 +181,6 @@ class MLExecutionViewModel @Inject constructor(
         repository.tempDeleteAll(cons)
     }
 
-    private val _subdivision =
-        MutableLiveData<Resource<MrSubdivResponse>>()
-
-    val subdivision: LiveData<Resource<MrSubdivResponse>> =
-        _subdivision
-
-    fun getMrSubdiv(mrId: String) {
-
-        viewModelScope.launch {
-
-            _subdivision.postValue(Resource.Loading)
-
-            try {
-                val response =
-                    userRepository.getMrSubdiv(mrId)
-                _subdivision.postValue(response)
-
-            } catch (e: Exception) {
-
-                _subdivision.postValue(
-                    Resource.Failure(
-                        isNetworkError = false,
-                        errorCode = null,
-                        message = e.message,
-                        errorBody = null
-                    )
-                )
-            }
-        }
-    }
 
     fun getConsumerId(consumerNo: String) = userRepository.getConsumerId(consumerNo)
     fun updateMeterData(meterData: MeterData){
@@ -237,18 +205,6 @@ class MLExecutionViewModel @Inject constructor(
         }
     }
 
-    private val _pastStatusResponse: MutableLiveData<Resource<PastStatusResponse>> =
-        MutableLiveData()
-    val pastStatusResponse: LiveData<Resource<PastStatusResponse>>
-        get() = _pastStatusResponse
-
-    fun checkPastBillingStatus(consumerNo: PastStatusRequest){
-        viewModelScope.launch {
-            _pastStatusResponse.postValue(Resource.Loading)
-            _pastStatusResponse.postValue(userRepository.checkPastStatus(consumerNo))
-        }
-    }
-
     private val _spoofTriggeredResponse: MutableLiveData<Resource<TriggerResponse>> =
         MutableLiveData()
     val spoofTriggeredResponse: LiveData<Resource<TriggerResponse>>
@@ -261,18 +217,6 @@ class MLExecutionViewModel @Inject constructor(
         }
     }
 
-    private val _sectionDataResponse: MutableLiveData<Resource<List<SectionData>>> =
-        MutableLiveData()
-    val sectionDataResponse: LiveData<Resource<List<SectionData>>>
-        get() = _sectionDataResponse
-
-    fun getSectionData(){
-        viewModelScope.launch {
-            _sectionDataResponse.postValue(Resource.Loading)
-            _sectionDataResponse.postValue(userRepository.getSectionDataApi())
-
-        }
-    }
 
     fun insertMeterStatus(
         consumerNo: String,
@@ -284,76 +228,6 @@ class MLExecutionViewModel @Inject constructor(
         applicationScope.launch {
             repository.insertMeterStatus(
                 consumerNo, meterStatus, abnormalities, remark, image
-            )
-        }
-    }
-
-    fun insertReadingData(
-        consumerNo: String,
-        ocrKwhStatus: String,
-        kwhImage: String,
-        ocrKwhReading: String,
-        kwhManualReading: String,
-        ocrKwhException: String,
-        parameterException: String,
-        isObjectMeter: String,
-        mrSuccessRemark: String
-    ){
-        applicationScope.launch {
-            repository.insertReadingData(
-                consumerNo,
-                ocrKwhStatus,
-                kwhImage,
-                ocrKwhReading,
-                kwhManualReading,
-                ocrKwhException,
-                parameterException,
-                isObjectMeter,
-                mrSuccessRemark
-            )
-        }
-    }
-
-    fun insertMdData(
-        consumerNo: String,
-        ocrMdStatus: String,
-        mdImage: String,
-        ocrMdReading: String,
-        mdManualReading: String,
-        ocrMdException: String,
-        parameterException: String
-    ){
-        applicationScope.launch {
-            repository.insertMdData(
-                consumerNo,
-                ocrMdStatus,
-                mdImage,
-                ocrMdReading,
-                mdManualReading,
-                ocrMdException,
-                parameterException
-            )
-        }
-    }
-
-    fun insertPfData(
-        consumerNo: String,
-        ocrPfStatus: String,
-        pfImage: String,
-        ocrPfReading: String,
-        pfManualReading: String,
-        ocrPfException: String,
-        parameterException: String
-    ){
-        applicationScope.launch {
-            repository.insertPfData(
-                consumerNo,
-                ocrPfStatus,
-                pfImage,
-                ocrPfReading,
-                pfManualReading,
-                ocrPfException,
-                parameterException
             )
         }
     }

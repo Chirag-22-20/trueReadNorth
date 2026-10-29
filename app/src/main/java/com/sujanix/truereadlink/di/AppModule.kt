@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.sujanix.truereadlink.data.local.MeterDatabase
 import com.sujanix.truereadlink.data.local.dao.NotificationDao
+import com.sujanix.truereadlink.data.local.dao.OutboxDao
 import com.sujanix.truereadlink.data.remote.RemoteDataSource
 import com.sujanix.truereadlink.data.remote.UserApi
 import dagger.Module
@@ -81,4 +82,9 @@ object AppModule {
     ): NotificationDao {
         return appDatabase.notificationDao()
     }
+
+    /** The DynamoDB upload table (outbox_readings). */
+    @Provides
+    @Singleton
+    fun provideOutboxDao(appDatabase: MeterDatabase): OutboxDao = appDatabase.outboxDao()
 }

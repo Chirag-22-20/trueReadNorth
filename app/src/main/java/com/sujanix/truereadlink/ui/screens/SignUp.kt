@@ -1,5 +1,7 @@
 package com.sujanix.truereadlink.ui.screen
 
+import com.sujanix.truereadlink.ui.i18n.tr
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
@@ -28,10 +30,27 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.MenuAnchorType
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
+import com.sujanix.truereadlink.ui.theme.AccentRust
+import com.sujanix.truereadlink.ui.theme.AccentSoft
+import com.sujanix.truereadlink.ui.theme.Background
+import com.sujanix.truereadlink.ui.theme.Border
+import com.sujanix.truereadlink.ui.theme.Surface
+import com.sujanix.truereadlink.ui.theme.TextPrimary
+import com.sujanix.truereadlink.ui.theme.TextSecondary
+import com.sujanix.truereadlink.ui.signup.SectionSearch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -40,7 +59,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import android.util.Log
 import com.sujanix.truereadlink.data.remote.response.RegisterData
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,13 +73,11 @@ import androidx.navigation.NavController
 import com.sujanix.truereadlink.R
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.remote.Resource
-import com.sujanix.truereadlink.ui.theme.TrueReadLinkTheme
 import com.sujanix.truereadlink.ui.viewmodel.SignUpViewModel
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
-import java.util.Calendar
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SignUpScreen(
     navController: NavController,
@@ -70,7 +86,6 @@ fun SignUpScreen(
     var mrId by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
-    var otp by remember { mutableStateOf("") }
 
     var selectedSection by remember { mutableStateOf("") }
     var selectedSectionData by remember { mutableStateOf<SectionData?>(null) }
@@ -79,11 +94,13 @@ fun SignUpScreen(
     var isImageCaptured by remember { mutableStateOf(false) }
     var photoFile by remember { mutableStateOf<File?>(null) }
     val context = LocalContext.current
-    var showOtp by remember { mutableStateOf(false) }
     var isLoading by remember { mutableStateOf(false) }
     val signUpResponse by viewModel.signUpResponse.observeAsState()
     val sectionData by viewModel.sectionData.observeAsState(emptyList())
     var capturedBitmap by remember { mutableStateOf<Bitmap?>(null) }
+
+    // Section list comes from the section_data table (filled from Remote Config / section.json).
+    LaunchedEffect(Unit) { viewModel.getSectionData() }
 
     LaunchedEffect(signUpResponse) {
 
@@ -121,7 +138,7 @@ fun SignUpScreen(
 
                 Toast.makeText(
                     context,
-                    response.message ?: "Request failed",
+                    context.tr(response.message ?: "Request failed"),
                     Toast.LENGTH_LONG
                 ).show()
             }
@@ -187,7 +204,7 @@ fun SignUpScreen(
         } else {
             Toast.makeText(
                 context,
-                "Camera permission is required",
+                context.tr("Camera permission is required"),
                 Toast.LENGTH_SHORT
             ).show()
         }
@@ -218,7 +235,7 @@ fun SignUpScreen(
         val section = selectedSectionData
         if (section == null) {
             isLoading = false
-            Toast.makeText(context, "Please select section", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, context.tr("Please select section"), Toast.LENGTH_SHORT).show()
             return
         }
         viewModel.registerWithPhoto(file) { photoUrl ->
@@ -238,365 +255,289 @@ fun SignUpScreen(
             )
         }
     }
-    Box(
+
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = TextPrimary,
+        unfocusedBorderColor = Color(0xFFCFCBC1),
+        focusedContainerColor = Surface,
+        unfocusedContainerColor = Surface,
+        focusedLabelColor = TextPrimary,
+        cursorColor = AccentRust
+    )
+    val fieldShape = RoundedCornerShape(12.dp)
+
+    /** Validation and submit are the same checks, in the same order, as before. */
+    fun onRegister() {
+        when {
+            !isImageCaptured ->
+                Toast.makeText(context, context.tr("Please upload photo"), Toast.LENGTH_SHORT).show()
+            mrId.isBlank() ->
+                Toast.makeText(context, context.tr("Please enter MR ID"), Toast.LENGTH_SHORT).show()
+            name.isBlank() ->
+                Toast.makeText(context, context.tr("Please enter name"), Toast.LENGTH_SHORT).show()
+            phone.isBlank() ->
+                Toast.makeText(context, context.tr("Please enter phone number"), Toast.LENGTH_SHORT).show()
+            phone.length != 10 ->
+                Toast.makeText(context, context.tr("Please enter a valid phone number"), Toast.LENGTH_SHORT).show()
+            selectedSectionData == null ->
+                Toast.makeText(context, context.tr("Please select section"), Toast.LENGTH_SHORT).show()
+            else -> {
+                isLoading = true
+                photoFile?.let { file -> submit(file) } ?: run { isLoading = false }
+            }
+        }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.White)
+            .background(Background)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp)
     ) {
 
-        Column(
+        // Header
+        Row(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-
-            // Header
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-
-                IconButton(
-                    onClick = {
-                        navController.popBackStack()
-                    }
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ArrowBack,
-                        contentDescription = "Back"
-                    )
-                }
-
-                Text(
-                    text = "Create new account",
-                    modifier = Modifier.padding(start = 4.dp)
+            IconButton(onClick = { navController.popBackStack() }) {
+                Icon(
+                    imageVector = Icons.Default.ArrowBack,
+                    contentDescription = tr("Back"),
+                    tint = TextPrimary
                 )
             }
-
-            // Photo
-            Spacer(modifier = Modifier.height(34.dp))
-
-            if (!isImageCaptured) {
-
-                Card(
-                    modifier = Modifier
-                        .size(100.dp)
-                        .clip(CircleShape)
-                        .clickable {
-                            openCamera()
-                        },
-                    shape = CircleShape
-                ) {
-
-                    Column(
-                        modifier = Modifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-
-                        Icon(
-                            painter = painterResource(id = R.drawable.add_photo),
-                            contentDescription = "Upload photo",
-                            modifier = Modifier.size(32.dp)
-                        )
-
-                        Text(
-                            text = "Upload photo"
-                        )
-                    }
-                }
-
-            } else {
-
-                Box(
-                    modifier = Modifier.size(110.dp)
-                ) {
-
-                    capturedBitmap?.let { bitmap ->
-
-                        androidx.compose.foundation.Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "Captured photo",
-                            modifier = Modifier
-                                .size(110.dp)
-                                .clip(RoundedCornerShape(12.dp)),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                        )
-                    }
-
-                    IconButton(
-                        onClick = {
-                            openCamera()
-                        },
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .size(30.dp)
-                            .background(
-                                Color(0xFFB75F29),
-                                CircleShape
-                            )
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Edit,
-                            contentDescription = "Edit photo",
-                            tint = Color.White
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // MR ID
-            OutlinedTextField(
-                value = mrId,
-                onValueChange = {
-                    mrId = it.uppercase()
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = {
-                    Text("MR ID")
-                },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Text
-                )
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Name
-            OutlinedTextField(
-                value = name,
-                onValueChange = {
-                    name = it
-                },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                label = {
-                    Text("Name")
-                }
-            )
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Section
-            Box(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-
-                OutlinedTextField(
-                    value = selectedSection,
-                    onValueChange = {},
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            sectionExpanded = true
-                        },
-                    readOnly = true,
-                    singleLine = true,
-                    label = {
-                        Text("Section")
-                    }
-                )
-
-                DropdownMenu(
-                    expanded = sectionExpanded,
-                    onDismissRequest = {
-                        sectionExpanded = false
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-
-                    sections.forEach { section ->
-
-                        DropdownMenuItem(
-                            text = {
-                                Text("${section.sectionName} ${section.sectionCode}")
-                            },
-                            onClick = {
-                                selectedSection = "${section.sectionName} ${section.sectionCode}"
-                                selectedSectionData = section
-                                sectionExpanded = false
-                            }
-                        )
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(24.dp))
-
-            // Phone
-            if (!showOtp) {
-
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = {
-                        if (it.length <= 10) {
-                            phone = it.filter { char -> char.isDigit() }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = {
-                        Text("Phone number")
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Phone
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-            } else {
-
-                // OTP
-                OutlinedTextField(
-                    value = otp,
-                    onValueChange = {
-                        if (it.length <= 6) {
-                            otp = it.filter { char -> char.isDigit() }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = {
-                        Text("OTP")
-                    },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number
-                    )
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
-            }
-
-            // Register / Verify OTP
-            Box(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-
-                Button(
-                    onClick = {
-                        when {
-                            !isImageCaptured -> {
-                                Toast.makeText(
-                                    context,
-                                    "Please upload photo",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-
-                            mrId.isBlank() -> {
-                                Toast.makeText(
-                                    context,
-                                    "Please enter MR ID",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-
-                            name.isBlank() -> {
-                                Toast.makeText(
-                                    context,
-                                    "Please enter name",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-
-                            phone.isBlank() -> {
-                                Toast.makeText(
-                                    context,
-                                    "Please enter phone number",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-
-                            phone.length != 10 -> {
-                                Toast.makeText(
-                                    context,
-                                    "Please enter a valid phone number",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-
-                            selectedSectionData == null -> {
-                                Toast.makeText(
-                                    context,
-                                    "Please select section",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
-
-                            else -> {
-                                isLoading = true
-                                photoFile?.let { file ->
-                                    submit(file)
-                                } ?: run { isLoading = false }
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    shape = RoundedCornerShape(10.dp),
-                    enabled = !isLoading
-                ) {
-
-                    if (isLoading) {
-
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
-                            color = Color.White,
-                            strokeWidth = 2.dp
-                        )
-
-                    } else {
-
-                        Text(
-                            text = if (showOtp) {
-                                "Verify OTP"
-                            } else {
-                                "Register"
-                            }
-                        )
-                    }
-                }
-            }
-
-            // Login
-            Row(
-                modifier = Modifier
-                    .padding(top = 20.dp)
-                    .clickable {
-                        navController.popBackStack()
-                    },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-
-                Text(
-                    text = "Already a user? "
-                )
-
-                Text(
-                    text = "Login",
-                    color = Color(0xFFDA422D)
-                )
-            }
-
-            Spacer(
-                modifier = Modifier.height(40.dp)
+            Text(
+                text = tr("Create account"),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary
             )
         }
 
+        Spacer(modifier = Modifier.height(12.dp))
+
+        // Photo card
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Surface, RoundedCornerShape(16.dp))
+                .border(1.dp, Border, RoundedCornerShape(16.dp))
+                .clickable { openCamera() }
+                .padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(modifier = Modifier.size(76.dp)) {
+                val bitmap = capturedBitmap
+                if (isImageCaptured && bitmap != null) {
+                    androidx.compose.foundation.Image(
+                        bitmap = bitmap.asImageBitmap(),
+                        contentDescription = tr("Captured photo"),
+                        modifier = Modifier
+                            .size(72.dp)
+                            .clip(CircleShape),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(72.dp)
+                            .background(AccentSoft, CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.add_photo),
+                            contentDescription = null,
+                            tint = AccentRust,
+                            modifier = Modifier.size(30.dp)
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .size(30.dp)
+                        .background(Surface, CircleShape)
+                        .padding(3.dp)
+                        .background(AccentRust, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Edit,
+                        contentDescription = if (isImageCaptured) tr("Retake photo") else tr("Take photo"),
+                        tint = Color.White,
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(16.dp))
+            Column {
+                Text(
+                    text = if (isImageCaptured) tr("Photo added") else tr("Your photo"),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextPrimary
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = if (isImageCaptured) tr("Tap to retake") else tr("Tap to take a photo. Face clearly visible."),
+                    fontSize = 13.sp,
+                    color = TextSecondary
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        // MR ID
+        OutlinedTextField(
+            value = mrId,
+            onValueChange = { mrId = it.uppercase() },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(tr("Meter Reader ID")) },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
+            shape = fieldShape,
+            colors = fieldColors
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Name
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(tr("Full name")) },
+            shape = fieldShape,
+            colors = fieldColors
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Section: same as the old fragment, type to search "<name> <code>", pick one from the list.
+        val matches = SectionSearch.filter(sections, selectedSection)
+        val sectionNotPicked = selectedSection.isNotBlank() && selectedSectionData == null && !sectionExpanded
+        ExposedDropdownMenuBox(
+            expanded = sectionExpanded,
+            onExpandedChange = { open ->
+                sectionExpanded = open
+                // The list may still be filling on first launch; read it again when opened empty.
+                if (open && sections.isEmpty()) viewModel.getSectionData()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            OutlinedTextField(
+                value = selectedSection,
+                onValueChange = { typed ->
+                    selectedSection = typed.uppercase()
+                    selectedSectionData = null
+                    sectionExpanded = true
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .menuAnchor(MenuAnchorType.PrimaryEditable, true),
+                singleLine = true,
+                label = { Text(tr("Section")) },
+                placeholder = { Text(tr("Type to search")) },
+                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = sectionExpanded) },
+                isError = sectionNotPicked,
+                supportingText = if (sectionNotPicked) {
+                    { Text(tr("Pick your section from the list")) }
+                } else null,
+                shape = fieldShape,
+                colors = fieldColors
+            )
+
+            ExposedDropdownMenu(
+                expanded = sectionExpanded && matches.isNotEmpty(),
+                onDismissRequest = { sectionExpanded = false }
+            ) {
+                matches.forEach { section ->
+                    DropdownMenuItem(
+                        text = { Text(SectionSearch.label(section)) },
+                        onClick = {
+                            selectedSection = SectionSearch.label(section)
+                            selectedSectionData = section
+                            sectionExpanded = false
+                        },
+                        contentPadding = ExposedDropdownMenuDefaults.ItemContentPadding
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        // Phone
+        OutlinedTextField(
+            value = phone,
+            onValueChange = {
+                if (it.length <= 10) {
+                    phone = it.filter { char -> char.isDigit() }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            label = { Text(tr("Phone number")) },
+            prefix = { Text("+91 ") },
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            shape = fieldShape,
+            colors = fieldColors
+        )
+
+        Spacer(modifier = Modifier.height(28.dp))
+
+        // Register
+        Button(
+            onClick = { onRegister() },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp),
+            shape = RoundedCornerShape(14.dp),
+            enabled = !isLoading,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = AccentRust,
+                contentColor = Color.White
+            )
+        ) {
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = Color.White,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Text(text = tr("Register"), fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // Login
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(text = tr("Already registered?"), fontSize = 14.sp, color = TextSecondary)
+            TextButton(onClick = { navController.popBackStack() }) {
+                Text(text = tr("Login"), fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AccentRust)
+            }
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+
         // Version
         Text(
-            text = "${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} (SB-FG)",
+            text = "v${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} (SB-FG)",
+            fontSize = 12.sp,
+            color = TextSecondary,
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.CenterHorizontally)
                 .padding(bottom = 24.dp)
         )
     }

@@ -1,7 +1,7 @@
 package com.sujanix.trueread.engine
 
 import android.content.Context
-import android.util.Log
+import com.sujanix.trueread.engine.utils.AppLog as Log
 import com.google.firebase.remoteconfig.ConfigUpdate
 import com.google.firebase.remoteconfig.ConfigUpdateListener
 import com.google.firebase.remoteconfig.ConfigUpdateListenerRegistration

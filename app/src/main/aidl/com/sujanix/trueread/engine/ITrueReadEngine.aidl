@@ -16,4 +16,7 @@ interface ITrueReadEngine {
 
     /** JSON: engine state + installed version of each model. Added in Engine versionCode 3. */
     String getModelStatus();
+
+    /** processReadingV2 + a 6th field: local or api (successful readings only). Added in Engine versionCode 4. */
+    String processReadingV3(String imagePath);
 }

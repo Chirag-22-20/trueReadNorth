@@ -9,8 +9,10 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.sujanix.truereadlink.data.local.dao.MeterDao
 import com.sujanix.truereadlink.data.local.dao.NotificationDao
+import com.sujanix.truereadlink.data.local.dao.OutboxDao
 import com.sujanix.truereadlink.data.local.entity.Meter
 import com.sujanix.truereadlink.data.local.entity.Notification
+import com.sujanix.truereadlink.data.local.entity.OutboxReading
 import com.sujanix.truereadlink.data.local.entity.SectionData
 import com.sujanix.truereadlink.data.model.MeterData
 
@@ -19,14 +21,19 @@ import com.sujanix.truereadlink.data.model.MeterData
         MeterData::class,
         Meter::class,
         Notification::class,
-        SectionData::class
+        SectionData::class,
+        OutboxReading::class
     ],
-    version = 12,
+    version = 14,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 7, to = 8),
         AutoMigration(from = 8, to = 9),
-        AutoMigration(from = 11, to = 12)
+        AutoMigration(from = 11, to = 12),
+        // 13 only adds outbox_readings (DynamoDB upload); no existing table changes.
+        AutoMigration(from = 12, to = 13),
+        // 14 only adds kwh/md/pf_parameter_type to meter_table (default ''); existing rows kept.
+        AutoMigration(from = 13, to = 14)
     ]
 )
 abstract class MeterDatabase : RoomDatabase() {
@@ -34,6 +41,8 @@ abstract class MeterDatabase : RoomDatabase() {
     abstract fun meterDao(): MeterDao
 
     abstract fun notificationDao(): NotificationDao
+
+    abstract fun outboxDao(): OutboxDao
 
     companion object {
 
@@ -62,30 +71,24 @@ abstract class MeterDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Adds the kVAh / KVA columns. The first production build (v10) already had them, so a
+         * column is added only when it is missing; otherwise that upgrade stopped with
+         * "duplicate column name: manualKvah" and the app could not open its database.
+         */
         internal val MIGRATION_10_11 = object : Migration(10, 11) {
 
             override fun migrate(database: SupportSQLiteDatabase) {
-
-                database.execSQL(
-                    """
-                    ALTER TABLE meter_table
-                    ADD COLUMN manualKvah TEXT NOT NULL DEFAULT ''
-                    """.trimIndent()
-                )
-
-                database.execSQL(
-                    """
-                    ALTER TABLE meter_table
-                    ADD COLUMN calculatedKva TEXT NOT NULL DEFAULT ''
-                    """.trimIndent()
-                )
-
-                database.execSQL(
-                    """
-                    ALTER TABLE meter_table
-                    ADD COLUMN calculatedKvah TEXT NOT NULL DEFAULT ''
-                    """.trimIndent()
-                )
+                val existing = mutableSetOf<String>()
+                database.query("PRAGMA table_info(`meter_table`)").use { c ->
+                    val name = c.getColumnIndex("name")
+                    while (c.moveToNext()) existing += c.getString(name)
+                }
+                for (column in listOf("manualKvah", "calculatedKva", "calculatedKvah")) {
+                    if (column !in existing) {
+                        database.execSQL("ALTER TABLE meter_table ADD COLUMN $column TEXT NOT NULL DEFAULT ''")
+                    }
+                }
             }
         }
 

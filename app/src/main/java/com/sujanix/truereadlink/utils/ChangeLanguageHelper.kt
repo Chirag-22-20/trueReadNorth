@@ -2,52 +2,67 @@ package com.sujanix.truereadlink.utils
 
 import android.app.Activity
 import android.content.Context
-import android.content.res.Configuration
 import androidx.appcompat.app.AlertDialog
-import androidx.appcompat.app.AppCompatActivity
-import androidx.core.app.ActivityCompat.recreate
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
 import com.sujanix.truereadlink.R
-import java.util.Locale
 
+/**
+ * English / Hindi picker (Login screen and Dashboard menu).
+ *
+ * Uses AppCompat per-app languages: the whole app switches at once (all screens, dialogs and
+ * toasts), and the choice is kept after a restart (Android 12 and older through AppCompat's
+ * autoStoreLocales, Android 13+ by the system). The old updateConfiguration() call only reached
+ * the current screen and ran after it was already drawn, so most text never changed.
+ */
 class ChangeLanguageHelper(
     val context: Activity
 ) {
 
-    fun changeLanguage(){
-        val languages = arrayOf("English", "Hindi")
-        val language = getLocaleLanguage()
-        val position = if(language == "hi") 1; else 0
-        val alertDialog = AlertDialog.Builder(context)
+    fun changeLanguage() {
+        val languages = arrayOf("English", "हिंदी")
+        val position = if (AppLanguage.current(context) == AppLanguage.HINDI) 1 else 0
+        AlertDialog.Builder(context)
             .setTitle(context.getString(R.string.select_language))
             .setSingleChoiceItems(languages, position) { dialog, index ->
-                when(index){
-                    0 -> { setLocale("en"); context.recreate() }
-                    1 -> { setLocale("hi"); context.recreate() }
-                }
-            }.create()
-        alertDialog.show()
+                dialog.dismiss()
+                AppLanguage.set(context, if (index == 1) AppLanguage.HINDI else AppLanguage.ENGLISH)
+            }
+            .create()
+            .show()
     }
 
-    private fun setLocale(language: String) {
-        val locale = Locale(language)
-        Locale.setDefault(locale)
+    /** Readers who picked Hindi in an older build keep it after updating. */
+    fun loadLocale() = AppLanguage.restoreOldChoice(context)
+}
 
-        val configuration = Configuration()
-        configuration.locale = locale
-        context.resources.updateConfiguration(configuration, context.resources.displayMetrics)
+object AppLanguage {
+    const val ENGLISH = "en"
+    const val HINDI = "hi"
 
-        val editor = context.getSharedPreferences("Settings", AppCompatActivity.MODE_PRIVATE).edit()
-        editor.putString("appLanguage", language)
-        editor.apply()
+    // Where builds before 7.2.14 kept the choice.
+    private const val PREFS = "Settings"
+    private const val KEY = "appLanguage"
+
+    fun current(context: Context): String {
+        val tags = AppCompatDelegate.getApplicationLocales().toLanguageTags()
+        if (tags.isNotBlank()) return if (tags.startsWith(HINDI)) HINDI else ENGLISH
+        return if (saved(context) == HINDI) HINDI else ENGLISH
     }
 
-    fun loadLocale() {
-        val language = getLocaleLanguage() ?: "en"
-        setLocale(language)
+    /** Switches the whole app; open screens are recreated by AppCompat. */
+    fun set(context: Context, language: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY, language).apply()
+        AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(language))
     }
 
-    private fun getLocaleLanguage(): String? {
-        val sharedPreferences = context.getSharedPreferences("Settings", AppCompatActivity.MODE_PRIVATE)
-        return sharedPreferences.getString("appLanguage", "")
+    fun restoreOldChoice(context: Context) {
+        if (!AppCompatDelegate.getApplicationLocales().isEmpty) return
+        if (saved(context) == HINDI) {
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(HINDI))
+        }
     }
+
+    private fun saved(context: Context): String? =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY, null)
 }
