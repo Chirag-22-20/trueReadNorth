@@ -7,6 +7,8 @@ import com.sujanix.truereadlink.data.model.StatusUiState
 import com.sujanix.truereadlink.session.ConsumerSession
 import com.sujanix.truereadlink.session.PreviousStatusLookup
 import com.sujanix.truereadlink.session.PreviousStatusRules
+import com.sujanix.truereadlink.session.LocalPreviousStatusLookup.Companion.TAG as PREV_STATUS_TAG
+import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,8 +33,16 @@ class StatusViewModel @Inject constructor(
      */
     fun loadPreviousStatus(consumerNo: String) {
         viewModelScope.launch {
-            val latest = runCatching { previousStatusLookup.latestKwhStatus(consumerNo) }.getOrNull()
-            setPreviousStatus(consumerNo, PreviousStatusRules.resolve(latest))
+            Log.i(PREV_STATUS_TAG, "consumer=$consumerNo lookup started")
+            val lookup = runCatching { previousStatusLookup.latestKwhStatus(consumerNo) }
+            lookup.exceptionOrNull()?.let { Log.w(PREV_STATUS_TAG, "lookup error: ${it.javaClass.simpleName} -> Failed") }
+            val latest = lookup.getOrNull()
+            val resolved = PreviousStatusRules.resolve(latest)
+            Log.i(
+                PREV_STATUS_TAG,
+                "consumer=$consumerNo RESULT=$resolved (found='${latest ?: "nothing"}'; Passed stays Passed, anything else = Failed)"
+            )
+            setPreviousStatus(consumerNo, resolved)
         }
     }
 

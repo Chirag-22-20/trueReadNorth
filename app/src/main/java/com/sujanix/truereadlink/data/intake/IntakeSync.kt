@@ -82,7 +82,22 @@ class IntakeSync @Inject constructor(
         }.onFailure { Log.e(TAG, "Could not save the Submit snapshot for ${data.consumerAcNo}", it) }
     }
 
+    /** Logs the result of every send under DYNAMO_RESULT (debug builds); the send itself is unchanged. */
     suspend fun send(data: MeterData): Outcome {
+        Log.i(RESULT_TAG, "consumer=${data.consumerAcNo} upload started")
+        val outcome = sendOnce(data)
+        val line = when (outcome) {
+            Outcome.Sent -> "SUCCESS -> ${DynamoWriter.INTAKE_TABLE_SOUTH}"
+            is Outcome.FailedReported -> "FAILED -> ${DynamoWriter.FAILED_TABLE_SOUTH} error=${outcome.errorCode} field=${outcome.field}"
+            is Outcome.Retry -> "NOT SENT, kept on phone, will retry (${outcome.reason})"
+            is Outcome.AuthProblem -> "NOT SENT, kept on phone: AWS keys refused (${outcome.reason})"
+            is Outcome.NotReported -> "NOT SENT, kept on phone: neither table accepted it (${outcome.reason})"
+        }
+        Log.i(RESULT_TAG, "consumer=${data.consumerAcNo} RESULT=$line")
+        return outcome
+    }
+
+    private suspend fun sendOnce(data: MeterData): Outcome {
         val now = System.currentTimeMillis()
         val recordId = runCatching { builder.recordIdFor(data) }.getOrDefault(data.consumerAcNo)
         val existing = runCatching { outboxDao.get(recordId) }.getOrNull()
@@ -110,6 +125,12 @@ class IntakeSync @Inject constructor(
         val errors = check.errors + listOfNotNull(validator.checkSouthOnly(record))
         if (check.warnings.isNotEmpty()) {
             Log.i(TAG, "record=$recordId warnings: ${check.warnings.joinToString { it.field }}")
+        }
+        if (errors.isEmpty()) {
+            Log.i(RESULT_TAG, "record=$recordId validation PASSED")
+        } else {
+            Log.i(RESULT_TAG, "record=$recordId validation FAILED (${errors.size} error(s)):")
+            errors.forEach { Log.i(RESULT_TAG, "  ${it.code} field=${it.field}: ${it.message}") }
         }
         if (errors.isNotEmpty()) {
             Log.w(TAG, "record=$recordId breaks the contract: ${errors.joinToString { "${it.code}:${it.field}" }}")
@@ -219,6 +240,8 @@ class IntakeSync @Inject constructor(
 
     private companion object {
         const val TAG = "IntakeSync"
+        /** `adb logcat -s DYNAMO_RESULT`: validation and where each reading went. */
+        const val RESULT_TAG = "DYNAMO_RESULT"
         const val ITEM_LIMIT = 390_000
     }
 }

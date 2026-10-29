@@ -42,22 +42,40 @@ open class ConsumerOcrStatusReader @Inject constructor() {
     /** "Passed" / "Failed" from the table, or null when the consumer is not there or the call fails. */
     open suspend fun kwhStatus(consumerNo: String, discom: String = DISCOM_SOUTH): String? = withContext(Dispatchers.IO) {
         val id = consumerNo.trim()
-        if (id.isEmpty() || !isConfigured) return@withContext null
+        if (id.isEmpty()) {
+            Log.i(PREV_TAG, "DynamoDB skipped: consumer number is empty")
+            return@withContext null
+        }
+        if (!isConfigured) {
+            Log.w(PREV_TAG, "DynamoDB skipped: AWS keys not set in this build")
+            return@withContext null
+        }
         try {
+            Log.i(PREV_TAG, "DynamoDB GetItem $TABLE discom=$discom consumer_id=$id")
             val item = client.getItem(
                 GetItemRequest()
                     .withTableName(TABLE)
                     .withKey(mapOf("discom" to AttributeValue().withS(discom), "consumer_id" to AttributeValue().withS(id)))
             ).item
+            if (item.isNullOrEmpty()) {
+                Log.i(PREV_TAG, "DynamoDB: no row for consumer_id=$id")
+            } else {
+                val raw = item["reading_ocr_status"]?.let { it.n ?: it.s }
+                Log.i(PREV_TAG, "DynamoDB: row found, reading_ocr_status='${raw ?: "missing"}' (1 = Passed, 0 = Failed)")
+            }
             statusFrom(item).also { Log.i(TAG, "ConsumerOCRStatus ${if (it == null) "not found" else it}") }
         } catch (e: Exception) {
+            // Offline or timeout (5 s) ends up here.
             Log.w(TAG, "ConsumerOCRStatus lookup failed: ${e.javaClass.simpleName}")
+            Log.w(PREV_TAG, "DynamoDB call failed (${e.javaClass.simpleName}), e.g. no internet or timeout")
             null
         }
     }
 
     companion object {
         private const val TAG = "ConsumerOcrStatus"
+        /** Same tag as the previous-status lookup, so `adb logcat -s PREV_STATUS` shows the whole flow. */
+        private const val PREV_TAG = "PREV_STATUS"
         const val TABLE = "ConsumerOCRStatus"
         const val DISCOM_SOUTH = "SBPDCL"
 

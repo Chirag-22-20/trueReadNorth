@@ -2,6 +2,7 @@ package com.sujanix.truereadlink.session
 
 import com.sujanix.truereadlink.data.intake.ConsumerOcrStatusReader
 import com.sujanix.truereadlink.data.local.dao.MeterDao
+import com.sujanix.truereadlink.utils.AppLog as Log
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -32,8 +33,23 @@ class LocalPreviousStatusLookup @Inject constructor(
     private val meterDao: MeterDao,
     private val remote: ConsumerOcrStatusReader
 ) : PreviousStatusLookup {
-    override suspend fun latestKwhStatus(consumerNo: String): String? =
-        meterDao.latestKwhStatus(consumerNo) ?: remote.kwhStatus(consumerNo)
+    override suspend fun latestKwhStatus(consumerNo: String): String? {
+        // Logs only (tag PREV_STATUS, debug builds): same order and result as before.
+        val local = meterDao.latestKwhStatus(consumerNo)
+        if (local != null) {
+            Log.i(TAG, "consumer=$consumerNo step1 phone meter_table: FOUND ocr_kwh_status='$local'")
+            return local
+        }
+        Log.i(TAG, "consumer=$consumerNo step1 phone meter_table: NOT FOUND -> step2 DynamoDB $TABLE_NAME")
+        val fromDynamo = remote.kwhStatus(consumerNo)
+        Log.i(TAG, "consumer=$consumerNo step2 DynamoDB: ${fromDynamo?.let { "FOUND '$it'" } ?: "NOT FOUND / no answer"}")
+        return fromDynamo
+    }
+
+    companion object {
+        const val TAG = "PREV_STATUS"
+        private const val TABLE_NAME = ConsumerOcrStatusReader.TABLE
+    }
 }
 
 @Module
