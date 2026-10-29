@@ -3,6 +3,8 @@ package com.sujanix.truereadlink.data.local
 import android.app.Application
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.amazonaws.services.dynamodbv2.model.AttributeValue
+import com.sujanix.truereadlink.data.intake.ConsumerOcrStatusReader
 import com.sujanix.truereadlink.data.model.MeterData
 import com.sujanix.truereadlink.session.LocalPreviousStatusLookup
 import com.sujanix.truereadlink.session.PreviousStatusRules
@@ -23,7 +25,47 @@ class PreviousStatusTest {
     private val db = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), MeterDatabase::class.java)
         .allowMainThreadQueries().build()
     private val dao = db.meterDao()
-    private val lookup = LocalPreviousStatusLookup(dao)
+    /** ConsumerOCRStatus stand-in: consumer -> what DynamoDB would answer (absent = not in the table). */
+    private val dynamo = mutableMapOf<String, String>()
+    private val remote = object : ConsumerOcrStatusReader() {
+        override suspend fun kwhStatus(consumerNo: String, discom: String): String? = dynamo[consumerNo]
+    }
+    private val lookup = LocalPreviousStatusLookup(dao, remote)
+
+    @Test
+    fun notOnThisPhoneButInDynamoUsesDynamo() {
+        dynamo["0401573075"] = "Passed"
+        assertEquals("Passed", resolved("0401573075"))
+        dynamo["10120000010"] = "Failed"
+        assertEquals("Failed", resolved("10120000010"))
+    }
+
+    @Test
+    fun thisPhonesReadingWinsOverDynamo() = runBlocking {
+        save("12523", readAt = 1_762_600_000_000, kwhStatus = "Failed")
+        dynamo["12523"] = "Passed"
+        assertEquals("Failed", resolved("12523"))
+    }
+
+    @Test
+    fun inNeitherIsFailed() {
+        assertEquals("Failed", resolved("999"))
+    }
+
+    @Test
+    fun dynamoItemIsReadAsPassedOrFailed() {
+        fun item(n: String? = null, s: String? = null) = mapOf("reading_ocr_status" to AttributeValue().apply {
+            if (n != null) withN(n)
+            if (s != null) withS(s)
+        })
+        assertEquals("Passed", ConsumerOcrStatusReader.statusFrom(item(n = "1")))
+        assertEquals("Failed", ConsumerOcrStatusReader.statusFrom(item(n = "0")))
+        assertEquals("Passed", ConsumerOcrStatusReader.statusFrom(item(s = "1")))
+        assertEquals("Failed", ConsumerOcrStatusReader.statusFrom(item(s = "0")))
+        assertNull(ConsumerOcrStatusReader.statusFrom(item(s = "x")))
+        assertNull(ConsumerOcrStatusReader.statusFrom(emptyMap()))
+        assertNull(ConsumerOcrStatusReader.statusFrom(null))
+    }
 
     @After fun close() = db.close()
 
