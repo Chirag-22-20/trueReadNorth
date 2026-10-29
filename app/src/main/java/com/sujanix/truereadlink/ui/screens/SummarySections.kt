@@ -481,9 +481,10 @@ internal fun ColumnScope.SummaryReadingsDetails(
             isOcr = isOcrReading(kvahReading, kvahManualReading),
             sourceLabel = if (kvahIsCalculated) tr("Calculated") else null,
 
+            // Was "pf" (copy of the PF card), so the kVAh pencil opened the PF screen.
             onEdit = {
                 onEdit(
-                    "pf"
+                    "kvah"
                 )
             }
         )
