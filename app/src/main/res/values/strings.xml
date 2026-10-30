@@ -87,6 +87,8 @@
     <string name="t_export_data">Export Data</string>
     <string name="t_please_turn_on_location_to_continue">Please turn ON location to continue</string>
     <string name="t_please_capture_kwh_first">Please capture kWh first</string>
+    <string name="t_sync_pending_data">Sync pending data</string>
+    <string name="t_n_readings_sync_before_billing">%1$d readings are waiting to sync. Please sync your data from the TrueRead dashboard before billing.</string>
     <string name="t_please_capture_meter_image">Please capture meter image</string>
     <string name="t_please_select_abnormality">Please select abnormality</string>
     <string name="t_meter_status">Meter Status:</string>
