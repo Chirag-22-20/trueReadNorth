@@ -2,6 +2,12 @@ package com.sujanix.truereadlink.ui.activity
 
 import com.sujanix.truereadlink.ui.i18n.tr
 
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
@@ -21,12 +27,12 @@ import org.json.JSONObject
  *  2. the subdivision's version policy from `new_sb_fg_version` (rule in AppUpdatePolicy); an
  *     older install gets the "Update Required" dialog that cannot be dismissed.
  *
- * When it is decided (changed 30 Oct 2026, the rule is unchanged):
- *  - at once from the values saved by the last fetch, so the dialog shows with the first screen
- *    instead of after a network fetch (10-20 s on a weak connection), and also with no internet;
- *  - again when the background fetch returns: the dialog appears if the new values require an
- *    update, and closes if they no longer do. A failed fetch keeps the saved decision (it used
- *    to stop the check, so an outdated app could bill offline with no dialog).
+ * Flow (decided 30 Oct 2026; the update rule is unchanged):
+ *  1. "Checking for app updates…" with a progress bar (cannot be dismissed) while the latest
+ *     values are fetched from Firebase, on every launch (TEMPORARY, see [FETCH_INTERVAL_SECONDS]).
+ *  2. Fetched: decided from the fetched values (Update Required, or carry on).
+ *  3. Fetch failed or took over [FETCH_TIMEOUT_SECONDS]: "Unable to get the latest version" and
+ *     billing continues; the next launch checks again. A late answer is still applied.
  *
  * [onRemoteValues] receives the config for the other values each activity reads
  * (server_active, data_batch_size, mr_ids).
@@ -42,23 +48,17 @@ internal class ForceUpdateChecker(
     private var settingsApplied = false
     private var isForcedUpdateDialogShowing = false
     private var forcedUpdateDialog: AlertDialog? = null
+    private var checkingDialog: AlertDialog? = null
     private lateinit var downloadHelper: DownloadHelper
+    private val handler = Handler(Looper.getMainLooper())
 
     private val remoteConfig: FirebaseRemoteConfig get() = FirebaseRemoteConfig.getInstance()
 
-    /** Reader -> subdivision -> forced-update decision: saved values now, fresh values when fetched. */
-    fun checkForReader(mrId: String?) {
-        applySettingsOnce()
-        decideForReader(mrId, source = "saved")
-        fetchThen { decideForReader(mrId, source = "fresh") }
-    }
+    /** Reader -> subdivision -> forced-update decision, from the values fetched now. */
+    fun checkForReader(mrId: String?) = checkWithProgress { decideForReader(mrId, source = "fetched") }
 
-    /** Forced-update decision for a known [subDiv]: saved values now, fresh values when fetched. */
-    fun checkSubdivision(subDiv: String) {
-        applySettingsOnce()
-        decideForSubdivision(subDiv, source = "saved")
-        fetchThen { decideForSubdivision(subDiv, source = "fresh") }
-    }
+    /** Forced-update decision for a known [subDiv], from the values fetched now. */
+    fun checkSubdivision(subDiv: String) = checkWithProgress { decideForSubdivision(subDiv, source = "fetched") }
 
     private fun applySettingsOnce() {
         if (settingsApplied) return
@@ -66,28 +66,85 @@ internal class ForceUpdateChecker(
         remoteConfig.setConfigSettingsAsync(
             FirebaseRemoteConfigSettings.Builder()
                 .setMinimumFetchIntervalInSeconds(FETCH_INTERVAL_SECONDS)
+                .setFetchTimeoutInSeconds(FETCH_TIMEOUT_SECONDS)
                 .build()
         )
         remoteConfig.setDefaultsAsync(mapOf("new_sb_fg_version" to DEFAULT_POLICY))
     }
 
-    /** One background fetch at a time; [then] runs on success with the newly activated values. */
-    private fun fetchThen(then: () -> Unit) {
-        if (isFetchRunning) return
+    /** Progress while fetching; [decide] runs with the fetched values. One fetch at a time. */
+    private fun checkWithProgress(decide: () -> Unit) {
+        if (isFetchRunning || activity.isFinishing || activity.isDestroyed) return
+        applySettingsOnce()
         isFetchRunning = true
-        // The interval is passed with the fetch (the settings above apply asynchronously, so a
-        // fetch right after them could still use the interval saved on the phone).
+        var answered = false
+        showChecking()
+        val timeout = Runnable {
+            if (answered) return@Runnable
+            answered = true
+            Log.e("UPDATE", "No answer from Firebase in ${FETCH_TIMEOUT_SECONDS}s; billing continues")
+            hideChecking()
+            showUnableToCheck()
+        }
+        handler.postDelayed(timeout, FETCH_TIMEOUT_SECONDS * 1000)
+        Log.d("UPDATE", "Fetching the latest version from Firebase")
+        // The interval is passed with the fetch (the settings above apply asynchronously).
+        // Not tied to the activity's lifecycle: a result after onStop must still clear isFetchRunning.
         remoteConfig.fetch(FETCH_INTERVAL_SECONDS)
             .onSuccessTask { remoteConfig.activate() }
-            .addOnCompleteListener(activity) { task ->
+            .addOnCompleteListener { task ->
                 isFetchRunning = false
+                handler.removeCallbacks(timeout)
+                val late = answered
+                answered = true
                 if (activity.isFinishing || activity.isDestroyed) return@addOnCompleteListener
+                hideChecking()
                 if (!task.isSuccessful) {
-                    Log.e("UPDATE", "Remote Config fetch failed; keeping the decision from saved values", task.exception)
+                    Log.e("UPDATE", "Remote Config fetch failed; billing continues", task.exception)
+                    if (!late) showUnableToCheck()
                     return@addOnCompleteListener
                 }
-                then()
+                if (late) Log.i("UPDATE", "Firebase answered after the timeout; applying it now")
+                decide()
             }
+    }
+
+    private fun showChecking() {
+        if (checkingDialog?.isShowing == true) return
+        val pad = (20 * activity.resources.displayMetrics.density).toInt()
+        val row = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad, pad, pad, pad)
+            addView(ProgressBar(activity))
+            addView(TextView(activity).apply {
+                text = activity.tr("Checking for app updates…")
+                textSize = 16f
+                setPadding(pad, 0, 0, 0)
+            })
+        }
+        checkingDialog = AlertDialog.Builder(activity)
+            .setView(row)
+            .setCancelable(false)
+            .create()
+            .also {
+                it.setCanceledOnTouchOutside(false)
+                it.show()
+            }
+    }
+
+    private fun hideChecking() {
+        runCatching { checkingDialog?.dismiss() }
+        checkingDialog = null
+    }
+
+    private fun showUnableToCheck() {
+        if (activity.isFinishing || activity.isDestroyed) return
+        Toast.makeText(
+            activity,
+            activity.tr("Unable to get the latest version. You can continue billing."),
+            Toast.LENGTH_LONG
+        ).show()
     }
 
     private fun decideForReader(mrId: String?, source: String) {
@@ -254,9 +311,12 @@ internal class ForceUpdateChecker(
          * TEMPORARY (30 Oct 2026, asked "make it instant for now"): fetch new Remote Config values
          * on every launch so a Firebase change applies on the next open. Was 3600 (1 hour).
          * To be revisited (real-time updates or a longer interval). If Firebase throttles the
-         * fetches, the saved values are used, as when offline.
+         * fetches, the fetch fails: "Unable to get the latest version" and billing continues.
          */
         const val FETCH_INTERVAL_SECONDS = 0L
+
+        /** Longest wait for Firebase before "Unable to get the latest version" (decided 30 Oct 2026). */
+        const val FETCH_TIMEOUT_SECONDS = 20L
     }
 }
 
