@@ -17,13 +17,18 @@ import org.json.JSONObject
  * Forced app update, all from Firebase Remote Config, for the activity it belongs to
  * (MainActivity and StartActivity each have one):
  *
- *  1. [checkForReader]: reader ID -> subdivision from `mr_id`
- *  2. [checkSubdivision]: the subdivision's version policy from `new_sb_fg_version`
- *     (rule in AppUpdatePolicy); an older install gets the "Update Required" dialog that
- *     cannot be dismissed.
+ *  1. reader ID -> subdivision from `mr_id` ([ReaderSubdivision])
+ *  2. the subdivision's version policy from `new_sb_fg_version` (rule in AppUpdatePolicy); an
+ *     older install gets the "Update Required" dialog that cannot be dismissed.
  *
- * Moved out of MainActivity unchanged so StartActivity and the screens can use the same check.
- * [onRemoteValues] receives the fetched config for the other values each activity reads
+ * When it is decided (changed 30 Oct 2026, the rule is unchanged):
+ *  - at once from the values saved by the last fetch, so the dialog shows with the first screen
+ *    instead of after a network fetch (10-20 s on a weak connection), and also with no internet;
+ *  - again when the background fetch returns: the dialog appears if the new values require an
+ *    update, and closes if they no longer do. A failed fetch keeps the saved decision (it used
+ *    to stop the check, so an outdated app could bill offline with no dialog).
+ *
+ * [onRemoteValues] receives the config for the other values each activity reads
  * (server_active, data_batch_size, mr_ids).
  */
 internal class ForceUpdateChecker(
@@ -33,158 +38,126 @@ internal class ForceUpdateChecker(
     private val onRemoteValues: (FirebaseRemoteConfig) -> Unit,
 ) {
 
-    private var isAppUpdateCheckRunning = false
+    private var isFetchRunning = false
+    private var settingsApplied = false
     private var isForcedUpdateDialogShowing = false
     private var forcedUpdateDialog: AlertDialog? = null
     private lateinit var downloadHelper: DownloadHelper
 
-    /** Reader -> subdivision from Remote Config `mr_id`, then the forced-update check. */
+    private val remoteConfig: FirebaseRemoteConfig get() = FirebaseRemoteConfig.getInstance()
+
+    /** Reader -> subdivision -> forced-update decision: saved values now, fresh values when fetched. */
     fun checkForReader(mrId: String?) {
+        applySettingsOnce()
+        decideForReader(mrId, source = "saved")
+        fetchThen { decideForReader(mrId, source = "fresh") }
+    }
 
-        val remoteConfig = FirebaseRemoteConfig.getInstance()
+    /** Forced-update decision for a known [subDiv]: saved values now, fresh values when fetched. */
+    fun checkSubdivision(subDiv: String) {
+        applySettingsOnce()
+        decideForSubdivision(subDiv, source = "saved")
+        fetchThen { decideForSubdivision(subDiv, source = "fresh") }
+    }
 
+    private fun applySettingsOnce() {
+        if (settingsApplied) return
+        settingsApplied = true
+        remoteConfig.setConfigSettingsAsync(
+            FirebaseRemoteConfigSettings.Builder()
+                .setMinimumFetchIntervalInSeconds(3600)
+                .build()
+        )
+        remoteConfig.setDefaultsAsync(mapOf("new_sb_fg_version" to DEFAULT_POLICY))
+    }
+
+    /** One background fetch at a time; [then] runs on success with the newly activated values. */
+    private fun fetchThen(then: () -> Unit) {
+        if (isFetchRunning) return
+        isFetchRunning = true
         remoteConfig.fetchAndActivate()
-            .addOnCompleteListener { task ->
-
+            .addOnCompleteListener(activity) { task ->
+                isFetchRunning = false
+                if (activity.isFinishing || activity.isDestroyed) return@addOnCompleteListener
                 if (!task.isSuccessful) {
-                    Log.e("MR_SUBDIV", "Remote Config fetch failed")
+                    Log.e("UPDATE", "Remote Config fetch failed; keeping the decision from saved values", task.exception)
                     return@addOnCompleteListener
                 }
-
-                try {
-                    val json = remoteConfig.getString("mr_id")
-
-                    Log.d("MR_SUBDIV", "Remote Config JSON fetched")
-
-                    val rootObject = JSONObject(json)
-
-                    val dataArray = rootObject.getJSONArray("data")
-
-                    for (i in 0 until dataArray.length()) {
-
-                        val obj = dataArray.getJSONObject(i)
-
-                        val firebaseMrId = obj.getLong("mr_id").toString()
-
-                        if (firebaseMrId == mrId) {
-
-                            val subDiv = obj.optString("ofc_subdivision")
-
-                            Log.d("MR_SUBDIV", "MR ID = $mrId")
-                            Log.d("MR_SUBDIV", "Subdivision = $subDiv")
-
-                            if (subDiv.isNotBlank()) {
-                                checkSubdivision(subDiv)
-                            }
-
-                            return@addOnCompleteListener
-                        }
-                    }
-
-                    Log.e(
-                        "MR_SUBDIV",
-                        "MR ID not found in Remote Config: $mrId"
-                    )
-
-                } catch (e: Exception) {
-
-                    Log.e(
-                        "MR_SUBDIV",
-                        "JSON parsing error",
-                        e
-                    )
-                }
+                then()
             }
     }
 
-    /** Forced-update check for [subDiv] (Remote Config `new_sb_fg_version`, see AppUpdatePolicy). */
-    fun checkSubdivision(subDiv: String) {
-        if (isAppUpdateCheckRunning || activity.isFinishing || activity.isDestroyed) return
+    private fun decideForReader(mrId: String?, source: String) {
+        if (activity.isFinishing || activity.isDestroyed) return
+        val subDiv = try {
+            ReaderSubdivision.find(remoteConfig.getString("mr_id"), mrId)
+        } catch (e: Exception) {
+            Log.e("MR_SUBDIV", "mr_id JSON parsing error ($source values)", e)
+            return
+        }
+        Log.d("MR_SUBDIV", "MR ID = $mrId, Subdivision = $subDiv ($source values)")
+        if (subDiv.isNullOrBlank()) {
+            Log.e("MR_SUBDIV", "MR ID not found in Remote Config: $mrId ($source values)")
+            return
+        }
+        decideForSubdivision(subDiv, source)
+    }
+
+    private fun decideForSubdivision(subDiv: String, source: String) {
+        if (activity.isFinishing || activity.isDestroyed) return
 
         if (subDiv.isBlank() || subDiv.equals("null", ignoreCase = true)) {
             Log.e("UPDATE", "Subdivision is missing. Cannot check app version.")
             return
         }
 
-        isAppUpdateCheckRunning = true
+        try {
+            val json = remoteConfig.getString("new_sb_fg_version").ifBlank { DEFAULT_POLICY }
+            Log.d("UPDATE", "Deciding from $source values")
+            when (val decision = AppUpdatePolicy.decide(json, subDiv) { getVersionCode() }) {
+                AppUpdatePolicy.Decision.MissingSubdivisions,
+                is AppUpdatePolicy.Decision.Invalid -> return
 
-        val remoteConfig = FirebaseRemoteConfig.getInstance()
+                is AppUpdatePolicy.Decision.MustUpdate -> {
+                    showForcedUpdateDialog(
+                        decision.currentVersion,
+                        decision.latestVersion
+                    )
+                    // Keep existing model-version handling unchanged.
+                    handleModelsVersionCheck(decision.entry)
+                }
 
-        val configSettings = FirebaseRemoteConfigSettings.Builder()
-            .setMinimumFetchIntervalInSeconds(3600)
-            .build()
-
-        remoteConfig.setConfigSettingsAsync(configSettings)
-
-        val defaults = mapOf(
-            "new_sb_fg_version" to """{"subdivisions": []}"""
-        )
-
-        remoteConfig.setDefaultsAsync(defaults)
-            .addOnCompleteListener(activity) defaultsListener@{
-                remoteConfig.fetchAndActivate()
-                    .addOnCompleteListener(activity) fetchListener@{ task ->
-
-                        isAppUpdateCheckRunning = false
-
-                        if (activity.isFinishing || activity.isDestroyed) return@fetchListener
-
-                        if (!task.isSuccessful) {
-                            Log.e(
-                                "UPDATE",
-                                "Remote Config fetch failed; checking available cached config",
-                                task.exception
-                            )
-                        }
-
-                        try {
-                            val json = remoteConfig.getString("new_sb_fg_version")
-                            when (val decision = AppUpdatePolicy.decide(json, subDiv) { getVersionCode() }) {
-                                AppUpdatePolicy.Decision.MissingSubdivisions,
-                                is AppUpdatePolicy.Decision.Invalid -> return@fetchListener
-
-                                is AppUpdatePolicy.Decision.MustUpdate -> {
-                                    showForcedUpdateDialog(
-                                        decision.currentVersion,
-                                        decision.latestVersion
-                                    )
-                                    // Keep existing model-version handling unchanged.
-                                    handleModelsVersionCheck(decision.entry)
-                                }
-
-                                is AppUpdatePolicy.Decision.UpToDate -> {
-                                    Log.d(
-                                        "UPDATE",
-                                        "App is up to date for ${decision.entry.optString("name").trim()}"
-                                    )
-                                    forcedUpdateDialog?.dismiss()
-                                    forcedUpdateDialog = null
-                                    isForcedUpdateDialogShowing = false
-                                    // Keep existing model-version handling unchanged.
-                                    handleModelsVersionCheck(decision.entry)
-                                    // Forced Engine update: only once the app itself is up to date
-                                    // (an outdated app shows the app's own update dialog first).
-                                    AppUpdatePolicy.engineVersion(decision.entry)?.let { required ->
-                                        Log.d("UPDATE", "engine_version_code=$required")
-                                        onEngineVersion(required)
-                                    }
-                                }
-
-                                AppUpdatePolicy.Decision.NotFound -> Log.e(
-                                    "UPDATE",
-                                    "No version policy found for subdivision=$subDiv"
-                                )
-                            }
-
-                            // Preserve the existing Remote Config values (server_active, batch size, mr_ids):
-                            // each activity handles them as before.
-                            onRemoteValues(remoteConfig)
-
-                        } catch (e: Exception) {
-                            Log.e("UPDATE", "App version check failed", e)
-                        }
+                is AppUpdatePolicy.Decision.UpToDate -> {
+                    Log.d(
+                        "UPDATE",
+                        "App is up to date for ${decision.entry.optString("name").trim()}"
+                    )
+                    forcedUpdateDialog?.dismiss()
+                    forcedUpdateDialog = null
+                    isForcedUpdateDialogShowing = false
+                    // Keep existing model-version handling unchanged.
+                    handleModelsVersionCheck(decision.entry)
+                    // Forced Engine update: only once the app itself is up to date
+                    // (an outdated app shows the app's own update dialog first).
+                    AppUpdatePolicy.engineVersion(decision.entry)?.let { required ->
+                        Log.d("UPDATE", "engine_version_code=$required")
+                        onEngineVersion(required)
                     }
+                }
+
+                AppUpdatePolicy.Decision.NotFound -> Log.e(
+                    "UPDATE",
+                    "No version policy found for subdivision=$subDiv"
+                )
             }
+
+            // Preserve the existing Remote Config values (server_active, batch size, mr_ids):
+            // each activity handles them as before.
+            onRemoteValues(remoteConfig)
+
+        } catch (e: Exception) {
+            Log.e("UPDATE", "App version check failed", e)
+        }
     }
 
 
@@ -269,5 +242,29 @@ internal class ForceUpdateChecker(
             @Suppress("DEPRECATION")
             activity.packageManager.getPackageInfo(activity.packageName, 0).versionCode
         }
+    }
+
+    private companion object {
+        const val DEFAULT_POLICY = """{"subdivisions": []}"""
+    }
+}
+
+/**
+ * Reader -> subdivision from Remote Config `mr_id`:
+ * {"data":[{"mr_id":123,"ofc_subdivision":"DAUD"}, ...]}. First matching entry wins (as before).
+ * An entry whose mr_id is not a number (e.g. "MRCTEST") is skipped; it used to throw and stop
+ * the lookup for every reader listed after it.
+ */
+internal object ReaderSubdivision {
+    /** The reader's subdivision, or null when the reader is not listed. Throws on unreadable JSON. */
+    fun find(json: String, mrId: String?): String? {
+        if (mrId.isNullOrBlank()) return null
+        val data = JSONObject(json).getJSONArray("data")
+        for (i in 0 until data.length()) {
+            val obj = data.optJSONObject(i) ?: continue
+            val id = runCatching { obj.getLong("mr_id").toString() }.getOrNull() ?: continue
+            if (id == mrId) return obj.optString("ofc_subdivision")
+        }
+        return null
     }
 }
