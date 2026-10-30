@@ -109,9 +109,12 @@ class IntakeRecordBuilderTest {
         // Decided NULLs and empty-to-NULL.
         for (f in listOf("meter_multiplication_factor", "kwh_img_check_code", "kwh_parameter_type", "md_parameter_type",
             "pf_parameter_type", "changed_by", "change_type", "overridden_ocr_reading", "overridden_ocr_status_code",
-            "overridden_ocr_exception_code", "synced_at", "calculated_kvah", "ekwh_reading", "ekwh_img_key")) {
+            "overridden_ocr_exception_code", "calculated_kvah", "ekwh_reading", "ekwh_img_key")) {
             assertTrue("$f present", r.containsKey(f)); assertNull(f, r[f])
         }
+        // synced_at = when the app sends it (the build time), ISO 8601 +05:30.
+        assertEquals(IntakeRecordBuilder.isoTimestamp(now), r["synced_at"])
+        assertTrue((r["synced_at"] as String).endsWith("+05:30"))
         assertEquals(rules.fields.keys.toList(), r.keys.toList())
     }
 

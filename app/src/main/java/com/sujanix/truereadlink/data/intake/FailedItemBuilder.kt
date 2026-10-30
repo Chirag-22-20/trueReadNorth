@@ -6,7 +6,7 @@ import java.security.MessageDigest
  * The TrueReadFailedSouth item for a reading the app cannot write to the intake table.
  *
  * record_id is FAILED#<first 24 hex of sha256> of the record without the values that change on
- * every try (received_at, raw_record), so the same bad reading resent replaces its own item
+ * every try (received_at, raw_record, synced_at), so the same bad reading resent replaces its own item
  * instead of piling up copies. No status / pending_at: the failed table must never be picked up
  * by the consumer.
  */
@@ -51,7 +51,9 @@ object FailedItemBuilder {
     }
 
     fun failedId(record: Map<String, Any?>): String {
-        val stable = record.filterKeys { it != "received_at" && it != "raw_record" }.toSortedMap()
+        // synced_at changes on every send, so it is left out like received_at: a resend must
+        // replace its own failed item, not add a new one.
+        val stable = record.filterKeys { it != "received_at" && it != "raw_record" && it != "synced_at" }.toSortedMap()
         val digest = MessageDigest.getInstance("SHA-256").digest(DynamoItemMapper.plainJson(stable).toByteArray(Charsets.UTF_8))
         return "FAILED#" + digest.joinToString("") { "%02x".format(it) }.take(24)
     }

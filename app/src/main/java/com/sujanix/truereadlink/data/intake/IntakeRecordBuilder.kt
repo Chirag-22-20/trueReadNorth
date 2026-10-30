@@ -100,7 +100,8 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         v["longitude"] = coordinate(data.longitude)
         v["is_spoofed"] = data.isSpoof
         v["change_type"] = null                    // decided: NULL
-        v["synced_at"] = null                      // decided: NULL
+        // When the app sends this reading to DynamoDB (each attempt; asked 30 Oct 2026, was NULL).
+        v["synced_at"] = isoTimestamp(nowMillis)
         // Decided: md_reading and md_ocr_reading both carry the MD OCR reading; the calculated KVA
         // goes in calculated_kva.
         v["md_reading"] = text(data.ocrMdReading)
