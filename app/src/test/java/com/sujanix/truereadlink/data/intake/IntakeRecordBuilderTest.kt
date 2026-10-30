@@ -107,7 +107,8 @@ class IntakeRecordBuilderTest {
         assertEquals("android-app", r["source"])
         assertEquals("PENDING#SBPDCL", r["status_discom"])
         // Decided NULLs and empty-to-NULL.
-        for (f in listOf("meter_multiplication_factor", "kwh_img_check_code", "kwh_parameter_type", "md_parameter_type",
+        assertEquals("YES", r["kwh_img_check_code"]) // OK visit
+        for (f in listOf("meter_multiplication_factor", "kwh_parameter_type", "md_parameter_type",
             "pf_parameter_type", "changed_by", "change_type", "overridden_ocr_reading", "overridden_ocr_status_code",
             "overridden_ocr_exception_code", "calculated_kvah", "ekwh_reading", "ekwh_img_key")) {
             assertTrue("$f present", r.containsKey(f)); assertNull(f, r[f])
@@ -151,6 +152,7 @@ class IntakeRecordBuilderTest {
         val r = build(d)
         assertLands(r)
         assertEquals("Door Locked", r["meter_status_code"])
+        assertEquals("NO", r["kwh_img_check_code"])
         assertNull(r["kwh_reading"]); assertNull(r["kwh_img_key"])
     }
 

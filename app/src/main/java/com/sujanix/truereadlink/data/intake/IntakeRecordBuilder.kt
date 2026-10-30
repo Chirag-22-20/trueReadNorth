@@ -80,7 +80,7 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         v["kwh_ocr_exception_code"] = text(data.kwhOcrException)
         v["md_ocr_exception_code"] = text(data.mdOcrException)
         v["pf_ocr_exception_code"] = text(data.pfOcrException)
-        v["kwh_img_check_code"] = null            // decided: NULL
+        v["kwh_img_check_code"] = kwhImgCheckCode(data.presentMeterStatus) // asked 30 Oct 2026 (was NULL)
         v["overridden_ocr_status_code"] = null     // decided: NULL for now
         v["overridden_ocr_exception_code"] = null
         v["billing_area_code"] = text(data.areaCode)
@@ -189,6 +189,16 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         private val ISO_DATE = Regex("""\d{4}-\d{2}-\d{2}""")
         private val DATE_FORMATS = listOf("dd-MM-uuuu", "dd/MM/uuuu", "dd.MM.uuuu", "uuuu/MM/dd", "d-M-uuuu", "d/M/uuuu")
             .map { DateTimeFormatter.ofPattern(it).withResolverStyle(ResolverStyle.STRICT) }
+
+        /**
+         * kwh_img_check_code from the visit status: OK -> "YES" (kWh photo taken), Door Locked /
+         * Meter Defective -> "NO". Any other status -> NULL.
+         */
+        fun kwhImgCheckCode(meterStatus: String?): String? = when (meterStatus?.trim()?.lowercase()) {
+            "ok" -> "YES"
+            "door locked", "meter defective" -> "NO"
+            else -> null
+        }
 
         fun isoTimestamp(millis: Long): String = Instant.ofEpochMilli(millis).atZone(IST).format(ISO_TS_FORMAT)
 
