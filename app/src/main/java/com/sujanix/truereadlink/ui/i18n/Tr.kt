@@ -92,6 +92,8 @@ object Tr {
         "Export Data" to R.string.t_export_data,
         "Please turn ON location to continue" to R.string.t_please_turn_on_location_to_continue,
         "Please capture kWh first" to R.string.t_please_capture_kwh_first,
+        "Sync pending data" to R.string.t_sync_pending_data,
+        "%1\$d readings are waiting to sync. Please sync your data from the TrueRead dashboard before billing." to R.string.t_n_readings_sync_before_billing,
         "Please capture meter image" to R.string.t_please_capture_meter_image,
         "Please select abnormality" to R.string.t_please_select_abnormality,
         "Meter Status:" to R.string.t_meter_status,

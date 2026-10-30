@@ -86,6 +86,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var engineConnectionManager: EngineConnectionManager
     private var engineBackgroundNoticeShown = false
     private var engineReadyNoticeShown = false
+    /** Readings waiting to sync when this screen opened; null until counted. */
+    private val pendingAtOpen = androidx.compose.runtime.mutableStateOf<Int?>(null)
 
     private val engineInstaller by lazy {
         EngineInstaller(
@@ -160,6 +162,11 @@ class MainActivity : AppCompatActivity() {
         setContent {
             TrueReadLinkTheme {
                 MainNavigation()
+                // 20 or more readings waiting to sync: no billing; OK closes this screen.
+                val pending = pendingAtOpen.value
+                if (pending != null && PendingSyncRule.mustSyncFirst(pending)) {
+                    PendingSyncDialog(pendingCount = pending, onOk = { finish() })
+                }
             }
             ReleaseSplashAfterFirstFrame(this@MainActivity)
         }
@@ -189,6 +196,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         viewModel.getMeterDataLive.observe(this) { list ->
+            // Counted once, when the billing app opens this screen (the Dashboard's pending count).
+            if (pendingAtOpen.value == null) {
+                pendingAtOpen.value = list.count { !it.isPushed }
+                Log.i("PENDING_SYNC", "pending=${pendingAtOpen.value} limit=${PendingSyncRule.LIMIT}")
+            }
             if (list.isNotEmpty()) checkPending(list)
         }
         // Section / office list from Firebase Remote Config (was the getofficedatalist API).
