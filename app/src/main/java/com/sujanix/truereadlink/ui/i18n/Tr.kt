@@ -93,6 +93,8 @@ object Tr {
         "Please turn ON location to continue" to R.string.t_please_turn_on_location_to_continue,
         "Please capture kWh first" to R.string.t_please_capture_kwh_first,
         "Sync pending data" to R.string.t_sync_pending_data,
+        "Checking for app updates…" to R.string.t_checking_for_app_updates,
+        "Unable to get the latest version. You can continue billing." to R.string.t_unable_to_get_latest_version,
         "%1\$d readings are waiting to sync. Please sync your data from the TrueRead dashboard before billing." to R.string.t_n_readings_sync_before_billing,
         "Please capture meter image" to R.string.t_please_capture_meter_image,
         "Please select abnormality" to R.string.t_please_select_abnormality,

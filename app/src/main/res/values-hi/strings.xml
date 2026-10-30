@@ -83,6 +83,8 @@
     <string name="t_please_turn_on_location_to_continue">आगे बढ़ने के लिए लोकेशन चालू करें</string>
     <string name="t_please_capture_kwh_first">कृपया पहले kWh कैप्चर करें</string>
     <string name="t_sync_pending_data">लंबित डेटा सिंक करें</string>
+    <string name="t_checking_for_app_updates">ऐप अपडेट की जाँच हो रही है…</string>
+    <string name="t_unable_to_get_latest_version">नवीनतम संस्करण प्राप्त नहीं हो सका। आप बिलिंग जारी रख सकते हैं।</string>
     <string name="t_n_readings_sync_before_billing">%1$d रीडिंग सिंक होना बाकी है। बिलिंग से पहले कृपया TrueRead डैशबोर्ड से अपना डेटा सिंक करें।</string>
     <string name="t_please_capture_meter_image">कृपया मीटर की फ़ोटो लें</string>
     <string name="t_please_select_abnormality">कृपया कारण चुनें</string>
