@@ -65,7 +65,7 @@ internal class ForceUpdateChecker(
         settingsApplied = true
         remoteConfig.setConfigSettingsAsync(
             FirebaseRemoteConfigSettings.Builder()
-                .setMinimumFetchIntervalInSeconds(3600)
+                .setMinimumFetchIntervalInSeconds(FETCH_INTERVAL_SECONDS)
                 .build()
         )
         remoteConfig.setDefaultsAsync(mapOf("new_sb_fg_version" to DEFAULT_POLICY))
@@ -75,7 +75,10 @@ internal class ForceUpdateChecker(
     private fun fetchThen(then: () -> Unit) {
         if (isFetchRunning) return
         isFetchRunning = true
-        remoteConfig.fetchAndActivate()
+        // The interval is passed with the fetch (the settings above apply asynchronously, so a
+        // fetch right after them could still use the interval saved on the phone).
+        remoteConfig.fetch(FETCH_INTERVAL_SECONDS)
+            .onSuccessTask { remoteConfig.activate() }
             .addOnCompleteListener(activity) { task ->
                 isFetchRunning = false
                 if (activity.isFinishing || activity.isDestroyed) return@addOnCompleteListener
@@ -246,6 +249,14 @@ internal class ForceUpdateChecker(
 
     private companion object {
         const val DEFAULT_POLICY = """{"subdivisions": []}"""
+
+        /**
+         * TEMPORARY (30 Oct 2026, asked "make it instant for now"): fetch new Remote Config values
+         * on every launch so a Firebase change applies on the next open. Was 3600 (1 hour).
+         * To be revisited (real-time updates or a longer interval). If Firebase throttles the
+         * fetches, the saved values are used, as when offline.
+         */
+        const val FETCH_INTERVAL_SECONDS = 0L
     }
 }
 
