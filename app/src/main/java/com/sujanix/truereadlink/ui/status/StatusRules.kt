@@ -137,25 +137,11 @@ internal object StatusRules {
             state.hasKwh && state.hasMd && state.hasPf && state.hasEkwh && state.hasEkvah && state.hasKvah
         }
 
-    val DOOR_LOCKED_REASON = StatusAbnormality(
-        category = "Consumer",
-        title = "Door locked",
-        postContent = "Door Locked",
-        id = -1
-    )
-
-    /** The reasons offered after the door-locked / defective photo. */
-    fun specialReasons(status: String, allReasons: List<StatusAbnormality>, showAll: Boolean): List<StatusAbnormality> {
-        val quickReasonNames = if (status == "Door Locked") {
-            listOf("Inside the Premises", "On Height", "Refused Reading", "Untraceable")
-        } else {
-            listOf("Dirty", "Broken", "Broken Seal", "Faulty")
-        }
-        val quickReasons = allReasons.filter { it.title in quickReasonNames }
-        return if (showAll) {
-            if (status == "Door Locked") listOf(DOOR_LOCKED_REASON) + allReasons else allReasons
-        } else {
-            if (status == "Door Locked") listOf(DOOR_LOCKED_REASON) + quickReasons else quickReasons
-        }
-    }
+    /**
+     * The reasons offered after the door-locked / defective photo: the old app's 15 reasons, in
+     * its order, the same for Door Locked and Meter Defective (restored 2 Nov 2026). The Compose
+     * screens had shown a 4-reason short list first and added an extra "Door locked" reason that
+     * sent abnormality "Door Locked", a value the old app never sent.
+     */
+    fun specialReasons(allReasons: List<StatusAbnormality>): List<StatusAbnormality> = allReasons
 }
