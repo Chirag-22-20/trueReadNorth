@@ -45,6 +45,7 @@ class ConsumerSession @Inject constructor(
      */
     fun begin(consumerNo: String) {
         locations.value = emptyMap() // every visit needs its own fresh GPS fix
+        com.sujanix.truereadlink.ui.location.LocationTracker.forget() // ...so search again (see forget)
         if (consumerNo.isBlank()) return
         val previous = prefs.getString(KEY_CONSUMER, null)
         if (previous == consumerNo) return
@@ -55,7 +56,7 @@ class ConsumerSession @Inject constructor(
     /** The consumer's summary was saved. */
     fun finish(consumerNo: String) {
         locations.update { it - consumerNo }
-        com.sujanix.truereadlink.ui.location.LocationTracker.stop()
+        com.sujanix.truereadlink.ui.location.LocationTracker.forget()
         clearChoices(reason = "summary saved for $consumerNo")
         prefs.edit().remove(KEY_CONSUMER).apply()
     }
