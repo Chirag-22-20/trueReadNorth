@@ -3,6 +3,7 @@ package com.sujanix.truereadlink.ui.screens
 import com.sujanix.truereadlink.ui.i18n.tr
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -359,9 +360,7 @@ internal fun StatusActions(uiState: StatusUiState, onSaveForLater: () -> Unit, o
 @Composable
 internal fun StatusReasonSheet(
     shownReasons: List<StatusAbnormality>,
-    showAll: Boolean,
     onPick: (StatusAbnormality) -> Unit,
-    onToggleAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     // A reason must be picked: swipe down, tap outside and Back no longer close the sheet
@@ -379,6 +378,8 @@ internal fun StatusReasonSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                // All 15 reasons are shown; scroll on small screens.
+                .verticalScroll(androidx.compose.foundation.rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -412,12 +413,6 @@ internal fun StatusReasonSheet(
                     }
                     if (rowReasons.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
-            }
-
-            TextButton(
-                onClick = { onToggleAll() }
-            ) {
-                Text(if (showAll) tr("⌄ Show fewer reasons") else tr("⌄ All 15 reasons"))
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {

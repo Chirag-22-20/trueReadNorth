@@ -92,14 +92,11 @@ class StatusRulesTest {
     }
 
     @Test
-    fun reasonListForTheSpecialStatusSheet() {
-        val all = listOf("Inside the Premises", "On Height", "Refused Reading", "Untraceable", "Dirty", "Broken", "Broken Seal", "Faulty", "Other")
+    fun reasonSheetShowsEveryReasonUnchanged() {
+        val all = listOf("Inside the Premises", "On Height", "Dirty", "Faulty")
             .mapIndexed { i, t -> StatusAbnormality("c", t, t, i) }
-        val doorQuick = StatusRules.specialReasons("Door Locked", all, showAll = false).map { it.title }
-        assertEquals(listOf("Door locked", "Inside the Premises", "On Height", "Refused Reading", "Untraceable"), doorQuick)
-        assertEquals(listOf("Dirty", "Broken", "Broken Seal", "Faulty"), StatusRules.specialReasons("Meter Defective", all, false).map { it.title })
-        assertEquals(all.size + 1, StatusRules.specialReasons("Door Locked", all, true).size)
-        assertEquals(all, StatusRules.specialReasons("Meter Defective", all, true))
-        assertEquals("Door Locked", StatusRules.DOOR_LOCKED_REASON.postContent)
+        assertEquals(all, StatusRules.specialReasons(all))
+        // No extra "Door locked" reason / "Door Locked" abnormality any more.
+        assertTrue(StatusRules.specialReasons(all).none { it.postContent == "Door Locked" })
     }
 }

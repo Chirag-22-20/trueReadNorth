@@ -107,9 +107,6 @@ fun StatusScreen(
     var showSpecialReasonSheet by remember {
         mutableStateOf(false)
     }
-    var showAllSpecialReasons by remember {
-        mutableStateOf(false)
-    }
     var showRemarksDialog by remember {
         mutableStateOf(false)
     }
@@ -334,7 +331,6 @@ fun StatusScreen(
                                 viewModel.setImageUri(null)
                                 viewModel.setAbnormalities(saved?.abnormalities.orEmpty())
                                 viewModel.setRemark(saved?.remark.orEmpty())
-                                showAllSpecialReasons = false
                                 showSpecialReasonSheet = false
                                 viewModel.setCameraOpen(true)
                             }
@@ -359,7 +355,6 @@ fun StatusScreen(
                                 viewModel.setImageUri(null)
                                 viewModel.setAbnormalities(saved?.abnormalities.orEmpty())
                                 viewModel.setRemark(saved?.remark.orEmpty())
-                                showAllSpecialReasons = false
                                 showSpecialReasonSheet = false
                                 viewModel.setCameraOpen(true)
                             }
@@ -384,7 +379,6 @@ fun StatusScreen(
                         uiState = uiState,
                         onRetake = { viewModel.setCameraOpen(true) },
                         onChangeReason = {
-                            showAllSpecialReasons = false
                             showSpecialReasonSheet = true
                         },
                     )
@@ -528,11 +522,10 @@ fun StatusScreen(
 
     if (showSpecialReasonSheet) {
         val allReasons = remember(viewModel) { viewModel.getAbnormalities() }
-        val shownReasons = StatusRules.specialReasons(uiState.status, allReasons, showAllSpecialReasons)
+        val shownReasons = StatusRules.specialReasons(allReasons)
 
         StatusReasonSheet(
             shownReasons = shownReasons,
-            showAll = showAllSpecialReasons,
             onPick = { reason ->
                 viewModel.selectAbnormality(reason.id, reason.postContent)
                 showSpecialReasonSheet = false
@@ -540,7 +533,6 @@ fun StatusScreen(
                 // reason and remarks, then SAVE FOR LATER (it used to save and close at once).
                 if (!uiState.isOfflineMode) saveStatusReading(reason.postContent)
             },
-            onToggleAll = { showAllSpecialReasons = !showAllSpecialReasons },
             onDismiss = { showSpecialReasonSheet = false },
         )
     }
