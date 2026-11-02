@@ -238,9 +238,14 @@ class UserRepository @Inject constructor(
         val kwh = if (data.ocrKwhReading != "") {
             analyseReading(data.ocrKwhReading, data.kwhManualReading, data.kwhOcrException)
         } else "" to ""
-        val md = if (data.ocrMdReading != "") {
-            analyseReading(data.ocrMdReading, data.mdManualReading, data.mdOcrException)
-        } else "" to ""
+        // MD: keep the status the reader's Confirm saved (SummaryRecord: mdMeter.kwhStatus). Comparing
+        // the OCR value with mdManualReading always gave "Failed", because that field only holds the
+        // calculated KVA (empty otherwise). Fixed 2 Nov 2026; a row with no saved status is analysed as before.
+        val md = UploadStatus.keepSaved(data.ocrMdStatus, data.mdOcrException) {
+            if (data.ocrMdReading != "") {
+                analyseReading(data.ocrMdReading, data.mdManualReading, data.mdOcrException)
+            } else "" to ""
+        }
         // PF used to be analysed with the MD exception field.
         val pf = if (data.presentPf != "") {
             analyseReading(data.presentPf, data.pfManualReading, data.pfOcrException)

@@ -43,7 +43,7 @@ object LocationTracker {
     fun start(context: Context, consumer: String) {
         val app = context.applicationContext
         if (!hasPermission(app) || consumer.isBlank()) return
-        if (consumerNo == consumer && (callback != null || bestAccuracy <= GOOD_ACCURACY_M)) return
+        if (keepCurrentSearch(consumerNo, consumer, callback != null, bestAccuracy)) return
         stop()
         appContext = app
         consumerNo = consumer
@@ -68,6 +68,24 @@ object LocationTracker {
             .onSuccess { Log.i(TAG, "Looking for location in the background for $consumer") }
             .onFailure { Log.e(TAG, "Could not start location updates", it); callback = null }
     }
+
+    /**
+     * Forgets the fix found for the current consumer, so the next [start] looks again. Called when a
+     * visit starts or ends (ConsumerSession): the session's fix is cleared then, and keeping the old
+     * "good fix" here meant no new search, so the reading was saved with no latitude/longitude
+     * (same consumer opened again, or the billing screen reopened). Fixed 2 Nov 2026.
+     */
+    fun forget() {
+        stop()
+        consumerNo = null
+        bestAccuracy = Float.MAX_VALUE
+    }
+
+    /** True while [consumer] is already being searched for, or already has a good fix. */
+    internal fun keepCurrentSearch(tracked: String?, consumer: String, searching: Boolean, best: Float): Boolean =
+        tracked == consumer && (searching || best <= GOOD_ACCURACY_M)
+
+    internal val trackedConsumer: String? get() = consumerNo
 
     fun stop() {
         val cb = callback ?: return

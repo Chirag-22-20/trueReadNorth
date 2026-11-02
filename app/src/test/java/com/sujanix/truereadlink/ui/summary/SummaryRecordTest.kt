@@ -58,6 +58,32 @@ class SummaryRecordTest {
         assertEquals("", d.pfParameterType)
     }
 
+    /** A visit where kVAh was photographed (kvahManual = "", nothing calculated). */
+    private fun kvahVisit(kvahMeter: Meter?) = SummaryRecord.meterData(
+        extra = { extras[it] }, section = section, sectionCode = "21762", mrPhone = "1", meterType = "digital",
+        consumerNo = "2151", consumerName = "T", meterNo = "1", prevReading = "250", latitude = "", longitude = "",
+        status = "Ok", abnormality = "Everything is Ok", remarks = "", kwhMeter = kwh, mdMeter = md, pfMeter = pf,
+        kvahMeter = kvahMeter,
+        kwhReading = "6350", kwhManualReading = "6350", kwhImage = "", mdReading = "", kvaManual = "", mdImage = "",
+        pfReading = "", pfManualReading = "", pfImage = "", kvahReading = kvahMeter?.readingKwh.orEmpty(), kvahImage = "",
+        eKwhReading = "", eKwhManualReading = "", eKwhImage = "", eKvahReading = "", eKvahManualReading = "", eKvahImage = "",
+        kvahManual = "", calculatedKva = "", calculatedKvah = "", readingDate = "1",
+    )
+
+    @Test
+    fun capturedKvahIsSentAsTheConfirmedValue() =
+        assertEquals("002286", kvahVisit(kvah.copy(readingKwh = "002286", manual = "002286")).manualKvah)
+
+    @Test
+    fun editedKvahIsSentAsTheEditedValue() =
+        assertEquals("002290", kvahVisit(kvah.copy(readingKwh = "002286", manual = "002290")).manualKvah)
+
+    @Test
+    fun calculatedKvahKeepsItsValue() = assertEquals("3828", build().manualKvah)
+
+    @Test
+    fun noKvahMeansNoKvahReading() = assertEquals("", kvahVisit(null).manualKvah)
+
     @Test
     fun noTempRowMeansNoParameterType() {
         val d = build(mdMeter = null, pfMeter = null)

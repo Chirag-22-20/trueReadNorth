@@ -130,7 +130,9 @@ internal object SummaryRecord {
         eKvah_Image = eKvahImage,
         eKvahManualReading = eKvahManualReading,
         ocrEKvahReading = eKvahReading,
-        manualKvah = kvahManual,
+        // kvah_reading in DynamoDB: the calculated case keeps its value as before; otherwise the kVAh
+        // value the reader confirmed (was left empty, so a photographed kVAh was never sent). 2 Nov 2026.
+        manualKvah = kvahManual.ifBlank { kvahMeter?.manual.orEmpty() },
         calculatedKva = calculatedKva,
         calculatedKvah = calculatedKvah,
     )
