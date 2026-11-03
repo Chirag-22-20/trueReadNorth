@@ -9,56 +9,47 @@ import org.junit.Test
 /** Engine 5 (V4) JSON reply and older plain replies, and the old "Meter Dirty" rule. */
 class EngineReplyTest {
 
-    private fun v4(result: String, verdict: String, extra: String = "") =
-        """{"result":"$result","dirty":{"verdict":"$verdict"$extra,"ms":85,"reason":""}}"""
+    private fun v4(result: String, dirty: Boolean) = """{"result":"$result","meter_dirty":$dirty}"""
 
     @Test
-    fun v4ReplyGivesTheSameReadingAsV3AndTheVerdict() {
-        val reply = EngineReply.from(v4("6350|digital|false|kwh|0.9800|api", "dirty", ""","dirty_score":0.91,"clean_score":0.09"""))
+    fun v4ReplyGivesTheSameReadingAsV3AndTrueFalse() {
+        val reply = EngineReply.from(v4("6350|digital|false|kwh|0.9800|api", true))
         assertEquals("6350|digital|false|kwh|0.9800|api", reply.result)
-        assertTrue(reply.isDirty)
-        assertEquals(0.91f, reply.dirty!!.dirtyScore!!, 1e-6f)
-        assertEquals(0.09f, reply.dirty!!.cleanScore!!, 1e-6f)
-        assertEquals(85L, reply.dirty!!.durationMs)
+        assertEquals(true, reply.meterDirty)
         // The reading itself is parsed exactly as before.
         val reading = EngineReadingResponse.parse(reply.result)!!
         assertEquals("6350", reading.reading)
         assertEquals("api", reading.source)
+        assertEquals(false, EngineReply.from(v4("NA|unknown|false|kwh|0.0000", false)).meterDirty)
     }
 
     @Test
-    fun plainRepliesFromOlderEnginesAndErrorsHaveNoVerdict() {
+    fun plainRepliesFromOlderEnginesAndErrorsHaveNoAnswer() {
         for (raw in listOf("6350|digital|false|kwh|0.9800|local", "6350|digital|false|kwh|0.9800",
             "ERROR|Inference timed out", "Engine not connected", "")) {
             val reply = EngineReply.from(raw)
             assertEquals(raw, reply.result)
-            assertNull(reply.dirty)
+            assertNull(reply.meterDirty)
             assertFalse(reply.isDirty)
         }
-        assertNull(EngineReply.from(null).dirty)
+        assertNull(EngineReply.from(null).meterDirty)
     }
 
     @Test
-    fun brokenJsonIsKeptAsTheResultWithNoVerdict() {
+    fun brokenJsonIsKeptAsTheResult() {
         val broken = """{"result":"6350|digital"""
         val reply = EngineReply.from(broken)
         assertEquals(broken, reply.result)
-        assertNull(reply.dirty)
-        assertNull(EngineReply.from("""{"dirty":{"verdict":"dirty"}}""").dirty) // no result field
+        assertNull(reply.meterDirty)
+        assertNull(EngineReply.from("""{"meter_dirty":true}""").meterDirty) // no result field
+        assertNull(EngineReply.from("""{"result":"x","meter_dirty":"yes"}""").meterDirty) // not a boolean
     }
 
     @Test
-    fun cleanAndUnknownAreNotDirty() {
-        assertFalse(EngineReply.from(v4("ERROR|API_NO_READING", "clean")).isDirty)
-        assertFalse(EngineReply.from(v4("ERROR|API_NO_READING", "unknown")).isDirty)
-        assertEquals("unknown", EngineReply.from("""{"result":"x","dirty":{}}""").dirty!!.verdict)
-    }
-
-    @Test
-    fun oldRule_meterDirtyOnlyWhenTheModelSaysDirty() {
-        assertEquals("Meter Dirty", MeterDirtyRule.exceptionWhenNotFound(EngineReply.from(v4("ERROR|API_NO_READING", "dirty"))))
-        assertEquals("", MeterDirtyRule.exceptionWhenNotFound(EngineReply.from(v4("ERROR|API_NO_READING", "clean"))))
-        assertEquals("", MeterDirtyRule.exceptionWhenNotFound(EngineReply.from(v4("ERROR|API_NO_READING", "unknown"))))
+    fun oldRule_meterDirtyOnlyWhenTrue() {
+        assertEquals("Meter Dirty", MeterDirtyRule.exceptionWhenNotFound(EngineReply.from(v4("ERROR|API_NO_READING", true))))
+        assertEquals("", MeterDirtyRule.exceptionWhenNotFound(EngineReply.from(v4("ERROR|API_NO_READING", false))))
         assertEquals("", MeterDirtyRule.exceptionWhenNotFound(EngineReply.from("ERROR|API_NO_READING")))
+        assertTrue(EngineReply.from(v4("x", true)).isDirty)
     }
 }

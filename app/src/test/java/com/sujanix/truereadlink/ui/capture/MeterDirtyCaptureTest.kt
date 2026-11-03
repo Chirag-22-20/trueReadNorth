@@ -34,7 +34,7 @@ class MeterDirtyCaptureTest {
     @After fun close() = db.close()
 
     private fun v4(result: String, verdict: String) =
-        """{"result":"$result","dirty":{"verdict":"$verdict","dirty_score":0.9,"clean_score":0.1,"ms":80,"reason":""}}"""
+        """{"result":"$result","meter_dirty":${verdict == "dirty"}}"""
 
     private fun afterPhoto(parameter: ReadingParameter, engineReply: String): ReadingCaptureState {
         val vm = ReadingCaptureViewModel(MeterRepository(db.meterDao()), ConsumerSession(context), scope)

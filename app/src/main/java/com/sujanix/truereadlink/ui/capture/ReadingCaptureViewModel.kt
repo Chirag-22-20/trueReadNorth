@@ -284,18 +284,12 @@ class ReadingCaptureViewModel @Inject constructor(
 
     /** One line per photo: what the meter dirty model said, and whether it set an exception. */
     private fun logDirtyCheck(reply: EngineReply, found: Boolean, response: EngineReadingResponse?) {
-        val dirty = reply.dirty
         val exception = if (found) "" else MeterDirtyRule.exceptionWhenNotFound(reply)
         Log.i(
             DIRTY_TAG,
             "consumer=${args.consumerNo} parameter=${parameter.key} " +
                 "reading=${if (found) "found" else "not_found"} path=${response?.source?.ifBlank { "?" } ?: "-"} " +
-                if (dirty == null) {
-                    "verdict=none (Engine older than 5)"
-                } else {
-                    "verdict=${dirty.verdict} dirty_score=${dirty.dirtyScore} clean_score=${dirty.cleanScore} " +
-                        "ms=${dirty.durationMs} reason='${dirty.reason}' exception='$exception'"
-                }
+                "meter_dirty=${reply.meterDirty ?: "none (Engine older than 5)"} exception='$exception'"
         )
     }
 

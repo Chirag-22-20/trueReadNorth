@@ -1,37 +1,23 @@
 package com.sujanix.truereadlink.service
 
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
 /**
  * What the Engine sent back for one photo.
  *
- * Engine 5+ (processReadingV4) sends JSON: the reading result exactly as processReadingV3 gives it,
- * plus the meter dirty model's verdict for the same photo. Older Engines and local errors send the
- * reading result alone; then [dirty] is null.
+ * Engine 5+ (processReadingV4) sends `{"result":"<the V3 reading result>","meter_dirty":true}`:
+ * the reading exactly as before, plus the meter dirty model's answer for the same photo.
+ * Older Engines and local errors send the reading result alone; then [meterDirty] is null.
  */
 data class EngineReply(
     /** The V2 / V3 reading result, parsed by [EngineReadingResponse.parse] as before. */
     val result: String,
-    val dirty: DirtyVerdict?
+    /** true / false from Engine 5+, null when the Engine did not say (older Engine, error). */
+    val meterDirty: Boolean?
 ) {
-    data class DirtyVerdict(
-        /** "clean", "dirty" or "unknown" (model missing, not loaded, failed or too slow). */
-        val verdict: String,
-        val dirtyScore: Float?,
-        val cleanScore: Float?,
-        val durationMs: Long?,
-        val reason: String
-    ) {
-        val isDirty: Boolean get() = verdict == DIRTY
-    }
-
-    val isDirty: Boolean get() = dirty?.isDirty == true
+    val isDirty: Boolean get() = meterDirty == true
 
     companion object {
-        const val DIRTY = "dirty"
-        const val UNKNOWN = "unknown"
-
         fun from(raw: String?): EngineReply {
             val text = raw.orEmpty()
             if (!text.trimStart().startsWith("{")) return EngineReply(text, null)
@@ -39,26 +25,13 @@ data class EngineReply(
                 val json = JsonParser.parseString(text).asJsonObject
                 val result = json.get("result")?.takeIf { it.isJsonPrimitive }?.asString
                     ?: return EngineReply(text, null)
-                val check = json.get("dirty")?.takeIf { it.isJsonObject }?.asJsonObject
-                EngineReply(result, check?.let(::verdict))
+                val dirty = json.get("meter_dirty")
+                    ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
+                EngineReply(result, dirty)
             } catch (_: Exception) {
                 EngineReply(text, null)
             }
         }
-
-        private fun verdict(o: JsonObject) = DirtyVerdict(
-            verdict = o.text("verdict").lowercase().ifBlank { UNKNOWN },
-            dirtyScore = o.number("dirty_score")?.toFloat(),
-            cleanScore = o.number("clean_score")?.toFloat(),
-            durationMs = o.number("ms")?.toLong(),
-            reason = o.text("reason")
-        )
-
-        private fun JsonObject.text(key: String): String =
-            get(key)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
-
-        private fun JsonObject.number(key: String): Double? =
-            get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asDouble
     }
 }
 
