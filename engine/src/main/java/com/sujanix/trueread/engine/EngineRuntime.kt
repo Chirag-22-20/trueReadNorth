@@ -9,13 +9,17 @@ import com.sujanix.trueread.engine.data.model.InstalledModelStore
 import com.sujanix.trueread.engine.data.model.ModelInstaller
 import com.sujanix.trueread.engine.data.model.ModelStorage
 import com.sujanix.trueread.engine.data.model.StaticModelManifestProvider
+import com.sujanix.trueread.engine.security.ModelCrypto
+import com.sujanix.trueread.engine.security.ModelKeyManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /** Owns model readiness, OCR resources, and serialized inference for the service. */
 internal class EngineRuntime(context: Context) : AutoCloseable {
@@ -61,6 +65,16 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     /** Model generation the current [pipeline] was built from; reload when the store moves on. */
     @Volatile private var loadedGeneration = -1L
     private var lastInitializationAttemptAtMs = 0L
+
+    /** Meter dirty model (optional, see [MeterDirtyClassifier]); null until it is installed. */
+    @Volatile private var dirtyClassifier: MeterDirtyClassifier? = null
+    /** Model generation [dirtyClassifier] was loaded from, or that failed to load (not retried). */
+    @Volatile private var dirtyLoadedGeneration = -1L
+    @Volatile private var dirtyFailedGeneration = -1L
+    /** The dirty check runs here, next to the reading, so it does not make the reading slower. */
+    private val dirtyExecutor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "true-read-dirty-check").apply { isDaemon = true }
+    }
 
     fun start() {
         if (state == State.CLOSED) return
@@ -148,6 +162,108 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
         "ERROR|${error.message ?: error.javaClass.simpleName}"
     }
 
+    /**
+     * [processReadingV3]'s result plus the meter dirty model's verdict for the same photo, as
+     * JSON (see [ReadingV4]). The dirty model runs on every photo, whichever path (local or API)
+     * reads it, and also when no reading is found.
+     */
+    fun processReadingV4(imagePath: String): String = onRequestThread {
+        Log.d(TAG, "processReadingV4() called: $imagePath state=$state")
+        val bitmap = loadBitmapFromUri(imagePath)
+            ?: return@onRequestThread ReadingV4.json(
+                "ERROR|Unable to decode image",
+                DirtyCheck.unknown("image_not_decoded")
+            )
+        val dirtyFuture = startDirtyCheck(bitmap)
+        val (result, source) = processingRouter.processWithSource(bitmap)
+        val reading = MeterProcessingRouter.withSource(result, source)
+        val dirty = awaitDirtyCheck(dirtyFuture)
+        Log.i(
+            DIRTY_TAG,
+            "verdict=${dirty.verdict} clean=${dirty.cleanScore} dirty=${dirty.dirtyScore} " +
+                "ms=${dirty.durationMs} reason='${dirty.reason}' path=$source " +
+                // withSource adds the 6th field only to a successful reading.
+                "reading=${if (reading.split('|').size == 6) "found" else "not_found"}"
+        )
+        ReadingV4.json(reading, dirty)
+    }.getOrElse { error ->
+        Log.e(TAG, "ONNX reading failed", error)
+        ReadingV4.json(
+            "ERROR|${error.message ?: error.javaClass.simpleName}",
+            DirtyCheck.unknown("engine_error")
+        )
+    }
+
+    private fun startDirtyCheck(bitmap: Bitmap): Future<DirtyCheck>? {
+        val classifier = dirtyClassifier ?: return null
+        return try {
+            dirtyExecutor.submit<DirtyCheck> {
+                val startedAt = System.nanoTime()
+                try {
+                    DirtyCheck.of(classifier.classify(bitmap), elapsedMs(startedAt))
+                } catch (error: Throwable) {
+                    Log.e(DIRTY_TAG, "Dirty check failed", error)
+                    DirtyCheck.unknown("failed: ${error.javaClass.simpleName}", elapsedMs(startedAt))
+                }
+            }
+        } catch (error: Exception) {
+            Log.w(DIRTY_TAG, "Dirty check could not start", error)
+            null
+        }
+    }
+
+    private fun awaitDirtyCheck(future: Future<DirtyCheck>?): DirtyCheck {
+        if (future == null) {
+            return DirtyCheck.unknown(
+                when {
+                    MeterDirtyClassifier.installedFile(appContext) == null -> "model_not_installed"
+                    dirtyFailedGeneration == installedStore.generation -> "model_failed_to_load"
+                    else -> "model_loading"
+                }
+            )
+        }
+        return try {
+            future.get(DIRTY_WAIT_MS, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            Log.w(DIRTY_TAG, "Dirty check took longer than ${DIRTY_WAIT_MS}ms after the reading; ignored")
+            DirtyCheck.unknown("timeout")
+        } catch (error: Exception) {
+            DirtyCheck.unknown("failed: ${error.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * Loads the dirty model once it is installed, and again after a model update. Never throws:
+     * this runs inside the model poll, which must keep running for the reading models.
+     */
+    private fun refreshDirtyModel() {
+        val generation = installedStore.generation
+        if (generation == dirtyLoadedGeneration || generation == dirtyFailedGeneration) return
+        if (MeterDirtyClassifier.installedFile(appContext) == null) return // not downloaded yet
+        try {
+            val next = MeterDirtyClassifier.load(appContext, ModelCrypto(ModelKeyManager())) ?: return
+            val old = dirtyClassifier
+            dirtyClassifier = next
+            dirtyLoadedGeneration = generation
+            if (old != null) retireDirtyClassifier(old)
+            Log.i(DIRTY_TAG, "Dirty model loaded (model generation $generation)")
+        } catch (error: Throwable) {
+            dirtyFailedGeneration = generation
+            Log.e(DIRTY_TAG, "Dirty model could not be loaded; dirty check reports unknown", error)
+        }
+    }
+
+    /** Closes a replaced dirty model after any check already queued on it. */
+    private fun retireDirtyClassifier(old: MeterDirtyClassifier) {
+        try {
+            dirtyExecutor.execute { runCatching { old.close() } }
+        } catch (_: Exception) {
+            runCatching { old.close() }
+        }
+    }
+
+    private fun elapsedMs(startedAt: Long): Long = (System.nanoTime() - startedAt) / 1_000_000
+
     fun classifyImage(imagePath: String): Boolean = onRuntimeThread {
         pipeline?.classifyImage(loadBitmapFromUri(imagePath) ?: return@onRuntimeThread false)
             ?: false
@@ -160,6 +276,7 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
 
     private fun pollAndInitialize() {
         if (state == State.CLOSED) return
+        refreshDirtyModel()
         if (pipeline != null) {
             val generation = installedStore.generation
             if (generation != loadedGeneration) reloadPipeline(generation)
@@ -244,6 +361,8 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
         val installer = ModelInstaller(ModelStorage(appContext))
         val defaults = StaticModelManifestProvider().modelItems.associateBy { it.modelId }
         for (activation in pending) {
+            // The dirty model is not part of the ONNX set, so it is never the reason this failed.
+            if (activation.modelId == MeterDirtyClassifier.MODEL_ID) continue
             val base = defaults[activation.modelId] ?: continue
             val bad = installedStore.installed(activation.modelId)
             if (bad != null) {
@@ -358,6 +477,9 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
             } finally {
                 pipeline = null
             }
+            dirtyClassifier?.let { retireDirtyClassifier(it) }
+            dirtyClassifier = null
+            dirtyExecutor.shutdown()
         }
         executor.shutdown()
         requestExecutor.shutdown()
@@ -365,6 +487,9 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
 
     companion object {
         private const val TAG = "TrueReadEngineRuntime"
+        private const val DIRTY_TAG = "METER_DIRTY"
+        /** Longest wait for the dirty check after the reading itself is done. */
+        private const val DIRTY_WAIT_MS = 2_000L
         private const val ACTIVE_MODEL_DIRECTORY = "trueread_models/active"
         private const val MODEL_CHECK_INTERVAL_SECONDS = 2L
         private const val INITIALIZATION_RETRY_INTERVAL_MS = 60_000L

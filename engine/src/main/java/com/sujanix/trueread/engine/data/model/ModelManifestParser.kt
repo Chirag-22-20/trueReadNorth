@@ -7,7 +7,8 @@ import com.google.gson.JsonParseException
  * Parses the Firebase `model_manifest` JSON (pure, unit-tested).
  *
  * Firebase is the source of truth for each model's version, downloadUrl, size and sha256.
- * The app keeps a fixed list of the 11 model ids and file names; Firebase cannot add models or
+ * The app keeps a fixed list of the 12 model ids and file names (the 11 reading models + the
+ * meter dirty model); Firebase cannot add models or
  * rename files. Each model entry is validated on its own: an invalid entry falls back to the
  * built-in default for that model only, so one typo never blocks the other ten.
  */

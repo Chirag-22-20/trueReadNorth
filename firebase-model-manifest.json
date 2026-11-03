@@ -77,6 +77,13 @@
       "downloadUrl": "https://true-read.com/trueread/models/spoof-clf/download",
       "size": 6227072,
       "sha256": "0ea41ca5818127462d2201fd659679e1df3e844d5ef6cee915a202813a85b0a9"
+    },
+    {
+      "modelId": "meter_dirty",
+      "version": 1,
+      "downloadUrl": "https://true-read.com/trueread/models/meter_dirty/download",
+      "size": 2090332,
+      "sha256": "e6c9a1654d4fbe3f406a21e6c20a2b7e77c039990f0be9a9d3be12627a54cb18"
     }
   ]
 }

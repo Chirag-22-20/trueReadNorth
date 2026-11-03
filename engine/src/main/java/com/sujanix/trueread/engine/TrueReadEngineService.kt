@@ -57,6 +57,11 @@ class TrueReadEngineService : Service() {
             enforceTrustedCaller()
             return runtime.processReadingV3(imagePath)
         }
+
+        override fun processReadingV4(imagePath: String): String {
+            enforceTrustedCaller()
+            return runtime.processReadingV4(imagePath)
+        }
     }
 
     private fun enforceTrustedCaller() {

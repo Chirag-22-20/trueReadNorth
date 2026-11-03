@@ -395,23 +395,24 @@ internal fun StatusReasonSheet(
                 color = TextSecondary
             )
 
-            shownReasons.chunked(2).forEach { rowReasons ->
-                Row(
+            // One reason per row: the old short label, and below it the value that is sent
+            // (e.g. "Bypass" sends "Meter Bypass"), so every reason can be found by either name.
+            shownReasons.forEach { reason ->
+                OutlinedButton(
+                    onClick = { onPick(reason) },
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                 ) {
-                    rowReasons.forEach { reason ->
-                        OutlinedButton(
-                            onClick = {
-                                onPick(reason)
-                            },
-                            modifier = Modifier.weight(1f),
-                            contentPadding = PaddingValues(horizontal = 8.dp)
-                        ) {
-                            Text(tr(reason.title), maxLines = 1)
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(tr(reason.title), fontWeight = FontWeight.SemiBold)
+                        if (reason.postContent != reason.title) {
+                            Text(
+                                reason.postContent,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
                         }
                     }
-                    if (rowReasons.size == 1) Spacer(modifier = Modifier.weight(1f))
                 }
             }
 

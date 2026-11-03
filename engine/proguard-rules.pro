@@ -32,6 +32,10 @@
 # ONNX Runtime accesses parts of its Java API through JNI and reflection.
 -keep class ai.onnxruntime.** { *; }
 
+# TensorFlow Lite (meter dirty model) is also called from native code.
+-keep class org.tensorflow.lite.** { *; }
+-dontwarn org.tensorflow.lite.**
+
 # OkHttp 4.9 probes these optional desktop TLS providers at runtime; the Android
 # artifact does not package them and uses the platform TLS implementation.
 -dontwarn org.bouncycastle.jsse.BCSSLParameters
