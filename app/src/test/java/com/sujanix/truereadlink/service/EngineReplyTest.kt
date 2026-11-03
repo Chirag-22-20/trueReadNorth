@@ -52,4 +52,12 @@ class EngineReplyTest {
         assertEquals("", MeterDirtyRule.exceptionWhenNotFound(EngineReply.from("ERROR|API_NO_READING")))
         assertTrue(EngineReply.from(v4("x", true)).isDirty)
     }
+
+    @Test
+    fun editedReading_meterDirtyIsNeverReplacedByIncorrectReading() {
+        assertEquals("Meter Dirty", MeterDirtyRule.exceptionWhenEdited("Meter Dirty"))
+        assertEquals("Incorrect Reading", MeterDirtyRule.exceptionWhenEdited(""))
+        assertEquals("Incorrect Reading", MeterDirtyRule.exceptionWhenEdited("Incorrect Reading"))
+        assertEquals("Incorrect Reading", MeterDirtyRule.exceptionWhenEdited("Image Spoofed")) // as before
+    }
 }
