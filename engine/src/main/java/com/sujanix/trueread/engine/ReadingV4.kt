@@ -31,22 +31,15 @@ internal data class DirtyCheck(
 
 /**
  * processReadingV4 contract (Engine versionCode 5), one JSON object:
- * `{"result":"<exactly what processReadingV3 returns>","dirty":{"verdict":"clean|dirty|unknown",
- * "clean_score":0.97,"dirty_score":0.03,"ms":85,"reason":""}}`
+ * `{"result":"<exactly what processReadingV3 returns>","meter_dirty":true}`
+ * meter_dirty is true only when the dirty model says dirty; clean, or no answer from the model
+ * (missing, failed, too slow), is false. Scores, time and reason go to the METER_DIRTY log.
  * Built by hand (no reflection), so R8 cannot rename the field names.
  */
 internal object ReadingV4 {
-    fun json(result: String, dirty: DirtyCheck): String {
-        val check = JsonObject().apply {
-            addProperty("verdict", dirty.verdict)
-            dirty.cleanScore?.takeIf { it.isFinite() }?.let { addProperty("clean_score", it) }
-            dirty.dirtyScore?.takeIf { it.isFinite() }?.let { addProperty("dirty_score", it) }
-            addProperty("ms", dirty.durationMs)
-            addProperty("reason", dirty.reason)
-        }
-        return JsonObject().apply {
+    fun json(result: String, dirty: DirtyCheck): String =
+        JsonObject().apply {
             addProperty("result", result)
-            add("dirty", check)
+            addProperty("meter_dirty", dirty.verdict == DirtyCheck.DIRTY)
         }.toString()
-    }
 }

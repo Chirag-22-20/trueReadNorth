@@ -49,23 +49,18 @@ class MeterDirtyTest {
         val json = ReadingV4.json(v3, DirtyCheck.of(MeterDirtyClassifier.Result(true, 0.1f, 0.9f), 42))
         val o = JsonParser.parseString(json).asJsonObject
         assertEquals(v3, o["result"].asString)
-        val d = o["dirty"].asJsonObject
-        assertEquals("dirty", d["verdict"].asString)
-        assertEquals(0.9f, d["dirty_score"].asFloat, 1e-6f)
-        assertEquals(0.1f, d["clean_score"].asFloat, 1e-6f)
-        assertEquals(42L, d["ms"].asLong)
-        assertEquals("", d["reason"].asString)
+        assertTrue(o["meter_dirty"].asBoolean)
+        assertEquals(2, o.size()) // only result and meter_dirty
     }
 
     @Test
-    fun v4ReplyForNoReadingAndUnknownVerdict() {
+    fun v4ReplyIsFalseForCleanAndForNoAnswer() {
+        val clean = ReadingV4.json("NA|unknown|false|kwh|0.0000", DirtyCheck.of(MeterDirtyClassifier.Result(false, 0.9f, 0.1f), 40))
+        assertFalse(JsonParser.parseString(clean).asJsonObject["meter_dirty"].asBoolean)
         val json = ReadingV4.json("ERROR|API_NO_READING", DirtyCheck.unknown("model_not_installed"))
         val o = JsonParser.parseString(json).asJsonObject
         assertEquals("ERROR|API_NO_READING", o["result"].asString)
-        val d = o["dirty"].asJsonObject
-        assertEquals("unknown", d["verdict"].asString)
-        assertEquals("model_not_installed", d["reason"].asString)
-        assertFalse(d.has("dirty_score"))
+        assertFalse(o["meter_dirty"].asBoolean)
     }
 
     @Test
