@@ -106,6 +106,53 @@ class MeterDirtyCaptureTest {
         assertEquals("", vm.state.value.exception)
     }
 
+    /** exceptions and abnormalities of the saved temporary row. */
+    private fun savedRow(key: String): Pair<String, String>? {
+        repeat(50) {
+            db.openHelper.readableDatabase
+                .query("SELECT exceptions, abnormalities FROM temp_meter_table WHERE isKwhOrMD = ?", arrayOf(key))
+                .use { if (it.moveToFirst()) return it.getString(0).orEmpty() to it.getString(1).orEmpty() }
+            Thread.sleep(50)
+        }
+        return null
+    }
+
+    private fun confirmed(reply: String, typed: String? = null): ReadingCaptureViewModel {
+        val vm = ReadingCaptureViewModel(MeterRepository(db.meterDao()), ConsumerSession(context), scope)
+        vm.start(ReadingParameters.KWH, ReadingArgs("12523", "DS-II", "1", listOf("KWH"), "Passed"))
+        shadowOf(Looper.getMainLooper()).idle()
+        val photo = File.createTempFile("meter", ".jpg", context.cacheDir)
+        vm.onEngineResult(vm.onImageReady(Uri.fromFile(photo), photo), reply)
+        if (typed != null) vm.setManualReading(typed)
+        assertTrue(vm.confirm(isEditMode = typed != null, isOffline = false))
+        return vm
+    }
+
+    @Test
+    fun notEditedReading_isSavedWithNoExceptionFound_abnormalitiesUnchanged() {
+        confirmed(v4("6350|digital|false|kwh|0.9800|api", "clean"))
+        assertEquals("No Exception Found" to "", savedRow("KWH"))
+    }
+
+    @Test
+    fun notEditedReading_dirtyPhoto_stillNoExceptionFound() {
+        // A photo with a reading never gets "Meter Dirty".
+        confirmed(v4("6350|digital|false|kwh|0.9800|local", "dirty"))
+        assertEquals("No Exception Found" to "", savedRow("KWH"))
+    }
+
+    @Test
+    fun editedReading_isSavedWithIncorrectReading() {
+        confirmed(v4("6350|digital|false|kwh|0.9800|api", "clean"), typed = "6351")
+        assertEquals("Incorrect Reading" to "Incorrect Reading", savedRow("KWH"))
+    }
+
+    @Test
+    fun spoofedReading_keepsImageSpoofed() {
+        confirmed(v4("6350|digital|true|kwh|0.9800|api", "clean"))
+        assertEquals("Image Spoofed" to "Image Spoofed", savedRow("KWH"))
+    }
+
     @Test
     fun nextPhotoClearsMeterDirty() {
         val vm = ReadingCaptureViewModel(MeterRepository(db.meterDao()), ConsumerSession(context), scope)
