@@ -59,5 +59,20 @@ class EngineReplyTest {
         assertEquals("Incorrect Reading", MeterDirtyRule.exceptionWhenEdited(""))
         assertEquals("Incorrect Reading", MeterDirtyRule.exceptionWhenEdited("Incorrect Reading"))
         assertEquals("Incorrect Reading", MeterDirtyRule.exceptionWhenEdited("Image Spoofed")) // as before
+        assertEquals("Incorrect Reading", MeterDirtyRule.exceptionWhenEdited("No Exception Found"))
+    }
+
+    @Test
+    fun noExceptionFound_onlyForCapturedReadingsNotEdited() {
+        assertEquals("No Exception Found", MeterDirtyRule.savedException(""))
+        assertEquals("Image Spoofed", MeterDirtyRule.savedException("Image Spoofed"))
+        assertEquals("Incorrect Reading", MeterDirtyRule.savedException("Incorrect Reading"))
+        // Record for a Passed reading: only rows saved as "No Exception Found" get it.
+        assertEquals("No Exception Found", MeterDirtyRule.exceptionWhenPassed("No Exception Found"))
+        assertEquals("", MeterDirtyRule.exceptionWhenPassed("")) // analog defaults / not-available rows
+        assertEquals("", MeterDirtyRule.exceptionWhenPassed("Image Spoofed")) // as before
+        // A restored row is edited on screen with an empty exception, as before.
+        assertEquals("", MeterDirtyRule.screenException("No Exception Found"))
+        assertEquals("Incorrect Reading", MeterDirtyRule.screenException("Incorrect Reading"))
     }
 }

@@ -414,6 +414,8 @@ class UserRepository @Inject constructor(
 
                     } else {
                         ocrReadingStatus = "Passed"
+                        // Captured and not edited: "No Exception Found"; other rows stay empty.
+                        ocrReadingException = MeterDirtyRule.exceptionWhenPassed(kwhOcrException)
 
                     }
 

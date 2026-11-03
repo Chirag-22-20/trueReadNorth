@@ -140,7 +140,7 @@ class ReadingCaptureViewModel @Inject constructor(
                 imageFilePath = path,
                 reading = meter.readingKwh,
                 manualReading = meter.manual,
-                exception = meter.exceptions,
+                exception = MeterDirtyRule.screenException(meter.exceptions),
                 isOcrAccepted = meter.kwhStatus == "Passed",
                 meterStatus = meter.meterStatus,
                 isLoading = false,
@@ -370,7 +370,8 @@ class ReadingCaptureViewModel @Inject constructor(
             readingType = s.paramValue,
             readingKwh = s.reading,
             kwhStatus = if (edited) "Failed" else "Passed",
-            exceptions = s.exception,
+            // Not edited and no other exception: "No Exception Found" (abnormalities stays as before).
+            exceptions = MeterDirtyRule.savedException(s.exception),
             manual = finalReading,
             isKwhOrMD = parameter.key,
             remark = when {

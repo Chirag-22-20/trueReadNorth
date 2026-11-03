@@ -48,4 +48,21 @@ object MeterDirtyRule {
      */
     fun exceptionWhenEdited(current: String): String =
         if (current == EXCEPTION) EXCEPTION else INCORRECT_READING
+
+    /** A captured reading the reader did not edit, with no other exception (asked 3 Nov 2026). */
+    const val NO_EXCEPTION_FOUND = "No Exception Found"
+
+    /** Exception saved for a reading confirmed on a capture screen: empty becomes "No Exception Found". */
+    fun savedException(screenException: String): String = screenException.ifBlank { NO_EXCEPTION_FOUND }
+
+    /** The screen works with an empty exception; "No Exception Found" is only what gets saved. */
+    fun screenException(savedException: String): String =
+        if (savedException == NO_EXCEPTION_FOUND) "" else savedException
+
+    /**
+     * Exception sent for a reading whose OCR status is Passed: "No Exception Found" only for a
+     * reading saved that way from a capture screen; anything else stays empty as before.
+     */
+    fun exceptionWhenPassed(savedException: String): String =
+        if (savedException == NO_EXCEPTION_FOUND) NO_EXCEPTION_FOUND else ""
 }
