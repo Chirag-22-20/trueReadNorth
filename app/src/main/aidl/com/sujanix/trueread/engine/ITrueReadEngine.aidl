@@ -20,6 +20,6 @@ interface ITrueReadEngine {
     /** processReadingV2 + a 6th field: local or api (successful readings only). Added in Engine versionCode 4. */
     String processReadingV3(String imagePath);
 
-    /** processReadingV3 + the meter dirty model's verdict, as JSON. Added in Engine versionCode 5. */
+    /** processReadingV3 + meter_dirty true/false, as JSON. Added 3 Nov 2026 (Engine renumbered to versionCode 1). */
     String processReadingV4(String imagePath);
 }

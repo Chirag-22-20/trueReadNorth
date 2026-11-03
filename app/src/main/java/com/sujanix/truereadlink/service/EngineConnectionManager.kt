@@ -10,7 +10,6 @@ import android.os.Looper
 import com.sujanix.truereadlink.utils.AppLog as Log
 import java.util.concurrent.atomic.AtomicBoolean
 import com.sujanix.trueread.engine.ITrueReadEngine
-import com.sujanix.truereadlink.ui.activity.EnginePackage
 
 /** Owns the client side of the separately installed Engine service. */
 class EngineConnectionManager(
@@ -142,18 +141,9 @@ class EngineConnectionManager(
             }
         }
         mainHandler.postDelayed(timeout, INFERENCE_TIMEOUT_MS)
-        // Engine 5+ also runs the meter dirty model on the photo (V4, JSON; see EngineReply).
-        // Engine 4 says whether the local model or the API read the photo (V3, 6th field).
-        // Older Engines do not have those calls, so they keep getting the call they know.
-        val engineVersion = runCatching { EnginePackage(appContext).installedVersion() }.getOrDefault(0L)
         Thread {
             val result = try {
-                val reply: String? = when {
-                    engineVersion >= ENGINE_VERSION_WITH_DIRTY_CHECK -> currentEngine.processReadingV4(imagePath)
-                    engineVersion >= ENGINE_VERSION_WITH_SOURCE -> currentEngine.processReadingV3(imagePath)
-                    else -> currentEngine.processReadingV2(imagePath)
-                }
-                (reply ?: "ERROR|Engine returned no result").also {
+                readWithNewestCall(currentEngine, imagePath).also {
                     Log.d(TAG, "LOCAL_INFERENCE_RESULT: $it")
                 }
             } catch (error: Exception) {
@@ -223,14 +213,20 @@ class EngineConnectionManager(
         private const val HEALTHY_RESPONSE = "Engine is healthy"
         private const val RETRY_DELAY_MS = 1_000L
         // Must exceed the Engine's own worst case: 20 s local ONNX timeout + 8 s API fallback
-        // (+ at most 2 s more for the meter dirty check, Engine 5+): 30 s.
+        // (+ at most 2 s more for the meter dirty check, V4): 30 s.
         // At 20 s the app gave up before the Engine's API fallback could ever answer.
         private const val INFERENCE_TIMEOUT_MS = 32_000L
 
-        /** First Engine versionCode with processReadingV3 (reading source). */
-        const val ENGINE_VERSION_WITH_SOURCE = 4L
-
-        /** First Engine versionCode with processReadingV4 (meter dirty model on every photo). */
-        const val ENGINE_VERSION_WITH_DIRTY_CHECK = 5L
+        /**
+         * Newest reading call the installed Engine has: V4 (reading + meter dirty), else V3
+         * (reading + local/api), else V2. An Engine without a call answers it with null (unknown
+         * AIDL method), so the next older call is tried. Chosen by asking, not by the Engine's
+         * versionCode, because the Engine was renumbered to 1 on 3 Nov 2026.
+         */
+        internal fun readWithNewestCall(engine: ITrueReadEngine, imagePath: String): String =
+            engine.processReadingV4(imagePath)
+                ?: engine.processReadingV3(imagePath)
+                ?: engine.processReadingV2(imagePath)
+                ?: "ERROR|Engine returned no result"
     }
 }

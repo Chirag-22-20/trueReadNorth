@@ -5,7 +5,7 @@ class StaticModelManifestProvider : ModelManifestProvider {
     companion object {
         private const val CHUNK_SIZE = 2L * 1024L * 1024L
         private const val MODEL_SET_ID = "trueread"
-        private const val MODEL_SET_VERSION = 2
+        private const val MODEL_SET_VERSION = 1
         private const val MODEL_VERSION = 1
     }
 

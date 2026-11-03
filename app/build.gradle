@@ -36,8 +36,8 @@ android {
         applicationId "com.sujanix.truereadlink"
         minSdk 26
         targetSdk 34
-        versionCode 14
-        versionName "7.2.14"
+        versionCode 17
+        versionName "7.2.17"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         kapt {
