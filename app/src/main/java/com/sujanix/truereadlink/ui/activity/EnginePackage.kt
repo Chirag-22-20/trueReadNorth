@@ -38,6 +38,15 @@ internal class EnginePackage(private val context: Context) {
         return version >= requiredVersion
     }
 
+    /** versionCode of a downloaded file that is the Engine, or null when it is not the Engine. */
+    @Suppress("DEPRECATION")
+    private fun engineVersionOf(file: File): Long? {
+        if (!file.isFile || file.length() == 0L) return null
+        val info = packageManager.getPackageArchiveInfo(file.absolutePath, 0) ?: return null
+        if (info.packageName != PACKAGE) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) info.longVersionCode else info.versionCode.toLong()
+    }
+
     fun isInstalled(): Boolean {
 
         return try {
@@ -158,13 +167,21 @@ internal class EnginePackage(private val context: Context) {
             }
 
             if (!isValidApk(partFile)) {
+                // Say why: an Engine older than required (server not updated yet, or Remote
+                // Config asking for too high a version) is not a network problem.
+                val serverVersion = engineVersionOf(partFile)
                 partFile.delete()
+                if (serverVersion != null) throw EngineTooOldException(serverVersion, requiredVersion)
                 throw IOException("Downloaded file is not a valid TrueRead Engine APK")
             }
             apkFile.delete()
             if (!partFile.renameTo(apkFile)) throw IOException("Unable to save Engine APK")
             apkFile
         }
+
+    /** The server's Engine downloaded fine but is older than the version billing needs. */
+    class EngineTooOldException(val serverVersion: Long, val requiredVersion: Long) :
+        IOException("Engine on the server is version $serverVersion; version $requiredVersion or newer is required")
 
     companion object {
         const val PACKAGE =
