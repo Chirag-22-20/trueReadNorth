@@ -326,7 +326,12 @@ class ReadingCaptureViewModel @Inject constructor(
         val trimmed = value.trim()
         state.copy(
             manualReading = value,
-            exception = if (!state.isNotFound && trimmed != state.reading.trim()) "Incorrect Reading" else "",
+            exception = when {
+                // "Meter Dirty" is never replaced by "Incorrect Reading" (asked 3 Nov 2026).
+                state.exception == MeterDirtyRule.EXCEPTION -> MeterDirtyRule.EXCEPTION
+                !state.isNotFound && trimmed != state.reading.trim() -> MeterDirtyRule.exceptionWhenEdited(state.exception)
+                else -> ""
+            },
             isNextEnabled = state.imageUri != null && state.reading.isNotBlank() && !state.isNotFound && trimmed.isNotEmpty()
         )
     }

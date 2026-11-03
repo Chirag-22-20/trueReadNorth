@@ -81,6 +81,32 @@ class MeterDirtyCaptureTest {
     }
 
     @Test
+    fun typingAReading_keepsMeterDirty_neverIncorrectReading() {
+        val vm = ReadingCaptureViewModel(MeterRepository(db.meterDao()), ConsumerSession(context), scope)
+        vm.start(ReadingParameters.KWH, ReadingArgs("12523", "DS-II", "1", listOf("KWH"), "Passed"))
+        shadowOf(Looper.getMainLooper()).idle()
+        val photo = File.createTempFile("meter", ".jpg", context.cacheDir)
+        vm.onEngineResult(vm.onImageReady(Uri.fromFile(photo), photo), v4("ERROR|API_NO_READING", "dirty"))
+        vm.setManualReading("6351")
+        assertEquals("Meter Dirty", vm.state.value.exception)
+        vm.setManualReading("")
+        assertEquals("Meter Dirty", vm.state.value.exception)
+    }
+
+    @Test
+    fun editingAFoundReading_isStillIncorrectReading() {
+        val vm = ReadingCaptureViewModel(MeterRepository(db.meterDao()), ConsumerSession(context), scope)
+        vm.start(ReadingParameters.KWH, ReadingArgs("12523", "DS-II", "1", listOf("KWH"), "Passed"))
+        shadowOf(Looper.getMainLooper()).idle()
+        val photo = File.createTempFile("meter", ".jpg", context.cacheDir)
+        vm.onEngineResult(vm.onImageReady(Uri.fromFile(photo), photo), v4("6350|digital|false|kwh|0.9800|api", "clean"))
+        vm.setManualReading("6351")
+        assertEquals("Incorrect Reading", vm.state.value.exception)
+        vm.setManualReading("6350")
+        assertEquals("", vm.state.value.exception)
+    }
+
+    @Test
     fun nextPhotoClearsMeterDirty() {
         val vm = ReadingCaptureViewModel(MeterRepository(db.meterDao()), ConsumerSession(context), scope)
         vm.start(ReadingParameters.KWH, ReadingArgs("12523", "DS-II", "1", listOf("KWH"), "Passed"))

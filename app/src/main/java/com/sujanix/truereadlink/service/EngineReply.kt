@@ -38,6 +38,14 @@ data class EngineReply(
 /** The old app's rule (OCR fragments): no reading found and the meter dirty model says dirty. */
 object MeterDirtyRule {
     const val EXCEPTION = "Meter Dirty"
+    const val INCORRECT_READING = "Incorrect Reading"
 
     fun exceptionWhenNotFound(reply: EngineReply): String = if (reply.isDirty) EXCEPTION else ""
+
+    /**
+     * Exception for a reading the reader changed (asked 3 Nov 2026): "Meter Dirty" stays
+     * "Meter Dirty"; anything else becomes "Incorrect Reading" as before. Status is not affected.
+     */
+    fun exceptionWhenEdited(current: String): String =
+        if (current == EXCEPTION) EXCEPTION else INCORRECT_READING
 }

@@ -41,6 +41,7 @@ import com.sujanix.truereadlink.data.remote.S3Uploader
 import com.sujanix.truereadlink.data.remote.response.ErrorConsumer
 import com.sujanix.truereadlink.data.intake.IntakeSync
 import com.sujanix.truereadlink.data.local.dao.OutboxDao
+import com.sujanix.truereadlink.service.MeterDirtyRule
 
 /**
  * Repository for managing user-related operations and interacting with AWS S3 and local databases.
@@ -408,7 +409,8 @@ class UserRepository @Inject constructor(
                 try {
                     if (ocrReading.toFloat() != manualReading.toFloat()) {
                         ocrReadingStatus = "Failed"
-                        ocrReadingException = "Incorrect Reading"
+                        // Same status; only "Meter Dirty" is kept instead of "Incorrect Reading".
+                        ocrReadingException = MeterDirtyRule.exceptionWhenEdited(kwhOcrException)
 
                     } else {
                         ocrReadingStatus = "Passed"
