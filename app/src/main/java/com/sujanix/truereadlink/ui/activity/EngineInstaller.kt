@@ -223,7 +223,15 @@ internal class EngineInstaller(
                 engineInstallInProgress = false
 
                 engineDownloadDialog.showBlocked(
-                    message = activity.tr("Engine download failed. The TrueRead Engine is needed to continue billing.\n\nCheck the internet connection and try again."),
+                    message = if (e is EnginePackage.EngineTooOldException) {
+                        // Not a network problem: the server has an older Engine than required.
+                        activity.tr(
+                            "The TrueRead Engine on the server (version %1\$d) is older than the version needed (%2\$d).\n\nPlease contact your admin to update it.",
+                            e.serverVersion, e.requiredVersion
+                        )
+                    } else {
+                        activity.tr("Engine download failed. The TrueRead Engine is needed to continue billing.\n\nCheck the internet connection and try again.")
+                    },
                     actionLabel = activity.tr("Retry"),
                     onAction = { checkEngine() },
                     onExit = { activity.finish() },

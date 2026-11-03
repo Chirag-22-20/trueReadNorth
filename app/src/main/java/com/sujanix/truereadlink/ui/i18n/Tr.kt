@@ -227,6 +227,7 @@ object Tr {
         "Engine download failed. The TrueRead Engine is needed to continue billing.\n\nCheck the internet connection and try again." to R.string.t_engine_download_failed_the_trueread_engine_is_ne,
         "Retry" to R.string.t_retry,
         "TrueRead Engine update required.\n\nInstall the Engine (version %1\$d or newer) to continue billing." to R.string.t_trueread_engine_update_required_install_the_engi,
+        "The TrueRead Engine on the server (version %1\$d) is older than the version needed (%2\$d).\n\nPlease contact your admin to update it." to R.string.t_engine_on_server_older_than_needed,
         "Install" to R.string.t_install,
         "To install the TrueRead Engine, allow TrueRead Link to install apps (Install unknown apps), then come back." to R.string.t_to_install_the_trueread_engine_allow_trueread_li,
         "Open settings" to R.string.t_open_settings,

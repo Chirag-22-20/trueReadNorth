@@ -217,6 +217,7 @@
     <string name="t_engine_download_failed_the_trueread_engine_is_ne">इंजन डाउनलोड नहीं हो सका। बिलिंग जारी रखने के लिए TrueRead Engine ज़रूरी है।\n\nइंटरनेट कनेक्शन जाँचें और फिर से कोशिश करें।</string>
     <string name="t_retry">फिर से कोशिश करें</string>
     <string name="t_trueread_engine_update_required_install_the_engi">TrueRead Engine अपडेट ज़रूरी है।\n\nबिलिंग जारी रखने के लिए Engine (वर्ज़न %1$d या नया) इंस्टॉल करें।</string>
+    <string name="t_engine_on_server_older_than_needed">सर्वर पर मौजूद TrueRead Engine (वर्ज़न %1$d) ज़रूरी वर्ज़न (%2$d) से पुराना है।\n\nइसे अपडेट करवाने के लिए अपने एडमिन से संपर्क करें।</string>
     <string name="t_install">इंस्टॉल करें</string>
     <string name="t_to_install_the_trueread_engine_allow_trueread_li">TrueRead Engine इंस्टॉल करने के लिए TrueRead Link को ऐप इंस्टॉल करने की अनुमति दें (Install unknown apps), फिर वापस आएँ।</string>
     <string name="t_open_settings">सेटिंग्स खोलें</string>

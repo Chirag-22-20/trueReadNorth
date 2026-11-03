@@ -222,6 +222,7 @@
     <string name="t_engine_download_failed_the_trueread_engine_is_ne">Engine download failed. The TrueRead Engine is needed to continue billing.\n\nCheck the internet connection and try again.</string>
     <string name="t_retry">Retry</string>
     <string name="t_trueread_engine_update_required_install_the_engi">TrueRead Engine update required.\n\nInstall the Engine (version %1$d or newer) to continue billing.</string>
+    <string name="t_engine_on_server_older_than_needed">The TrueRead Engine on the server (version %1$d) is older than the version needed (%2$d).\n\nPlease contact your admin to update it.</string>
     <string name="t_install">Install</string>
     <string name="t_to_install_the_trueread_engine_allow_trueread_li">To install the TrueRead Engine, allow TrueRead Link to install apps (Install unknown apps), then come back.</string>
     <string name="t_open_settings">Open settings</string>
