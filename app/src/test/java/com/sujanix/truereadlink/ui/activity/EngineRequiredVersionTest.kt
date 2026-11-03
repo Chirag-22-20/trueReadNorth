@@ -39,8 +39,10 @@ class EngineRequiredVersionTest {
 
     @Test
     fun remoteConfigRaisesTheRequiredVersionButNeverBelowTheAppMinimum() {
-        assertEquals(2L, EnginePackage.requiredVersion(null))
-        assertEquals(2L, EnginePackage.requiredVersion(1))
+        // App minimum is 1 since the Engine was renumbered to versionCode 1 (3 Nov 2026).
+        assertEquals(1L, EnginePackage.requiredVersion(null))
+        assertEquals(1L, EnginePackage.requiredVersion(0))
+        assertEquals(1L, EnginePackage.requiredVersion(1))
         assertEquals(2L, EnginePackage.requiredVersion(2))
         assertEquals(5L, EnginePackage.requiredVersion(5))
     }

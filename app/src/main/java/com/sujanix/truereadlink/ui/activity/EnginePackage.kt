@@ -171,7 +171,8 @@ internal class EnginePackage(private val context: Context) {
             "com.sujanix.trueread.engine"
 
         /** The app's built-in minimum Engine version. */
-        const val REQUIRED_VERSION = 2
+        // The Engine was renumbered to versionCode 1 on 3 Nov 2026 (was 5).
+        const val REQUIRED_VERSION = 1
 
         /** Remote Config may raise the required version, never lower it below [REQUIRED_VERSION]. */
         fun requiredVersion(remote: Int?): Long =
