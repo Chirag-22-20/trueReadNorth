@@ -30,6 +30,7 @@ firebaseBom = "33.5.1"
 firebaseConfigEngine = "22.0.0"
 opencv = "4.5.3.0"
 onnxruntime = "1.31.0"
+tflite = "2.16.1"
 junit = "4.13.2"
 robolectric = "4.14.1"
 androidxTestCore = "1.6.1"
@@ -93,6 +94,8 @@ firebase-auth-ktx = { module = "com.google.firebase:firebase-auth-ktx" }
 firebase-config-ktx-engine = { module = "com.google.firebase:firebase-config-ktx", version.ref = "firebaseConfigEngine" }
 opencv-contrib = { module = "com.quickbirdstudios:opencv-contrib", version.ref = "opencv" }
 onnxruntime-android = { module = "com.microsoft.onnxruntime:onnxruntime-android", version.ref = "onnxruntime" }
+# Engine only: runs the old app's meter_dirty.tflite model unchanged.
+tensorflow-lite = { module = "org.tensorflow:tensorflow-lite", version.ref = "tflite" }
 junit = { module = "junit:junit", version.ref = "junit" }
 robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }

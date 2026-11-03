@@ -11,6 +11,8 @@ import com.sujanix.truereadlink.data.repository.MeterRepository
 import com.sujanix.truereadlink.di.AppModule.ApplicationScope
 import com.sujanix.truereadlink.session.ConsumerSession
 import com.sujanix.truereadlink.service.EngineReadingResponse
+import com.sujanix.truereadlink.service.EngineReply
+import com.sujanix.truereadlink.service.MeterDirtyRule
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -235,14 +237,20 @@ class ReadingCaptureViewModel @Inject constructor(
             Log.d(TAG, "Ignoring stale Engine response for capture $id")
             return
         }
-        val response = EngineReadingResponse.parse(result)
+        // Engine 5+ adds the meter dirty model's verdict; the reading result itself is unchanged.
+        val reply = EngineReply.from(result)
+        val response = EngineReadingResponse.parse(reply.result)
+        val found = response != null && response.isUsable()
+        logDirtyCheck(reply, found, response)
         if (response == null || !response.isUsable()) {
-            Log.w("LOCAL_INFERENCE_INVALID_RESULT", "parameter=${parameter.key} result=$result")
+            Log.w("LOCAL_INFERENCE_INVALID_RESULT", "parameter=${parameter.key} result=${reply.result}")
             _state.update {
                 it.copy(
                     reading = ReadingCaptureState.NOT_FOUND,
                     manualReading = "",
                     meterStatus = "NO",
+                    // Old rule: no reading found and the dirty model says dirty -> "Meter Dirty".
+                    exception = MeterDirtyRule.exceptionWhenNotFound(reply),
                     isLoading = false,
                     isNextEnabled = false,
                     isEngineReading = false,
@@ -272,6 +280,23 @@ class ReadingCaptureViewModel @Inject constructor(
             session.saveMeterType(response.meterType)
         }
         Log.i("BILLING_RESULT_SOURCE", "parameter=${parameter.key} source=${response.source.ifBlank { "local (Engine < 4)" }}")
+    }
+
+    /** One line per photo: what the meter dirty model said, and whether it set an exception. */
+    private fun logDirtyCheck(reply: EngineReply, found: Boolean, response: EngineReadingResponse?) {
+        val dirty = reply.dirty
+        val exception = if (found) "" else MeterDirtyRule.exceptionWhenNotFound(reply)
+        Log.i(
+            DIRTY_TAG,
+            "consumer=${args.consumerNo} parameter=${parameter.key} " +
+                "reading=${if (found) "found" else "not_found"} path=${response?.source?.ifBlank { "?" } ?: "-"} " +
+                if (dirty == null) {
+                    "verdict=none (Engine older than 5)"
+                } else {
+                    "verdict=${dirty.verdict} dirty_score=${dirty.dirtyScore} clean_score=${dirty.cleanScore} " +
+                        "ms=${dirty.durationMs} reason='${dirty.reason}' exception='$exception'"
+                }
+        )
     }
 
     fun canEdit(state: ReadingCaptureState = _state.value): Boolean {
@@ -434,6 +459,7 @@ class ReadingCaptureViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "ReadingCapture"
+        private const val DIRTY_TAG = "METER_DIRTY"
 
         /** Re-verify only kWh, only a reading confirmed offline, only when the screen opens online. */
         internal fun needsReread(key: String, savedOffline: Boolean, isOfflineNow: Boolean): Boolean =

@@ -42,7 +42,7 @@ class ModelManifestParserTest {
         assertEquals(newSha.lowercase(), spoof.sha256) // stored lowercase
         assertEquals("spoof_clf.int8.onnx", spoof.fileName) // file name stays fixed in the app
         assertEquals(3, manifest.modelSetVersion)
-        assertEquals(11, manifest.models.size)
+        assertEquals(12, manifest.models.size)
     }
 
     @Test fun invalidEntryFallsBackForThatModelOnly() {
@@ -51,7 +51,7 @@ class ModelManifestParserTest {
         val dial = result.manifest.models.first { it.modelId == "dial-obb" }
         assertEquals(1, dial.version) // built-in default kept
         assertTrue(result.warnings.any { it.startsWith("dial-obb") })
-        assertEquals(11, result.manifest.models.size)
+        assertEquals(12, result.manifest.models.size)
     }
 
     @Test fun httpUrlIsRejected() {

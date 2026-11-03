@@ -13,8 +13,8 @@ android {
         applicationId "com.sujanix.trueread.engine"
         minSdk 26
         targetSdk 34
-        versionCode 4
-        versionName "3.1"
+        versionCode 5
+        versionName "3.2"
         ndk {
             //noinspection ChromeOsAbiSupport
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -87,6 +87,8 @@ dependencies {
     // Image processing and CPU ONNX inference for the unified model pipeline
     implementation libs.opencv.contrib
     implementation libs.onnxruntime.android
+    // Meter dirty model (the old app's .tflite file, run as it was)
+    implementation libs.tensorflow.lite
 
     // Room
     implementation libs.room.runtime

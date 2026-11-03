@@ -31,7 +31,10 @@ class StaticModelManifestProvider : ModelManifestProvider {
         model("parameter_clf", "parameter_clf.int8.onnx", 6_227_895L,
             "6406E1108D680BCEB3B7F1199D96A164116D6049B7DB529703E05C4A48EE4C49", "parameter-clf"),
         model("spoof_clf", "spoof_clf.int8.onnx", 6_227_072L,
-            "0EA41CA5818127462D2201FD659679E1DF3E844D5EF6CEE915A202813A85B0A9", "spoof-clf")
+            "0EA41CA5818127462D2201FD659679E1DF3E844D5EF6CEE915A202813A85B0A9", "spoof-clf"),
+        // The old app's meter dirty model (TFLite). Optional: the reading does not wait for it.
+        model("meter_dirty", "meter_dirty.tflite", 2_090_332L,
+            "E6C9A1654D4FBE3F406A21E6C20A2B7E77C039990F0BE9A9D3BE12627A54CB18")
     )
 
     private fun model(

@@ -142,13 +142,18 @@ class EngineConnectionManager(
             }
         }
         mainHandler.postDelayed(timeout, INFERENCE_TIMEOUT_MS)
-        // Engine 4+ also says whether the local model or the API read the photo (6th field).
-        // Older Engines do not have that call, so they keep getting the V2 call.
-        val useV3 = runCatching { EnginePackage(appContext).installedVersion() >= ENGINE_VERSION_WITH_SOURCE }
-            .getOrDefault(false)
+        // Engine 5+ also runs the meter dirty model on the photo (V4, JSON; see EngineReply).
+        // Engine 4 says whether the local model or the API read the photo (V3, 6th field).
+        // Older Engines do not have those calls, so they keep getting the call they know.
+        val engineVersion = runCatching { EnginePackage(appContext).installedVersion() }.getOrDefault(0L)
         Thread {
             val result = try {
-                (if (useV3) currentEngine.processReadingV3(imagePath) else currentEngine.processReadingV2(imagePath)).also {
+                val reply: String? = when {
+                    engineVersion >= ENGINE_VERSION_WITH_DIRTY_CHECK -> currentEngine.processReadingV4(imagePath)
+                    engineVersion >= ENGINE_VERSION_WITH_SOURCE -> currentEngine.processReadingV3(imagePath)
+                    else -> currentEngine.processReadingV2(imagePath)
+                }
+                (reply ?: "ERROR|Engine returned no result").also {
                     Log.d(TAG, "LOCAL_INFERENCE_RESULT: $it")
                 }
             } catch (error: Exception) {
@@ -217,11 +222,15 @@ class EngineConnectionManager(
         private const val ENGINE_SERVICE = "com.sujanix.trueread.engine.TrueReadEngineService"
         private const val HEALTHY_RESPONSE = "Engine is healthy"
         private const val RETRY_DELAY_MS = 1_000L
-        // Must exceed the Engine's own worst case: 20 s local ONNX timeout + 8 s API fallback.
+        // Must exceed the Engine's own worst case: 20 s local ONNX timeout + 8 s API fallback
+        // (+ at most 2 s more for the meter dirty check, Engine 5+): 30 s.
         // At 20 s the app gave up before the Engine's API fallback could ever answer.
         private const val INFERENCE_TIMEOUT_MS = 32_000L
 
         /** First Engine versionCode with processReadingV3 (reading source). */
         const val ENGINE_VERSION_WITH_SOURCE = 4L
+
+        /** First Engine versionCode with processReadingV4 (meter dirty model on every photo). */
+        const val ENGINE_VERSION_WITH_DIRTY_CHECK = 5L
     }
 }
