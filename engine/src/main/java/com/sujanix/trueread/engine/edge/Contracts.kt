@@ -107,6 +107,15 @@ data class Thresholds(
     val spoofGate: Boolean = false,
 )
 
+/**
+ * One character of the reading and how sure the model was of it.
+ *
+ * [index] is the position in [MeterReading.reading], so a UI can underline the
+ * weak digit in place. The decimal point is a character like any other and has
+ * its own confidence.
+ */
+data class CharScore(val index: Int, val char: String, val confidence: Float)
+
 /** The five-field Bihar contract, exactly as the server returns it. */
 data class MeterReading(
     val reading: String,
@@ -115,19 +124,59 @@ data class MeterReading(
     val parameter: String,
     val spoof: Boolean,
     val spoofConfidence: Float,
+    /**
+     * Per-character confidence, index-aligned with [reading]. Empty when
+     * nothing was read -- never partially filled, so `size == reading.length`
+     * whenever it is non-empty.
+     */
+    val characters: List<CharScore> = emptyList(),
 ) {
-    fun toMap(): Map<String, Any> = mapOf(
-        "Reading" to reading,
-        "Confidence Score" to if (reading != "NA") "%.4f".format(confidence) else "None",
-        "Meter Type" to meterType,
-        "Parameter" to parameter,
-        "Spoof" to spoof,
-    )
+    /** The character the model was least sure of, or null if nothing was read. */
+    val weakest: CharScore? get() = characters.minByOrNull { it.confidence }
+
+    /** Characters below [floor] -- what a review UI should highlight. */
+    fun suspect(floor: Float = 0.90f): List<CharScore> =
+        characters.filter { it.confidence < floor }
+
+    /**
+     * The server's response shape. `Characters` is OMITTED rather than sent
+     * empty when there is no reading, so a no-read body stays byte-identical
+     * to the contract that shipped before per-character scores existed.
+     */
+    fun toMap(): Map<String, Any> {
+        val m = LinkedHashMap<String, Any>()
+        m["Reading"] = reading
+        m["Confidence Score"] =
+            if (reading != "NA") "%.4f".format(confidence) else "None"
+        if (characters.isNotEmpty()) {
+            m["Characters"] = characters.map {
+                mapOf("index" to it.index, "char" to it.char,
+                      "confidence" to it.confidence)
+            }
+        }
+        m["Meter Type"] = meterType
+        m["Parameter"] = parameter
+        m["Spoof"] = spoof
+        return m
+    }
 
     companion object {
         fun noDials(spoof: Boolean, spoofConf: Float) =
             MeterReading("No dials found", 0f, "None", "kwh", spoof, spoofConf)
         fun unreadable(spoof: Boolean, spoofConf: Float) =
             MeterReading("NA", 0f, "None", "kwh", spoof, spoofConf)
+
+        /**
+         * Zip a decoded reading with its per-character confidences.
+         *
+         * Returns empty on a length mismatch rather than a misaligned list: a
+         * wrong index pointing at the wrong digit is worse than no index at
+         * all. A mismatch means the text was reformatted after decoding, which
+         * nothing in this pipeline does -- so it is a guard, not a code path.
+         */
+        fun charScores(text: String, confs: List<Float>): List<CharScore> {
+            if (text.isEmpty() || text.length != confs.size) return emptyList()
+            return text.mapIndexed { i, c -> CharScore(i, c.toString(), confs[i]) }
+        }
     }
 }

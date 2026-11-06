@@ -303,6 +303,10 @@ class BiharEdgeEngine(
     private data class Candidate(
         val text: String, val conf: Float, val source: String,
         val meterType: String, val minConf: Float,
+        // Rides WITH the candidate, never on the engine: three decodes can run
+        // for one dial (digital, deskewed re-read, analog) and only the winner's
+        // confidences may reach the caller.
+        val charConfs: List<Float> = emptyList(),
     )
 
     /**
@@ -330,14 +334,16 @@ class BiharEdgeEngine(
     private fun readDial(crop: Mat): Candidate {
         val (mtype, _) = dialType(crop)
         val first = ocr(crop, digital = true)
-        val primary = Candidate(first.text, first.meanConf, "digital", "digital", first.minConf)
+        val primary = Candidate(first.text, first.meanConf, "digital", "digital",
+            first.minConf, first.charConfs)
 
         val challengers = ArrayList<Candidate>()
         if (first.text.isEmpty() || first.minConf < thresholds.deskewMinCharConf) {
             val (deskewed, angle) = Preprocess.correctSkew(crop)
             if (first.text.isEmpty() || Math.abs(angle) >= thresholds.skewRetryAngleDeg) {
                 val d = ocr(deskewed, digital = true)
-                challengers.add(Candidate(d.text, d.meanConf, "digital_deskew", "digital", d.minConf))
+                challengers.add(Candidate(d.text, d.meanConf, "digital_deskew", "digital",
+                    d.minConf, d.charConfs))
             }
             if (deskewed !== crop) deskewed.release()
         }
@@ -346,8 +352,11 @@ class BiharEdgeEngine(
             // Analog confidence is scaled by read length: a two-digit guess out
             // of a six-digit register is not worth its raw score.
             val penalty = minOf(a.text.length, 7) / 7f
+            // The penalty scales the SCORES only. charConfs stays raw, so for a
+            // read under 7 characters its average will not equal conf -- see
+            // Ctc.Decoded.
             challengers.add(Candidate(a.text, a.meanConf * penalty, "analog", "analog",
-                a.minConf * penalty))
+                a.minConf * penalty, a.charConfs))
         }
         return select(primary, challengers)
     }
@@ -381,7 +390,8 @@ class BiharEdgeEngine(
             // contract — do not let the display-quantity classifier override it.
             val param = if (b.meterType == "analog") "kwh"
                         else parameter(bestCrop!!).first
-            return MeterReading(b.text, b.conf, b.meterType, param, isSpoof, spoofP)
+            return MeterReading(b.text, b.conf, b.meterType, param, isSpoof, spoofP,
+                MeterReading.charScores(b.text, b.charConfs))
         } finally {
             dials.forEach { it.crop.release() }
         }

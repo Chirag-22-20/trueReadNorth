@@ -76,7 +76,7 @@ internal class OnnxMeterPipeline(context: Context) : AutoCloseable {
             val result = edge.read(bgr)
             Log.i(TAG, "[edge] reading=${result.reading} type=${result.meterType} parameter=${result.parameter} " +
                 "confidence=${result.confidence} spoof=${result.spoof} spoofP=${result.spoofConfidence} " +
-                "ms=${(System.nanoTime() - startedAt) / 1_000_000}")
+                "ms=${(System.nanoTime() - startedAt) / 1_000_000} digits=${digitsLog(result)}")
             return toPipelineReading(result, isClean(bgr))
         } finally {
             bgr.release()
@@ -153,6 +153,19 @@ internal class OnnxMeterPipeline(context: Context) : AutoCloseable {
                 if (first != model) shared[model] = first
             }
             return shared
+        }
+
+        /**
+         * Log text of the model's confidence per character of its raw reading (before
+         * [normalizeReading]), e.g. "6:0.99 3:0.98 5:0.71 0:0.99 weakest=5@2". Log only.
+         */
+        internal fun digitsLog(result: MeterReading): String {
+            if (result.characters.isEmpty()) return "-"
+            val chars = result.characters.joinToString(" ") {
+                "${it.char}:${String.format(Locale.US, "%.2f", it.confidence)}"
+            }
+            val weakest = result.weakest?.let { " weakest=${it.char}@${it.index}" }.orEmpty()
+            return chars + weakest
         }
 
         /** "No dials found" (no meter / no dial) and "NA" (unreadable) from the edge pipeline. */

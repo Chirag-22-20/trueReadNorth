@@ -102,6 +102,34 @@ class EdgePipelineTest {
     }
 
     @Test
+    fun perDigitConfidenceLinesUpWithTheReadingAndDoesNotChangeTheReply() {
+        fun row(best: Int, logP: Float = 0f) = FloatArray(12) { if (it == best) logP else -10f }
+        // "6350" with a weak 5: classes are digit+1, so '6'=7, '3'=4, '5'=6, '0'=1
+        val weak5 = kotlin.math.ln(0.71f)
+        val decoded = Ctc.decode(arrayOf(row(7), row(0), row(4), row(6, weak5), row(6, weak5), row(1)))
+        assertEquals("6350", decoded.text)
+        assertEquals(4, decoded.charConfs.size)
+        assertEquals(0.71f, decoded.charConfs[2], 1e-4f)
+        assertEquals(decoded.charConfs.minOrNull()!!, decoded.minConf, 1e-6f)
+        assertEquals(decoded.charConfs.average().toFloat(), decoded.meanConf, 1e-5f)
+
+        val reading = MeterReading(decoded.text, decoded.meanConf, "digital", "kwh", false, 0.01f,
+            MeterReading.charScores(decoded.text, decoded.charConfs))
+        assertEquals("5", reading.weakest!!.char)
+        assertEquals(2, reading.weakest!!.index)
+        assertEquals(listOf("5"), reading.suspect().map { it.char })
+        assertEquals("6:1.00 3:1.00 5:0.71 0:1.00 weakest=5@2", OnnxMeterPipeline.digitsLog(reading))
+        // The reply to the app is the same with or without per-digit scores.
+        assertEquals(
+            OnnxMeterPipeline.toPipelineReading(reading.copy(characters = emptyList()), true).toV2Contract(),
+            OnnxMeterPipeline.toPipelineReading(reading, true).toV2Contract()
+        )
+        // No reading: no per-digit scores.
+        assertEquals("-", OnnxMeterPipeline.digitsLog(MeterReading.noDials(false, 0.01f)))
+        assertTrue(MeterReading.charScores("635", listOf(0.9f)).isEmpty()) // never misaligned
+    }
+
+    @Test
     fun ctcDecodeSkipsBlanksAndRepeats() {
         // classes: 0 = blank, 1..10 = '0'..'9', 11 = '.'; log-probabilities
         fun row(best: Int) = FloatArray(12) { if (it == best) 0f else -10f }

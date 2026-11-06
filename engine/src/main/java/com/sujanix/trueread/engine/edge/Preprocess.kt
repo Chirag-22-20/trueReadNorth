@@ -239,8 +239,25 @@ object Preprocess {
 
 /** Greedy CTC decoding. */
 object Ctc {
-    /** text, mean character confidence, and the WEAKEST character's confidence. */
-    data class Decoded(val text: String, val meanConf: Float, val minConf: Float)
+    /**
+     * text, mean character confidence, the WEAKEST character's confidence, and
+     * the confidence of every emitted character in reading order.
+     *
+     * [charConfs] is index-aligned with [text]: charConfs[i] is the model's
+     * confidence in text[i], the decimal point included, so the two always have
+     * the same length.
+     *
+     * These are the RAW per-character probabilities. The analog length penalty
+     * is applied to [meanConf] and [minConf] only, so for an analog read under
+     * 7 characters charConfs.average() will NOT equal meanConf. That is
+     * deliberate -- these are the model's own numbers, not a derived score.
+     */
+    data class Decoded(
+        val text: String,
+        val meanConf: Float,
+        val minConf: Float,
+        val charConfs: List<Float> = emptyList(),
+    )
 
     /**
      * @param logits [T, C] log-probabilities, C = alphabet + 1 for blank at 0.
@@ -251,6 +268,7 @@ object Ctc {
      */
     fun decode(logits: Array<FloatArray>): Decoded {
         val chars = StringBuilder()
+        val confs = ArrayList<Float>()
         var sum = 0f
         var min = Float.MAX_VALUE
         var count = 0
@@ -261,12 +279,13 @@ object Ctc {
             if (best != Contracts.BLANK && best != prev) {
                 chars.append(Contracts.ALPHABET[best - 1])
                 val p = Math.exp(row[best].toDouble()).toFloat()
+                confs.add(p)
                 sum += p; count++
                 if (p < min) min = p
             }
             prev = best
         }
         if (count == 0) return Decoded("", 0f, 0f)
-        return Decoded(chars.toString(), sum / count, min)
+        return Decoded(chars.toString(), sum / count, min, confs)
     }
 }
