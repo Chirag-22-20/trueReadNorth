@@ -1,5 +1,6 @@
 package com.sujanix.trueread.engine
 
+import com.sujanix.trueread.engine.data.model.InstalledModelStore
 import com.sujanix.trueread.engine.data.model.StaticModelManifestProvider
 import com.sujanix.trueread.engine.edge.Contracts
 import com.sujanix.trueread.engine.edge.Ctc
@@ -76,6 +77,28 @@ class EdgePipelineTest {
         assertEquals(1.5f, t.skewRetryAngleDeg, 0f)
         assertEquals(64, t.maxDials)
         assertFalse(t.spoofGate)
+    }
+
+    @Test
+    fun onlyIdenticalModelFilesShareOneSession() {
+        val bySha = StaticModelManifestProvider().modelItems.associate {
+            it.modelId to InstalledModelStore.Installed(1, it.sha256.lowercase(), it.size)
+        }
+        fun sessions(shared: Map<String, String>) =
+            Contracts.ALL_MODELS.groupBy { shared[it] ?: it }.values.map { it.toSet() }.toSet()
+        val analog = setOf("analog-ocr-long", "analog-ocr-medium", "analog-ocr-short")
+        // Today the three analog-ocr models are one file; every other model has its own.
+        val today = sessions(OnnxMeterPipeline.sharedFiles { bySha[it] })
+        assertEquals(9, today.size)
+        assertTrue(analog in today)
+        // After an update gives one of them its own file, it loads its own file again.
+        val updated = bySha + ("analog-ocr-short" to InstalledModelStore.Installed(2, "abc123", 14_019_813L))
+        val afterUpdate = sessions(OnnxMeterPipeline.sharedFiles { updated[it] })
+        assertEquals(10, afterUpdate.size)
+        assertTrue(setOf("analog-ocr-long", "analog-ocr-medium") in afterUpdate)
+        assertTrue(setOf("analog-ocr-short") in afterUpdate)
+        // No install record: nothing is shared.
+        assertTrue(OnnxMeterPipeline.sharedFiles { null }.isEmpty())
     }
 
     @Test

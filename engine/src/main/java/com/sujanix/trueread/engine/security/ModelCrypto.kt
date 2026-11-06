@@ -17,6 +17,7 @@ class ModelCrypto(
         private const val TRANSFORMATION = "AES/GCM/NoPadding"
         private const val IV_SIZE = 12
         private const val TAG_SIZE = 128
+        private const val DECRYPT_BLOCK_SIZE = 1024 * 1024
     }
 
     fun encryptFile(
@@ -122,9 +123,13 @@ class ModelCrypto(
                 GCMParameterSpec(TAG_SIZE, iv)
             )
 
-            val output = ByteArrayOutputStream()
+            // Sized to the file, and read in big blocks: every update() is a call into the
+            // Android Keystore, and with 8 KB blocks a 14 MB model took 4-18 s to decrypt.
+            val output = ByteArrayOutputStream(
+                encryptedFile.length().coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+            )
 
-            val buffer = ByteArray(8192)
+            val buffer = ByteArray(DECRYPT_BLOCK_SIZE)
 
             while (true) {
                 val read = input.read(buffer)

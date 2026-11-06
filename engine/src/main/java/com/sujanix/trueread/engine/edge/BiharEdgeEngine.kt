@@ -57,20 +57,31 @@ class BiharEdgeEngine(
     private val threads: Int = 4,
     private val suffix: String = ".int8.onnx",
     private val openFile: (String) -> ByteArray = { java.io.File(it).readBytes() },
+    /**
+     * TrueRead: the model whose file is byte-for-byte the same as [model]'s (same SHA-256), so
+     * one session serves both. analog-ocr-short/medium/long are one file today; loading it once
+     * saves two decrypts and ~28 MB. Default: every model has its own file.
+     */
+    private val sameFileAs: (String) -> String = { it },
 ) : Closeable {
 
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val sessions = ConcurrentHashMap<String, OrtSession>()
 
     /** Thread-safe: computeIfAbsent guarantees at most one session per key. */
-    private fun session(model: String): OrtSession = sessions.computeIfAbsent(model) {
+    private fun session(model: String): OrtSession = sessions.computeIfAbsent(sameFileAs(model)) { fileModel ->
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(threads)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
         }
-        val bytes = openFile("$modelDir/$model$suffix")
+        val startedAt = System.nanoTime()
+        val bytes = openFile("$modelDir/$fileModel$suffix")
+        val openedAt = System.nanoTime()
         try {
-            env.createSession(bytes, opts)
+            env.createSession(bytes, opts).also {
+                Log.i(TAG, "LOAD_TIME $fileModel open=${(openedAt - startedAt) / 1_000_000}ms " +
+                    "build=${(System.nanoTime() - openedAt) / 1_000_000}ms")
+            }
         } finally {
             bytes.fill(0) // do not keep the decrypted model in memory
             opts.close()
@@ -100,7 +111,8 @@ class BiharEdgeEngine(
         val failed = Collections.synchronizedList(ArrayList<String>())
         val pool = Executors.newFixedThreadPool(minOf(parallelism, models.size))
         try {
-            val futures = models.map { model ->
+            // One task per file: models that share a file would only wait for each other.
+            val futures = models.distinctBy { sameFileAs(it) }.map { model ->
                 pool.submit {
                     try {
                         session(model)
@@ -125,39 +137,42 @@ class BiharEdgeEngine(
      * once on a blank input of its contract shape. Throws at the first model that does not.
      */
     fun verify() {
-        for (model in Contracts.ALL_MODELS) {
-            val s = session(model)
-            val input = Contracts.INPUT_NAMES.getValue(model)
-            val output = Contracts.OUTPUT_NAMES.getValue(model)
-            check(input in s.inputNames) { "$model: input '$input' not in ${s.inputNames}" }
-            check(output in s.outputNames) { "$model: output '$output' not in ${s.outputNames}" }
-            val rows = when (model) {
-                "spoof_clf" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.SPOOF_SIZE * Contracts.SPOOF_SIZE * 3)),
-                    longArrayOf(1, Contracts.SPOOF_SIZE.toLong(), Contracts.SPOOF_SIZE.toLong(), 3))
-                "meter_classifier" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.CLASSIFIER_W * Contracts.CLASSIFIER_H * 3)),
-                    longArrayOf(1, Contracts.CLASSIFIER_H.toLong(), Contracts.CLASSIFIER_W.toLong(), 3))
-                "parameter_clf" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.PARAMETER_SIZE * Contracts.PARAMETER_SIZE)),
-                    longArrayOf(1, Contracts.PARAMETER_SIZE.toLong(), Contracts.PARAMETER_SIZE.toLong(), 1))
-                "meter_presence" -> runFloat(model, FloatBuffer.allocate(3 * Contracts.PRESENCE_SIZE * Contracts.PRESENCE_SIZE),
-                    longArrayOf(1, 3, Contracts.PRESENCE_SIZE.toLong(), Contracts.PRESENCE_SIZE.toLong()))
-                "dial-obb" -> runFloat(model, FloatBuffer.allocate(3 * Contracts.DETECTOR_SIZE * Contracts.DETECTOR_SIZE),
-                    longArrayOf(1, 3, Contracts.DETECTOR_SIZE.toLong(), Contracts.DETECTOR_SIZE.toLong()))
-                else -> {
-                    val digital = model.startsWith("svtrv2-")
-                    val bins = if (digital) Contracts.SVTR_BINS else Contracts.ANALOG_BINS
-                    val height = if (digital) Contracts.SVTR_HEIGHT else Contracts.ANALOG_HEIGHT
-                    val width = bins.first {
-                        (if (digital) Contracts.svtrModel(it.first) else Contracts.analogModel(it.first)) == model
-                    }.third
-                    runFloat(model, FloatBuffer.allocate(3 * height * width), longArrayOf(1, 3, height.toLong(), width.toLong()))
-                }
+        // One by one: in parallel it was not faster on a Redmi Note 9 Pro (15.4 s vs 13.7 s).
+        Contracts.ALL_MODELS.forEach { verifyOne(it) }
+    }
+
+    private fun verifyOne(model: String) {
+        val s = session(model)
+        val input = Contracts.INPUT_NAMES.getValue(model)
+        val output = Contracts.OUTPUT_NAMES.getValue(model)
+        check(input in s.inputNames) { "$model: input '$input' not in ${s.inputNames}" }
+        check(output in s.outputNames) { "$model: output '$output' not in ${s.outputNames}" }
+        val rows = when (model) {
+            "spoof_clf" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.SPOOF_SIZE * Contracts.SPOOF_SIZE * 3)),
+                longArrayOf(1, Contracts.SPOOF_SIZE.toLong(), Contracts.SPOOF_SIZE.toLong(), 3))
+            "meter_classifier" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.CLASSIFIER_W * Contracts.CLASSIFIER_H * 3)),
+                longArrayOf(1, Contracts.CLASSIFIER_H.toLong(), Contracts.CLASSIFIER_W.toLong(), 3))
+            "parameter_clf" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.PARAMETER_SIZE * Contracts.PARAMETER_SIZE)),
+                longArrayOf(1, Contracts.PARAMETER_SIZE.toLong(), Contracts.PARAMETER_SIZE.toLong(), 1))
+            "meter_presence" -> runFloat(model, FloatBuffer.allocate(3 * Contracts.PRESENCE_SIZE * Contracts.PRESENCE_SIZE),
+                longArrayOf(1, 3, Contracts.PRESENCE_SIZE.toLong(), Contracts.PRESENCE_SIZE.toLong()))
+            "dial-obb" -> runFloat(model, FloatBuffer.allocate(3 * Contracts.DETECTOR_SIZE * Contracts.DETECTOR_SIZE),
+                longArrayOf(1, 3, Contracts.DETECTOR_SIZE.toLong(), Contracts.DETECTOR_SIZE.toLong()))
+            else -> {
+                val digital = model.startsWith("svtrv2-")
+                val bins = if (digital) Contracts.SVTR_BINS else Contracts.ANALOG_BINS
+                val height = if (digital) Contracts.SVTR_HEIGHT else Contracts.ANALOG_HEIGHT
+                val width = bins.first {
+                    (if (digital) Contracts.svtrModel(it.first) else Contracts.analogModel(it.first)) == model
+                }.third
+                runFloat(model, FloatBuffer.allocate(3 * height * width), longArrayOf(1, 3, height.toLong(), width.toLong()))
             }
-            check(rows.isNotEmpty() && rows[0].isNotEmpty()) { "$model returned no output" }
-            if (model == "dial-obb") check(rows[0].size == 7) { "dial-obb rows have ${rows[0].size} values, expected 7" }
-            if (model.startsWith("svtrv2-") || model.startsWith("analog-ocr-")) {
-                check(rows[0].size == Contracts.ALPHABET.length + 1) {
-                    "$model has ${rows[0].size} CTC classes, expected ${Contracts.ALPHABET.length + 1}"
-                }
+        }
+        check(rows.isNotEmpty() && rows[0].isNotEmpty()) { "$model returned no output" }
+        if (model == "dial-obb") check(rows[0].size == 7) { "dial-obb rows have ${rows[0].size} values, expected 7" }
+        if (model.startsWith("svtrv2-") || model.startsWith("analog-ocr-")) {
+            check(rows[0].size == Contracts.ALPHABET.length + 1) {
+                "$model has ${rows[0].size} CTC classes, expected ${Contracts.ALPHABET.length + 1}"
             }
         }
     }

@@ -2,6 +2,7 @@ package com.sujanix.trueread.engine
 
 import android.content.Context
 import android.graphics.Bitmap
+import com.sujanix.trueread.engine.data.model.InstalledModelStore
 import com.sujanix.trueread.engine.edge.BiharEdgeEngine
 import com.sujanix.trueread.engine.edge.Contracts
 import com.sujanix.trueread.engine.edge.MeterReading
@@ -47,10 +48,18 @@ internal class OnnxMeterPipeline(context: Context) : AutoCloseable {
                 check(encrypted.isFile && encrypted.length() > 0L) { "Encrypted model missing: ${encrypted.name}" }
                 crypto.decryptFileToBytes(encrypted)
             },
+            sameFileAs = InstalledModelStore(appContext).let { store ->
+                sharedFiles { store.installed(it) }.also { shared ->
+                    if (shared.isNotEmpty()) Log.i(TAG, "Same model file, one session: $shared")
+                }.let { shared -> { model: String -> shared[model] ?: model } }
+            },
         )
         try {
             engine.warm(failOnError = true)
+            val warmedAt = System.nanoTime()
             engine.verify()
+            Log.i(TAG, "LOAD_TIME warm=${(warmedAt - startedAt) / 1_000_000}ms " +
+                "verify=${(System.nanoTime() - warmedAt) / 1_000_000}ms")
         } catch (error: Exception) {
             engine.close()
             throw IllegalStateException("ONNX pipeline initialization failed: ${error.message}", error)
@@ -129,6 +138,22 @@ internal class OnnxMeterPipeline(context: Context) : AutoCloseable {
 
         /** The ML team's default (big cores), never more than the phone has. */
         private val INFERENCE_THREADS = minOf(4, Runtime.getRuntime().availableProcessors()).coerceAtLeast(1)
+
+        /**
+         * Models whose installed file is the same as an earlier model's (same SHA-256 and size),
+         * mapped to that earlier model, so both use one session. A model without an install
+         * record, or with its own file, is not in the map and loads its own file as before.
+         */
+        internal fun sharedFiles(installed: (String) -> InstalledModelStore.Installed?): Map<String, String> {
+            val firstWithFile = HashMap<String, String>()
+            val shared = LinkedHashMap<String, String>()
+            for (model in Contracts.ALL_MODELS) {
+                val file = installed(model)?.takeIf { it.sha256.isNotBlank() && it.size > 0L } ?: continue
+                val first = firstWithFile.getOrPut("${file.sha256}|${file.size}") { model }
+                if (first != model) shared[model] = first
+            }
+            return shared
+        }
 
         /** "No dials found" (no meter / no dial) and "NA" (unreadable) from the edge pipeline. */
         private const val EDGE_NO_DIALS = "No dials found"

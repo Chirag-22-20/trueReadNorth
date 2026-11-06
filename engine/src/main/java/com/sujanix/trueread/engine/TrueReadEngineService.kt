@@ -85,8 +85,8 @@ class TrueReadEngineService : Service() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "Engine service created")
-        runtime = EngineRuntime(applicationContext)
-        runtime.start()
+        // Loaded models from the previous consumer are reused (see EngineRuntimeHolder).
+        runtime = EngineRuntimeHolder.acquire(applicationContext)
     }
 
     override fun onBind(intent: Intent?): IBinder {
@@ -101,7 +101,8 @@ class TrueReadEngineService : Service() {
 
     override fun onDestroy() {
         Log.i(TAG, "Engine service destroyed")
-        if (::runtime.isInitialized) runtime.close()
+        // Not closed here: the models stay loaded for the next consumer, up to 1 hour.
+        if (::runtime.isInitialized) EngineRuntimeHolder.release(runtime)
         super.onDestroy()
     }
 
