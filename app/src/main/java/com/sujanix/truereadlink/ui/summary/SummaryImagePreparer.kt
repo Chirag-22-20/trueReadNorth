@@ -151,6 +151,18 @@ class SummaryImagePreparer(
     }
 
     /**
+     * The 320 x 320 copy for the billing app. If that copy cannot be made, the photo is still
+     * sent (full size) rather than failing the Submit, and the problem is logged.
+     */
+    private fun resizedForBillingApp(uri: Uri, label: String): Uri =
+        try {
+            resizeAndStoreImage(context, uri)
+        } catch (e: Exception) {
+            Log.e("SUMMARY_IMAGE", "$label photo could not be resized to 320x320; sent as is", e)
+            uri
+        }
+
+    /**
      * Returns null when the kWh (or Door Locked / Meter Defective) photo is missing, as before
      * (the screen then asks for a retake).
      */
@@ -321,7 +333,8 @@ class SummaryImagePreparer(
                 "com.sujanix.truereadlink.fileprovider",
                 shareMDFile
             )
-            mdImage
+            // Billing app gets 320 x 320, like kWh / kVAh (asked 6 Nov 2026; was full size).
+            resizedForBillingApp(mdImage, "MD")
 //                resizeAndStoreImage(requireContext(),mdImage)
 //                clipData.addItem(ClipData.Item(mdImage))
         } else null
@@ -372,7 +385,8 @@ class SummaryImagePreparer(
                 "com.sujanix.truereadlink.fileprovider",
                 sharePFFile
             )
-            pfImage
+            // Billing app gets 320 x 320, like kWh / kVAh (asked 6 Nov 2026; was full size).
+            resizedForBillingApp(pfImage, "PF")
 //                resizeAndStoreImage(requireContext(),pfImage)
 //                clipData.addItem(ClipData.Item(pfImage))
         } else null
