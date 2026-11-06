@@ -114,6 +114,7 @@
     <string name="t_reason">Reason</string>
     <string name="t_maximum_demand">Maximum demand</string>
     <string name="t_kw_required">kW · required</string>
+    <string name="t_unit_required">%1$s · required</string>
     <string name="t_energy_required">Energy · required</string>
     <string name="t_power_factor">Power factor</string>
     <string name="t_required">Required</string>

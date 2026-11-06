@@ -21,6 +21,17 @@ class StatusRulesTest {
     private fun m(type: String, status: String = "") = Meter(isKwhOrMD = type, meterStatus = status, consumerNo = "c1")
 
     @Test
+    fun maximumDemandUnitFollowsTheRequiredReadings() {
+        assertEquals("kW", StatusRules.mdUnit(listOf("KWH", "KW", "PF")))
+        assertEquals("kVA", StatusRules.mdUnit(listOf("KWH", "KVA", "PF", "KVAH")))
+        assertEquals("kW", StatusRules.mdUnit(listOf("KW", "KVA"))) // both: KW checked first
+        assertEquals("MD", StatusRules.mdUnit(listOf("KWH")))       // MD shown for the tariff only
+        assertEquals("MD", StatusRules.mdUnit(emptyList()))
+        assertEquals("kVA", StatusRules.required("DS-I (D)", listOf("KWH", "KVA")).mdUnit)
+        assertEquals("MD", StatusRules.required("DS-I (D)", listOf("KWH")).mdUnit)
+    }
+
+    @Test
     fun tariffCategoriesThatAlwaysNeedPfOrMd() {
         listOf("NDS-II (D) (Upto 70 KW)", "IAS-I", "NDS-I (D)", "SS-I (D)").forEach { assertTrue(it, StatusRules.isReadingPf(it)) }
         listOf("DS-I (D)", "LTIS-I (D)", "LTIS-II (D)", "DS-II (D)", "DS-III (D)", "IAS-II (D)", "PWW (D)")

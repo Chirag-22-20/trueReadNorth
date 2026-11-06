@@ -119,6 +119,7 @@ object Tr {
         "Reason" to R.string.t_reason,
         "Maximum demand" to R.string.t_maximum_demand,
         "kW · required" to R.string.t_kw_required,
+        "%1\$s · required" to R.string.t_unit_required,
         "Energy · required" to R.string.t_energy_required,
         "Power factor" to R.string.t_power_factor,
         "Required" to R.string.t_required,
