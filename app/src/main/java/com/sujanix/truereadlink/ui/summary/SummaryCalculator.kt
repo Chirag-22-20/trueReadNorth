@@ -200,6 +200,9 @@ object SummaryCalculator {
             } else {
                 if (hasKw) map.put(KWH to kwh, KW to md, PF to pf, KVAH to kvah)
                 if (hasKva) map.put(KWH to kwh, KVA to md, PF to pf, KVAH to kvah)
+                // kWh only (no PF, KW or KVA): the old code sent an empty READINGS_MAP here
+                // (fixed 6 Nov 2026); now the kWh entry, as in the "KWH + PF only" case.
+                if (!hasKva && !hasKw) map.put(KWH to kwh)
             }
         }
 

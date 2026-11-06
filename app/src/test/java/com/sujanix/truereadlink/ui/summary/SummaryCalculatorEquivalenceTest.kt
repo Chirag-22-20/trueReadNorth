@@ -108,10 +108,12 @@ class SummaryCalculatorEquivalenceTest {
                 )
 
                 val case = "readings=$readings status=$status kva=$kva pf=$pf kvah=$kvah values=$v"
-                assertEquals("READINGS_MAP keys/order: $case", legacy.readingsMap.keys.toList(), actual.readingsMap.keys.toList())
-                assertEquals("READINGS_MAP values: $case", legacy.readingsMap, actual.readingsMap)
+                val expectedMap = expectedReadingsMap(legacy.readingsMap, readings, v.kwh, abnormality)
+                assertEquals("READINGS_MAP keys/order: $case", expectedMap.keys.toList(), actual.readingsMap.keys.toList())
+                assertEquals("READINGS_MAP values: $case", expectedMap, actual.readingsMap)
                 assertEquals("extras keys/order: $case", legacy.extras.keys.toList(), actualExtras.keys.toList())
-                for ((key, expected) in legacy.extras) {
+                for ((key, legacyValue) in legacy.extras) {
+                    val expected = if (key == "READINGS_MAP") readingsMapText(expectedMap) else legacyValue
                     val got = actualExtras[key]
                     if (expected is Array<*>) {
                         assertTrue("extra $key: $case", got is Array<*> && expected.contentEquals(got))
@@ -129,6 +131,56 @@ class SummaryCalculatorEquivalenceTest {
             }
         println("SummaryCalculator equivalence: $cases cases match the old code")
         assertTrue(cases > 50_000)
+    }
+
+    /**
+     * The one intended difference from the old code (fixed 6 Nov 2026): kWh required without kVAh,
+     * PF, KW or KVA used to give an empty READINGS_MAP; it now has the kWh entry, built exactly
+     * like the "KWH + PF only" kWh entry. Door Locked / Meter Defective were already full.
+     */
+    private fun expectedReadingsMap(
+        legacy: Map<String, ReadingEntry>,
+        readings: List<String>,
+        kwh: Pair<String, String>,
+        abnormality: String,
+    ): Map<String, ReadingEntry> {
+        val kwhOnly = "KWH" in readings && "KVAH" !in readings &&
+            "PF" !in readings && "KW" !in readings && "KVA" !in readings
+        if (!kwhOnly || legacy.isNotEmpty()) return legacy
+        val (reading, manual) = kwh
+        return linkedMapOf(
+            "KWH" to ReadingEntry(
+                value = if (manual == reading) reading else manual,
+                exValue = if (reading == "Not Found") "" else reading,
+                type = if (manual == reading) "AUTO" else "MANUAL",
+                remark = abnormality,
+                status = if (manual == reading) 0 else 1,
+            )
+        )
+    }
+
+    @Test
+    fun kwhOnlyConsumer_readingsMapHasTheKwhEntry() {
+        fun run(read: String, manual: String, status: String = "OK") = SummaryCalculator.compute(
+            SummaryInputs(
+                readings = listOf("KWH"), status = status, abnormality = "",
+                kwhReading = read, kwhManualReading = manual, mdReading = "", mdManualReading = "",
+                pfReading = "", pfManualReading = "", kvahReading = "", kvahManualReading = "",
+                eKwhReading = "", eKwhManualReading = "", eKvahReading = "", eKvahManualReading = "",
+                meterKva = "", meterPf = "", meterKvah = "", prevReading = "250", prevKvah = "",
+            )
+        ) { _, _ -> }.readingsMap
+
+        // Consumer 124348 on 6 Nov 2026: was {}.
+        assertEquals(linkedMapOf("KWH" to ReadingEntry("6350", "6350", "AUTO", "", 0)), run("6350", "6350"))
+        // Edited by the reader.
+        assertEquals(linkedMapOf("KWH" to ReadingEntry("6351", "6350", "MANUAL", "", 1)), run("6350", "6351"))
+        // Door Locked / Meter Defective unchanged: every parameter empty, KWH first.
+        for (st in listOf("Door Locked", "Meter Defective")) {
+            val dl = run("", "", st)
+            assertEquals(listOf("KWH", "KW", "PF", "KVAH", "KVA"), dl.keys.toList())
+            assertEquals(ReadingEntry("", "", "", "", 0), dl["KWH"])
+        }
     }
 
     @Test
