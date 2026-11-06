@@ -34,10 +34,25 @@ internal object StatusRules {
         val showEkwh: Boolean,
         val showEkvah: Boolean,
         val showKvah: Boolean,
+        /** Unit shown under "Maximum demand": see [mdUnit]. */
+        val mdUnit: String = MD_UNIT_DEFAULT,
     )
+
+    const val MD_UNIT_DEFAULT = "MD"
+
+    /**
+     * Unit under "Maximum demand" on the status screen (asked 6 Nov 2026; was always "kW"):
+     * "kW" when the billing app asks for KW, "kVA" when it asks for KVA, otherwise "MD".
+     */
+    fun mdUnit(readings: List<String>): String = when {
+        readings.contains("KW") -> "kW"
+        readings.contains("KVA") -> "kVA"
+        else -> MD_UNIT_DEFAULT
+    }
 
     /** [readings] are the parameters the billing app asked for (KW, KVA, PF, KVAH, EKWH, EKVAH). */
     fun required(category: String, readings: List<String>) = Required(
+        mdUnit = mdUnit(readings),
         showMd = readings.contains("KW") || readings.contains("KVA") || isReadingMd(category),
         showPf = readings.contains("PF") || isReadingPf(category),
         showEkwh = readings.contains("EKWH"),

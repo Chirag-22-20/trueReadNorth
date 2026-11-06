@@ -109,6 +109,7 @@
     <string name="t_reason">कारण</string>
     <string name="t_maximum_demand">अधिकतम माँग (MD)</string>
     <string name="t_kw_required">kW · ज़रूरी</string>
+    <string name="t_unit_required">%1$s · ज़रूरी</string>
     <string name="t_energy_required">ऊर्जा · ज़रूरी</string>
     <string name="t_power_factor">पावर फ़ैक्टर</string>
     <string name="t_required">ज़रूरी</string>

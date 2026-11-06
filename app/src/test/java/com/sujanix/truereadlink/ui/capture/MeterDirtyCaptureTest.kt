@@ -28,7 +28,10 @@ import java.io.File
 class MeterDirtyCaptureTest {
 
     private val context = ApplicationProvider.getApplicationContext<Application>()
+    // Opened here, on the test thread: if the view model's background LiveData query opened it
+    // instead, close() in @After could run while that open is in progress and Room deadlocks.
     private val db = Room.inMemoryDatabaseBuilder(context, MeterDatabase::class.java).allowMainThreadQueries().build()
+        .also { it.openHelper.writableDatabase }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @After fun close() = db.close()

@@ -393,6 +393,7 @@ fun StatusScreen(
 
                 StatusReadingCards(
                     uiState = uiState,
+                    mdUnit = required.mdUnit,
                     onKwhClick = onKwhClick,
                     onMdClick = onMdClick,
                     onPfClick = onPfClick,

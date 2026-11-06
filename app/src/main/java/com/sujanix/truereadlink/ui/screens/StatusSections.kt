@@ -221,6 +221,8 @@ internal fun StatusReadingCards(
     onKvahClick: () -> Unit,
     onEkwhClick: () -> Unit,
     onEkvahClick: () -> Unit,
+    /** kW / kVA / MD from the required readings ([StatusRules.mdUnit]). */
+    mdUnit: String = StatusRules.MD_UNIT_DEFAULT,
 ) {
         StatusReadingCard(
             icon = "ϟ",
@@ -239,7 +241,7 @@ internal fun StatusReadingCards(
         StatusReadingCard(
             icon = "◴",
             title = tr("Maximum demand"),
-            subtitle = tr("kW · required"),
+            subtitle = tr("%1\$s · required", mdUnit),
             completed = uiState.hasMd,
             enabled = uiState.showMd && uiState.isClickable,
             onClick = onMdClick
