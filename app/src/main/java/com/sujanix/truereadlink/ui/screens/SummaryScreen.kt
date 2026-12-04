@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.session.ConsumerSession
+import com.sujanix.truereadlink.ui.status.StatusRules
 import com.sujanix.truereadlink.session.consumerSession
 import com.sujanix.truereadlink.ui.summary.SummaryCalculator
 import com.sujanix.truereadlink.ui.summary.SummaryImagePreparer
@@ -75,10 +76,6 @@ fun SummaryScreen(
         activity.getSubdivisionFromRemoteConfig(activity.mrId)
     }
     val session = context.consumerSession()
-    val kvaIsCalculated = session.isKvaCalculated
-    val kvahIsCalculated = session.isKvahCalculated
-    val pfIsCalculated = session.isPfCalculated
-
     val tempMeters by viewModel.tempGetMeter.observeAsState(emptyList())
 
     val summaryViewModel: SummaryViewModel = hiltViewModel()
@@ -166,7 +163,7 @@ fun SummaryScreen(
     var mdReading =
         mdMeter?.readingKwh ?: ""
 
-    var mdManualReading =
+    val mdManualReading =
         mdMeter?.manual ?: ""
 
     var mdImage =
@@ -184,7 +181,7 @@ fun SummaryScreen(
     val kvahReading =
         kvahMeter?.readingKwh ?: ""
 
-    var kvahManualReading =
+    val kvahManualReading =
         kvahMeter?.manual ?: ""
 
     var kvahImage =
@@ -204,14 +201,6 @@ fun SummaryScreen(
 
     val eKvahManualReading =
         eKvahMeter?.manual ?: ""
-
-    var kvaManual : String = ""
-
-    var calculatedKva : String = ""
-
-    var kvahManual : String = ""
-
-    var calculatedKvahh : String = ""
 
     val eKvahImage =
         eKvahMeter?.imageKwhOrMd ?: ""
@@ -268,7 +257,57 @@ fun SummaryScreen(
     var showSpecialRetakeCamera by rememberSaveable {
         mutableStateOf(false)
     }
+    // One set of inputs from the saved values, and one calculation: the cards show it and Submit
+    // sends it. Frozen while submitting (Submit clears the answers just before the app closes).
+    val currentInputs = SummaryInputs(
+        readings = readings,
+        status = status,
+        abnormality = abnormality,
+        kwhReading = kwhReading,
+        kwhManualReading = kwhManualReading,
+        mdReading = mdReading,
+        mdManualReading = mdManualReading,
+        pfReading = pfReading,
+        pfManualReading = pfManualReading,
+        kvahReading = kvahReading,
+        kvahManualReading = kvahManualReading,
+        eKwhReading = eKwhReading,
+        eKwhManualReading = eKwhManualReading,
+        eKvahReading = eKvahReading,
+        eKvahManualReading = eKvahManualReading,
+        meterKva = session.choice(ConsumerSession.KEY_KVA),
+        meterPf = session.choice(ConsumerSession.KEY_PF),
+        meterKvah = session.choice(ConsumerSession.KEY_KVAH),
+        prevReading = prevReading,
+        prevKvah = prevKvah
+    )
+    val frozen = remember { arrayOfNulls<Any>(2) }
+    if (!isSubmitting || frozen[0] == null) {
+        frozen[0] = currentInputs
+        frozen[1] = session.analogFilled
+    }
+    val inputs = frozen[0] as SummaryInputs
+    @Suppress("UNCHECKED_CAST")
+    val analogFilled = frozen[1] as Set<String>
+    // Null when it cannot be calculated (KVA not available with PF 0): Submit stops with a message.
+    val computation = remember(inputs) { SummaryCalculator.computeOrNull(inputs) }
+    val kvaIsCalculated = inputs.meterKva == ConsumerSession.KVA_NOT_AVAILABLE
+    val pfIsCalculated = inputs.meterPf == ConsumerSession.PF_NOT_AVAILABLE
+    val kvahIsCalculated = inputs.meterKvah == ConsumerSession.KVAH_NOT_AVAILABLE
+
     fun sendDataBack() {
+
+        // A reading removed after Summary opened (changed to available, no photo) must be captured first.
+        val required = StatusRules.required(activity.intent.extras?.getString("CATEGORY").orEmpty(), readings)
+        if (!isSubmitting && !isSpecialStatus && !StatusRules.progress(liveConsumerData, required, isReadingPf = false).all) {
+            Toast.makeText(context, context.tr("Please capture all required readings"), Toast.LENGTH_LONG).show()
+            navController.popBackStack("status", false)
+            return
+        }
+        if (computation == null) {
+            Toast.makeText(context, context.tr("KVA cannot be calculated. Check the PF reading."), Toast.LENGTH_LONG).show()
+            return
+        }
 
         // One submit at a time: a second tap is ignored while the first is running.
         if (!summaryViewModel.tryStartSubmit()) return
@@ -277,45 +316,11 @@ fun SummaryScreen(
 
         val readingDate = Date().time.toString()
 
-        // ---------------------------------------------------------
-        // CALCULATIONS, READINGS_MAP AND RESULT EXTRAS
-        // Same rules as before, now in SummaryCalculator (checked against the old code by
-        // SummaryCalculatorEquivalenceTest for every combination).
-        // ---------------------------------------------------------
-
-        val computation = SummaryCalculator.compute(
-            SummaryInputs(
-                readings = readings,
-                status = status,
-                abnormality = abnormality,
-                kwhReading = kwhReading,
-                kwhManualReading = kwhManualReading,
-                mdReading = mdReading,
-                mdManualReading = mdManualReading,
-                pfReading = pfReading,
-                pfManualReading = pfManualReading,
-                kvahReading = kvahReading,
-                kvahManualReading = kvahManualReading,
-                eKwhReading = eKwhReading,
-                eKwhManualReading = eKwhManualReading,
-                eKvahReading = eKvahReading,
-                eKvahManualReading = eKvahManualReading,
-                meterKva = session.choice(ConsumerSession.KEY_KVA),
-                meterPf = session.choice(ConsumerSession.KEY_PF),
-                meterKvah = session.choice(ConsumerSession.KEY_KVAH),
-                prevReading = prevReading,
-                prevKvah = prevKvah
-            )
-        )
-
-        // The old code left these values in the screen's variables; the upload record below
-        // still reads them from there.
-        mdManualReading = computation.mdManualReading
-        kvahManualReading = computation.kvahManualReading
-        kvaManual = computation.kvaManual
-        calculatedKva = computation.calculatedKva
-        kvahManual = computation.kvahManual
-        calculatedKvahh = computation.calculatedKvah
+        // The same computation the cards show (from the saved values, never calculated twice).
+        val kvaManual = computation.kvaManual
+        val calculatedKva = computation.calculatedKva
+        val kvahManual = computation.kvahManual
+        val calculatedKvahh = computation.calculatedKvah
 
         val jsonBuilder = JsonBuilder()
         computation.readingsMap.forEach { (key, entry) ->
@@ -409,6 +414,11 @@ fun SummaryScreen(
 
                 val meterData = SummaryRecord.meterData(
                     extra = { key -> extras?.getString(key) },
+                    // Only the reader name is matched with spaces trimmed: the billing app sends
+                    // "METER_READER_NAME " (trailing space). Every other extra is read as before.
+                    readerName = SummaryRecord.extraByTrimmedKey(extras?.keySet().orEmpty(), "METER_READER_NAME") {
+                        extras?.getString(it)
+                    }.orEmpty(),
                     section = section,
                     sectionCode = sectionCode,
                     mrPhone = mrPhone,
@@ -517,6 +527,11 @@ fun SummaryScreen(
                     pfReading = pfReading, pfManualReading = pfManualReading,
                     kvahReading = kvahReading, kvahManualReading = kvahManualReading,
                     kvaIsCalculated = kvaIsCalculated, pfIsCalculated = pfIsCalculated, kvahIsCalculated = kvahIsCalculated,
+                    calculatedKva = computation?.calculatedKva.orEmpty(),
+                    calculatedKvah = computation?.calculatedKvah.orEmpty(),
+                    canEditMd = !("MD" in analogFilled && mdImage.isBlank()),
+                    canEditPf = "PF" !in analogFilled,
+                    canEditKvah = "KVAH" !in analogFilled,
                     onEdit = { route -> navController.navigate(route) },
                 )
             }

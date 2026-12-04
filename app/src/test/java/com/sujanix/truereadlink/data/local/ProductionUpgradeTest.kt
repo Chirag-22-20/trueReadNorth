@@ -99,7 +99,7 @@ class ProductionUpgradeTest {
         createOldDatabase(version, withoutMeterColumns)
         val db = MeterDatabase.getDatabase(context) // production builder
 
-        assertEquals(14, db.openHelper.readableDatabase.version)
+        assertEquals(16, db.openHelper.readableDatabase.version)
         assertEquals("unsent / saved readings kept", 1, count(db, "meter_table"))
         assertEquals("visit in progress kept", 1, count(db, "temp_meter_table"))
         assertEquals("sections kept", 1, count(db, "section_data"))
@@ -113,7 +113,7 @@ class ProductionUpgradeTest {
         assertEquals("", saved.kwhParameterType)
         assertEquals("", saved.mdParameterType)
         assertEquals("", saved.pfParameterType)
-        assertEquals("Passed", dao.latestKwhStatus("12523"))
+        assertEquals("Passed", saved.ocrKwhStatus)
     }
 
     @Test fun upgradeFromFirstProductionBuildV10() = upgradeFrom(10)

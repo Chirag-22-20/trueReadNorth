@@ -62,6 +62,18 @@ class TrueReadEngineService : Service() {
             enforceTrustedCaller()
             return runtime.processReadingV4(imagePath)
         }
+
+        /** "sb" / "nb" from the app: which entry of new_meter_processing_mode to follow. */
+        override fun setDiscom(discom: String?) {
+            enforceTrustedCaller()
+            ProcessingConfigRepository.getInstance(applicationContext).setDiscom(discom)
+        }
+
+        /** setDiscom + processReadingV4 in one call: "nb" app -> nbfg, "sb" app -> sbfg. */
+        override fun processReadingV5(imagePath: String, discom: String?): String {
+            enforceTrustedCaller()
+            return runtime.processReadingV5(imagePath, discom)
+        }
     }
 
     private fun enforceTrustedCaller() {

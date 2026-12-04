@@ -1,75 +1,86 @@
 package com.sujanix.truereadlink.data.intake
 
-import com.amazonaws.ClientConfiguration
-import com.amazonaws.auth.BasicAWSCredentials
-import com.amazonaws.internal.StaticCredentialsProvider
-import com.amazonaws.regions.Region
-import com.amazonaws.regions.Regions
-import com.amazonaws.services.dynamodbv2.AmazonDynamoDBClient
-import com.amazonaws.services.dynamodbv2.model.AttributeValue
-import com.amazonaws.services.dynamodbv2.model.GetItemRequest
-import com.sujanix.truereadlink.BuildConfig
+import com.google.gson.JsonParser
+import com.google.gson.JsonPrimitive
 import com.sujanix.truereadlink.utils.AppLog as Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.math.BigDecimal
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Fallback for the previous kWh status: one GetItem on the ConsumerOCRStatus table
- * (key discom + consumer_id), used only when this phone has no reading for the consumer.
- * Same keys as [DynamoWriter] (local.properties, never in git, never logged).
+ * The only source of the previous kWh status (no local lookup since 2 Dec 2026):
+ * GET consumer-ocr-status?discom=..&consumer_id=.. on the backend's API (it reads the
+ * ConsumerOCRStatus table for us; the app does not call DynamoDB for this).
+ *
+ * Answer: {"success": true, "found": true|false, "discom": .., "consumer_id": .., "reading_ocr_status": 0|1}
+ * reading_ocr_status 1 = Passed, 0 = Failed, read even when found is false. No status, no
+ * internet, a late answer (timeout) or any error = null, which the caller turns into Passed.
  */
 @Singleton
+/* open: unit tests replace kwhStatus() / get() with fakes. */
 open class ConsumerOcrStatusReader @Inject constructor() {
 
-    private val isConfigured: Boolean
-        get() = BuildConfig.AWS_DYNAMO_ACCESS_KEY.isNotBlank() && BuildConfig.AWS_DYNAMO_SECRET_KEY.isNotBlank()
+    /** HTTP code and body of one call. */
+    data class Reply(val code: Int, val body: String)
 
     private val client by lazy {
-        val region = runCatching { Regions.fromName(BuildConfig.AWS_DYNAMO_REGION) }.getOrDefault(Regions.US_EAST_1)
-        AmazonDynamoDBClient(
-            StaticCredentialsProvider(BasicAWSCredentials(BuildConfig.AWS_DYNAMO_ACCESS_KEY, BuildConfig.AWS_DYNAMO_SECRET_KEY)),
-            ClientConfiguration().apply {
-                // The Status screen waits for this, so fail fast; no answer = Failed.
-                connectionTimeout = 5_000
-                socketTimeout = 5_000
-                maxErrorRetry = 0
-            }
-        ).apply { setRegion(Region.getRegion(region)) }
+        OkHttpClient.Builder()
+            // The Status screen waits for this, so fail fast (same limits as the DynamoDB call had).
+            .connectTimeout(5, TimeUnit.SECONDS)
+            .readTimeout(5, TimeUnit.SECONDS)
+            .callTimeout(10, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(false)
+            .build()
     }
 
-    /** "Passed" / "Failed" from the table, or null when the consumer is not there or the call fails. */
-    open suspend fun kwhStatus(consumerNo: String, discom: String = DISCOM_SOUTH): String? = withContext(Dispatchers.IO) {
+    /** "Passed" / "Failed" from the API, or null when the consumer is not there or the call fails. */
+    open suspend fun kwhStatus(consumerNo: String, discom: String = DISCOM_NORTH): String? = withContext(Dispatchers.IO) {
         val id = consumerNo.trim()
         if (id.isEmpty()) {
-            Log.i(PREV_TAG, "DynamoDB skipped: consumer number is empty")
+            Log.i(PREV_TAG, "API skipped: consumer number is empty")
             return@withContext null
         }
-        if (!isConfigured) {
-            Log.w(PREV_TAG, "DynamoDB skipped: AWS keys not set in this build")
-            return@withContext null
-        }
-        try {
-            Log.i(PREV_TAG, "DynamoDB GetItem $TABLE discom=$discom consumer_id=$id")
-            val item = client.getItem(
-                GetItemRequest()
-                    .withTableName(TABLE)
-                    .withKey(mapOf("discom" to AttributeValue().withS(discom), "consumer_id" to AttributeValue().withS(id)))
-            ).item
-            if (item.isNullOrEmpty()) {
-                Log.i(PREV_TAG, "DynamoDB: no row for consumer_id=$id")
-            } else {
-                val raw = item["reading_ocr_status"]?.let { it.n ?: it.s }
-                Log.i(PREV_TAG, "DynamoDB: row found, reading_ocr_status='${raw ?: "missing"}' (1 = Passed, 0 = Failed)")
-            }
-            statusFrom(item).also { Log.i(TAG, "ConsumerOCRStatus ${if (it == null) "not found" else it}") }
+        Log.i(PREV_TAG, "API GET consumer-ocr-status discom=$discom consumer_id=$id")
+        val reply = try {
+            get(url(discom, id))
         } catch (e: Exception) {
-            // Offline or timeout (5 s) ends up here.
+            // Offline or timeout ends up here.
             Log.w(TAG, "ConsumerOCRStatus lookup failed: ${e.javaClass.simpleName}")
-            Log.w(PREV_TAG, "DynamoDB call failed (${e.javaClass.simpleName}), e.g. no internet or timeout")
-            null
+            Log.w(PREV_TAG, "API call failed (${e.javaClass.simpleName}), e.g. no internet or timeout")
+            return@withContext null
         }
+        if (reply.code !in 200..299) {
+            Log.w(PREV_TAG, "API answered HTTP ${reply.code}: ${reply.body.take(200)}")
+            return@withContext null
+        }
+        val answer = parse(reply.body)
+        Log.i(
+            PREV_TAG,
+            "API HTTP ${reply.code}: success=${answer.success} found=${answer.found} " +
+                "reading_ocr_status='${answer.rawStatus ?: "missing"}' (1 = Passed, 0 = Failed)"
+        )
+        answer.status.also { Log.i(TAG, "ConsumerOCRStatus ${it ?: "not found"}") }
+    }
+
+    /** One GET; open so tests can answer without a network. */
+    open suspend fun get(url: String): Reply =
+        client.newCall(Request.Builder().url(url).get().header("Accept", "application/json").build()).execute().use { r ->
+            Reply(r.code, r.body?.string().orEmpty())
+        }
+
+    data class Answer(val success: Boolean?, val found: Boolean?, val rawStatus: String?) {
+        /**
+         * Passed / Failed from reading_ocr_status (1 / 0), also when found is false (asked
+         * 2 Dec 2026: the status in the answer is still checked). Null when it is not 1 or 0.
+         */
+        val status: String?
+            get() = statusOf(rawStatus)
     }
 
     companion object {
@@ -77,17 +88,42 @@ open class ConsumerOcrStatusReader @Inject constructor() {
         /** Same tag as the previous-status lookup, so `adb logcat -s PREV_STATUS` shows the whole flow. */
         private const val PREV_TAG = "PREV_STATUS"
         const val TABLE = "ConsumerOCRStatus"
-        const val DISCOM_SOUTH = "SBPDCL"
+        const val DISCOM_NORTH = "NBPDCL"
+        const val STATUS_URL = "https://consumer-prev-status.true-read.com/consumer-ocr-status"
 
-        /** reading_ocr_status: 1 = Passed, 0 = Failed (stored as a number or a string). No item = null. */
-        fun statusFrom(item: Map<String, AttributeValue>?): String? {
-            if (item.isNullOrEmpty()) return null
-            val v = item["reading_ocr_status"] ?: return null
-            return when ((v.n ?: v.s)?.trim()) {
-                "1" -> "Passed"
-                "0" -> "Failed"
+        /** The consumer number is sent exactly as typed (a leading zero is kept), URL-encoded. */
+        fun url(discom: String, consumerId: String): String =
+            STATUS_URL.toHttpUrl().newBuilder()
+                .addQueryParameter("discom", discom)
+                .addQueryParameter("consumer_id", consumerId)
+                .build().toString()
+
+        /** 1 -> Passed, 0 -> Failed (number or text); anything else -> null. */
+        fun statusOf(raw: String?): String? {
+            val n = raw?.trim()?.toBigDecimalOrNull() ?: return null
+            return when {
+                n.compareTo(BigDecimal.ONE) == 0 -> "Passed"
+                n.compareTo(BigDecimal.ZERO) == 0 -> "Failed"
                 else -> null
             }
+        }
+
+        private fun bool(p: JsonPrimitive?): Boolean? =
+            p?.let { if (it.isBoolean) it.asBoolean else it.asString.trim().lowercase().toBooleanStrictOrNull() }
+
+        /** Reads the answer; if a value is ever left out (e.g. "discom": ,) the fields we need are still read. */
+        fun parse(body: String?): Answer {
+            if (body.isNullOrBlank()) return Answer(null, null, null)
+            val strict = runCatching {
+                val o = JsonParser.parseString(body).asJsonObject
+                fun prim(name: String) = o.get(name)?.takeIf { it.isJsonPrimitive }?.asJsonPrimitive
+                Answer(bool(prim("success")), bool(prim("found")), prim("reading_ocr_status")?.asString)
+            }.getOrNull()
+            if (strict != null) return strict
+            fun flag(name: String) =
+                Regex("\"$name\"\\s*:\\s*\"?(true|false)\"?", RegexOption.IGNORE_CASE).find(body)?.groupValues?.get(1)?.lowercase()?.toBoolean()
+            val raw = Regex("\"reading_ocr_status\"\\s*:\\s*\"?(-?[0-9.]+)\"?").find(body)?.groupValues?.get(1)
+            return Answer(flag("success"), flag("found"), raw)
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.sujanix.truereadlink.data.intake
 
 import com.sujanix.truereadlink.data.model.MeterData
+import com.sujanix.truereadlink.service.MeterDirtyRule
 import java.math.RoundingMode
 import java.time.Instant
 import java.time.LocalDate
@@ -9,7 +10,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.ResolverStyle
 
 /**
- * Builds the T3 contract record (what goes into TrueReadIntakeSouth) from a saved reading.
+ * Builds the T3 contract v2 record (what the app POSTs to the intake API) from a saved reading.
  *
  * Values are copied from [MeterData] exactly as the reading screens and SummaryCalculator saved
  * them; normalisation only changes how a value is written, never what it means:
@@ -19,6 +20,8 @@ import java.time.format.ResolverStyle
  * A value that still breaks a rule is left as it is so the validator can report it.
  *
  * Every contract field is present in the result (NULL when there is no value), in contract order.
+ * Numbers stay text here (validated as text, like the backend's script); [ApiJson] sends them as
+ * JSON numbers rounded to their column.
  */
 class IntakeRecordBuilder(private val rules: ContractRules) {
 
@@ -31,13 +34,12 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
     fun build(
         data: MeterData,
         captured: Captured?,
-        rawRecord: Map<String, Any?>?,
         nowMillis: Long,
     ): LinkedHashMap<String, Any?> {
         val readAtMillis = data.readingDate.trim().toLongOrNull()
         val readAt = readAtMillis?.let(::isoTimestamp)
         val billingMonth = readAtMillis?.let(::billingMonth)
-        val discom = text(data.descom)?.uppercase()
+        val discom = "NBPDCL"
         val consumer = text(data.consumerAcNo)
         val section = text(data.section)
 
@@ -57,11 +59,6 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         v["consumer_account_no"] = consumer
         v["read_at"] = readAt
         v["billing_month"] = billingMonth
-        v["source"] = SOURCE
-        v["attempts"] = 0
-        v["status_discom"] = discom?.let { "PENDING#$it" }
-        v["received_at"] = isoTimestamp(captured?.savedAtMillis ?: nowMillis)
-        v["raw_record"] = rawRecord
         v["office"] = nested(
             "zone_name" to data.zone,
             "circle_name" to data.circle,
@@ -73,38 +70,39 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         v["agency"] = nested("agency_name" to data.billingAgencyName, "agency_type" to data.billingAgencyType)
         v["agency_code"] = text(data.BA_AgencyID)
         v["reader_code"] = text(data.mrId)
+        // METER_READER_NAME from the billing app (4 Dec 2026); cut to varchar(100) so it never rejects a reading.
+        v["reader_name"] = text(data.readerName)?.take(READER_NAME_MAX)?.trim()
         v["meter_status_code"] = text(data.presentMeterStatus)
         v["meter_phase_code"] = text(data.meterPhase)
         v["abnormality_code"] = text(data.abnormality)
         v["kwh_ocr_status_code"] = text(data.ocrKwhStatus)
-        v["kwh_ocr_exception_code"] = text(data.kwhOcrException)
-        v["md_ocr_exception_code"] = text(data.mdOcrException)
-        v["pf_ocr_exception_code"] = text(data.pfOcrException)
-        v["kwh_img_check_code"] = kwhImgCheckCode(data.presentMeterStatus) // asked 30 Oct 2026 (was NULL)
-        v["overridden_ocr_status_code"] = null     // decided: NULL for now
-        v["overridden_ocr_exception_code"] = null
+        // "No Exception Found" goes out empty (2 Dec 2026); blank leaves the exception id NULL.
+        v["kwh_ocr_exception_code"] = text(MeterDirtyRule.forBackend(data.kwhOcrException))
+        v["md_ocr_exception_code"] = text(MeterDirtyRule.forBackend(data.mdOcrException))
+        v["pf_ocr_exception_code"] = text(MeterDirtyRule.forBackend(data.pfOcrException))
+        v["kwh_img_check_code"] = imgCheckCode(data)
         v["billing_area_code"] = text(data.areaCode)
         v["consumer_name"] = text(data.consumerName)
         v["tariff_category"] = text(data.tariffCategory)
         v["meter_serial_no"] = text(data.meterNo)
         v["meter_type"] = meterType
-        v["meter_multiplication_factor"] = null    // decided: NULL
+        v["meter_multiplication_factor"] = "1"      // backend 8 Nov 2026: always 1
         v["previous_read_date"] = date(data.prevReadingDate)
         v["previous_reading"] = text(data.preReading)
         v["kwh_reading"] = text(data.kwhManualReading)
         v["kwh_ocr_reading"] = text(data.ocrKwhReading)
         v["kwh_img_key"] = imageKey(data.kwhImage)
         v["kwh_parameter_type"] = text(data.kwhParameterType) // from the Engine (local or API); null if none
-        v["reader_remark"] = text(data.mrRemark)
+        v["reader_remark"] = readerRemark(data)
         v["latitude"] = coordinate(data.latitude)
         v["longitude"] = coordinate(data.longitude)
         v["is_spoofed"] = data.isSpoof
-        v["change_type"] = null                    // decided: NULL
+        v["ai_model_version"] = text(data.modelVersion)
         // When the app sends this reading to DynamoDB (each attempt; asked 30 Oct 2026, was NULL).
         v["synced_at"] = isoTimestamp(nowMillis)
-        // Decided: md_reading and md_ocr_reading both carry the MD OCR reading; the calculated KVA
-        // goes in calculated_kva.
-        v["md_reading"] = text(data.ocrMdReading)
+        // The MD the reader confirmed (backend 8 Nov 2026; was the OCR MD). Readings saved before
+        // this build have no reader MD column value: they keep the OCR MD as before.
+        v["md_reading"] = text(data.mdReaderReading) ?: text(data.ocrMdReading)
         v["md_ocr_reading"] = text(data.ocrMdReading)
         v["md_ocr_status"] = text(data.ocrMdStatus)
         v["md_img_key"] = imageKey(data.mdImage)
@@ -126,8 +124,14 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         v["ekvah_reading"] = text(data.eKvahManualReading)
         v["ekvah_ocr_reading"] = text(data.ocrEKvahReading)
         v["ekvah_img_key"] = imageKey(data.eKvah_Image)
-        v["overridden_ocr_reading"] = null         // decided: NULL
-        v["changed_by"] = null                     // decided: NULL
+        // The reader changed the kWh value OCR read (backend 8 Nov 2026, option A): what OCR said
+        // before the edit, who changed it, change_type 1. Not changed: all null.
+        val edited = kwhEdited(data)
+        v["change_type"] = if (edited) CHANGE_TYPE_KWH_EDITED else null
+        v["overridden_ocr_reading"] = if (edited) text(data.ocrKwhReading) else null
+        v["overridden_ocr_status_code"] = if (edited) STATUS_BEFORE_EDIT else null
+        v["overridden_ocr_exception_code"] = if (edited) exceptionBeforeEdit(data) else null
+        v["changed_by"] = if (edited) text(data.mrId) else null
 
         // Contract order, every contract field present. A field added to the contract later
         // appears as NULL until it is mapped here.
@@ -153,7 +157,7 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
     }
 
     /**
-     * Latitude / longitude cut to 6 decimals (numeric(9,6)), e.g. 25.59409512345 -> 25.594095.
+     * Latitude / longitude cut to 6 decimals (numeric(9,6), confirmed 8 Nov 2026), e.g. 25.59409512345 -> 25.594095.
      * Cut, not rounded. Text that is not a number is kept for the validator to report.
      */
     fun coordinate(value: String?): String? {
@@ -161,6 +165,43 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
         val number = t.toBigDecimalOrNull() ?: return t
         return number.setScale(6, RoundingMode.DOWN).toPlainString()
     }
+
+    /**
+     * True when the reader changed the kWh value OCR read (both present and different as numbers,
+     * e.g. OCR 13001 -> 13007; "06350" and "6350" are the same value).
+     */
+    fun kwhEdited(data: MeterData): Boolean {
+        val ocr = text(data.ocrKwhReading) ?: return false
+        val manual = text(data.kwhManualReading) ?: return false
+        val a = ocr.toBigDecimalOrNull()
+        val b = manual.toBigDecimalOrNull()
+        return if (a != null && b != null) a.compareTo(b) != 0 else ocr != manual
+    }
+
+    /**
+     * The kWh screen exception before the edit: a spoofed photo was "Image Spoofed", anything
+     * else no exception, sent empty (was "No Exception Found" until 2 Dec 2026; an edit is only
+     * possible when a reading was found, so never "Meter Dirty"). The edit itself turns it into
+     * "Incorrect Reading".
+     */
+    private fun exceptionBeforeEdit(data: MeterData): String? =
+        if (data.isSpoof) "Image Spoofed" else text("")
+
+    /**
+     * "KWH API Reading" / "KWH Local Reading" (which path read the kWh photo, saved by the kWh
+     * screen), then the reader's own remark if there is one. Null when there is neither.
+     */
+    fun readerRemark(data: MeterData): String? {
+        val source = text(data.feederName)?.let { "KWH $it" }
+        return listOfNotNull(source, text(data.mrRemark)).joinToString(", ").ifBlank { null }
+    }
+
+    /**
+     * YES / NO from the kWh screen (kWh photo with a meter found or not, raw is_object_meter
+     * before); without a kWh screen value, from the visit status (Door Locked / Meter Defective -> NO).
+     */
+    fun imgCheckCode(data: MeterData): String? =
+        text(data.dtc)?.uppercase()?.takeIf { it == "YES" || it == "NO" } ?: kwhImgCheckCode(data.presentMeterStatus)
 
     fun imageKey(value: String?): String? {
         var t = value?.trim() ?: return null
@@ -184,6 +225,11 @@ class IntakeRecordBuilder(private val rules: ContractRules) {
 
     companion object {
         const val SOURCE = "android-app"
+        const val CHANGE_TYPE_KWH_EDITED = "1"
+        /** reader_name is varchar(100) (contract varchar_limits). */
+        const val READER_NAME_MAX = 100
+        /** A kWh reading is Passed until the reader edits it (the edit makes it Failed). */
+        const val STATUS_BEFORE_EDIT = "Passed"
         val IST: ZoneId = ZoneId.of("Asia/Kolkata")
         private val ISO_TS_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX")
         private val ISO_DATE = Regex("""\d{4}-\d{2}-\d{2}""")

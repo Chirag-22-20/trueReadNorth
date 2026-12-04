@@ -148,17 +148,17 @@ class PayloadValidator(private val rules: ContractRules) {
     }
 
     /**
-     * App-side rule on top of the script: this build writes only to the SOUTH tables, so anything
-     * that is not SBPDCL goes to TrueReadFailedSouth (the contract's convention for UNKNOWN_DISCOM).
+     * App-side rule on top of the script: this build writes only to the NORTH tables, so anything
+     * that is not NBPDCL goes to TrueReadFailedNorth (the contract's convention for UNKNOWN_DISCOM).
      */
-    fun checkSouthOnly(p: Map<String, Any?>): Issue? {
+    fun checkNorthOnly(p: Map<String, Any?>): Issue? {
         val d = p["discom"]
-        return if (d == SOUTH_DISCOM || d == null) null
-        else Issue("discom", UNKNOWN_DISCOM, "'$d' is not $SOUTH_DISCOM; this build writes only to the South tables")
+        return if (d == NORTH_DISCOM || d == null) null
+        else Issue("discom", UNKNOWN_DISCOM, "'$d' is not $NORTH_DISCOM; this build writes only to the North tables")
     }
 
     companion object {
-        const val SOUTH_DISCOM = "SBPDCL"
+        const val NORTH_DISCOM = "NBPDCL"
 
         const val CAPTURE_CORRUPT = "CAPTURE_CORRUPT"
         const val MISSING_FIELD = "MISSING_FIELD"
@@ -168,6 +168,8 @@ class PayloadValidator(private val rules: ContractRules) {
         const val VALUE_OUT_OF_RANGE = "VALUE_OUT_OF_RANGE"
         const val FIELD_TOO_LONG = "FIELD_TOO_LONG"
         const val AWS_WRITE_FAILED = "AWS_WRITE_FAILED"
+        /** The intake API refused the body with a 4xx (not a network or server problem). */
+        const val API_REJECTED = "API_REJECTED"
         const val ITEM_TOO_LARGE = "ITEM_TOO_LARGE"
 
         private val ISO_DATE = Regex("""\d{4}-\d{2}-\d{2}""")

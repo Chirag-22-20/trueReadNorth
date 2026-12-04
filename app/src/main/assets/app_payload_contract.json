@@ -1,42 +1,54 @@
 {
-  "_contract": "TrueRead T3 -- what the app writes directly into TrueReadIntakeSouth / TrueReadIntakeNorth",
-  "_generated_from": "consumer_lambda.py (PARENT_COLUMNS + DETAIL_COLUMNS + OVERRIDE_COLUMNS + CODE_TO_ID)",
-  "_table": "TrueReadIntakeSouth for discom=SBPDCL, TrueReadIntakeNorth for discom=NBPDCL",
+  "_contract": "TrueRead T3 v2 -- what the app POSTs to https://north-intake.true-read.com/sync (8 Nov 2026). Readings no longer go to DynamoDB from the phone.",
+  "_generated_from": "Backend samples 06_ONE_item_all_fields_filled_main.json and 05_example_failed_item_1.json (8 Nov 2026), rules kept from contract v1; GPS numeric(9,6) (backend, 8 Nov).",
+  "_json": "Numbers are JSON numbers (ddb_type N), empty values are null, every field is sent. kWh/kVAh/export readings 2 decimals, MD/PF 3, GPS 6.",
   "fields": {
     "record_id": {
       "ddb_type": "S",
       "required": "REQUIRED",
-      "pg_type": null,
       "note": "Partition key. EXACTLY discom#consumer_account_no#section_code#billing_month, with billing_month as YYYY-MM-01. A resend of the same reading must produce the SAME string so it replaces the pending item instead of queueing a second copy."
     },
     "status": {
       "ddb_type": "S",
       "required": "REQUIRED",
-      "pg_type": null,
       "note": "Must be the literal \"PENDING\". The consumer queries status-index for this exact value; anything else is never picked up."
     },
     "pending_at": {
       "ddb_type": "S",
       "required": "REQUIRED",
-      "pg_type": null,
       "note": "Sort key of status-index. Use the same value as read_at. An item without it never enters the index and is invisible to the consumer."
     },
     "reading_date": {
       "ddb_type": "S",
       "required": "REQUIRED",
-      "pg_type": null,
       "note": "Hash key of date-index: read_at[:10], i.e. YYYY-MM-DD. A GSI only holds items that HAVE its key, so without this the reading cannot be found by date."
+    },
+    "billing_month": {
+      "ddb_type": "S",
+      "required": "REQUIRED",
+      "pg_type": "date",
+      "note": "First day of the reading's month, YYYY-MM-01. Must agree with read_at in IST."
+    },
+    "read_at": {
+      "ddb_type": "S",
+      "required": "REQUIRED",
+      "pg_type": "timestamptz",
+      "note": "ISO 8601 WITH the +05:30 offset, e.g. 2026-10-23T10:30:00+05:30. Never send a bare 'YYYY-MM-DD HH:MM:SS' -- Postgres reads it as UTC and a late-evening IST reading lands in the wrong billing month."
+    },
+    "synced_at": {
+      "ddb_type": "S",
+      "required": "optional",
+      "pg_type": "timestamptz",
+      "note": "Maps straight to synced_at."
     },
     "discom": {
       "ddb_type": "S",
       "required": "REQUIRED",
-      "pg_type": null,
       "note": "SBPDCL or NBPDCL, UPPER CASE. Selects the schema and is the first segment of record_id."
     },
     "section_code": {
       "ddb_type": "S",
       "required": "REQUIRED",
-      "pg_type": null,
       "note": "Business key of the office. Consumer rejects the record without it."
     },
     "consumer_account_no": {
@@ -45,137 +57,36 @@
       "pg_type": "varchar(20)",
       "note": "Part of the Postgres conflict key."
     },
-    "read_at": {
-      "ddb_type": "S",
-      "required": "REQUIRED",
-      "pg_type": "timestamptz",
-      "note": "ISO 8601 WITH the +05:30 offset, e.g. 2026-10-23T10:30:00+05:30. Never send a bare 'YYYY-MM-DD HH:MM:SS' -- Postgres reads it as UTC and a late-evening IST reading lands in the wrong billing month."
-    },
-    "billing_month": {
-      "ddb_type": "S",
-      "required": "REQUIRED",
-      "pg_type": "date",
-      "note": "First day of the reading's month, YYYY-MM-01. Must agree with read_at in IST."
-    },
-    "source": {
+    "reader_code": {
       "ddb_type": "S",
       "required": "recommended",
-      "pg_type": null,
-      "note": "Free text, e.g. 'android-app'. Shows up in the failed tables for triage."
-    },
-    "attempts": {
-      "ddb_type": "N",
-      "required": "recommended",
-      "pg_type": null,
-      "note": "Send 0. The consumer increments it on each retry."
-    },
-    "status_discom": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "PENDING#<discom>. Nothing indexes it today; keep it for consistency."
-    },
-    "received_at": {
-      "ddb_type": "S",
-      "required": "recommended",
-      "pg_type": null,
-      "note": "When the app/server accepted the reading, ISO 8601 with +05:30 (keep the same zone as read_at)."
-    },
-    "raw_record": {
-      "ddb_type": "M",
-      "required": "STRONGLY recommended",
-      "pg_type": null,
-      "note": "The record exactly as the device produced it. If the consumer cannot insert the reading, this is what lands in the failed table as the recoverable original. Without it a rejected reading is only the mapped fields."
-    },
-    "office": {
-      "ddb_type": "M",
-      "required": "STRONGLY recommended",
-      "pg_type": null,
-      "note": "Provisioning context for a section the database has not seen: zone_name, circle_name, division_name, subdivision_name, subdivision_code. The office row is created either way -- without this it is created with those columns blank, permanently."
-    },
-    "reader": {
-      "ddb_type": "M",
-      "required": "recommended",
-      "pg_type": null,
-      "note": "Provisioning context for a new meter reader: phone_no."
-    },
-    "agency": {
-      "ddb_type": "M",
-      "required": "recommended",
-      "pg_type": null,
-      "note": "Provisioning context for a new agency: agency_name, agency_type."
+      "note": "Business key of the meter reader."
     },
     "agency_code": {
       "ddb_type": "S",
       "required": "recommended",
-      "pg_type": null,
       "note": "Business key of the agency. Omit it and every reading carries a NULL agency_id."
     },
-    "reader_code": {
-      "ddb_type": "S",
+    "office": {
+      "ddb_type": "M",
+      "required": "STRONGLY recommended",
+      "note": "Provisioning context for a section the database has not seen: zone_name, circle_name, division_name, subdivision_name, subdivision_code. The office row is created either way -- without this it is created with those columns blank, permanently."
+    },
+    "agency": {
+      "ddb_type": "M",
       "required": "recommended",
-      "pg_type": null,
-      "note": "Business key of the meter reader."
+      "note": "Provisioning context for a new agency: agency_name, agency_type."
     },
-    "meter_status_code": {
+    "reader": {
+      "ddb_type": "M",
+      "required": "recommended",
+      "note": "Provisioning context for a new meter reader: phone_no."
+    },
+    "reader_name": {
       "ddb_type": "S",
       "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> meter_status -> meter_status_id. Unknown values are auto-provisioned; blank leaves meter_status_id NULL."
-    },
-    "meter_phase_code": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> meter_phase -> meter_phase_id. Unknown values are auto-provisioned; blank leaves meter_phase_id NULL."
-    },
-    "abnormality_code": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> abnormality -> abnormality_id. Unknown values are auto-provisioned; blank leaves abnormality_id NULL."
-    },
-    "kwh_ocr_status_code": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> ocr_status -> kwh_ocr_status_id. Unknown values are auto-provisioned; blank leaves kwh_ocr_status_id NULL."
-    },
-    "kwh_ocr_exception_code": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> ocr_exception -> kwh_ocr_exception_id. Unknown values are auto-provisioned; blank leaves kwh_ocr_exception_id NULL."
-    },
-    "md_ocr_exception_code": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> ocr_exception -> md_ocr_exception_id. Unknown values are auto-provisioned; blank leaves md_ocr_exception_id NULL."
-    },
-    "pf_ocr_exception_code": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> ocr_exception -> pf_ocr_exception_id. Unknown values are auto-provisioned; blank leaves pf_ocr_exception_id NULL."
-    },
-    "kwh_img_check_code": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> image_check -> kwh_img_check_id. Unknown values are auto-provisioned; blank leaves kwh_img_check_id NULL."
-    },
-    "overridden_ocr_status_code": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> ocr_status -> overridden_ocr_status_id. Unknown values are auto-provisioned; blank leaves overridden_ocr_status_id NULL."
-    },
-    "overridden_ocr_exception_code": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": null,
-      "note": "Lookup code -> ocr_exception -> overridden_ocr_exception_id. Unknown values are auto-provisioned; blank leaves overridden_ocr_exception_id NULL."
+      "pg_type": "varchar(100)",
+      "note": "Meter reader's name from the billing app's intent (METER_READER_NAME). Added 4 Dec 2026; the app cuts it to 100 characters."
     },
     "billing_area_code": {
       "ddb_type": "S",
@@ -208,10 +119,15 @@
       "note": "Maps straight to meter_type."
     },
     "meter_multiplication_factor": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(10,3)",
       "note": "Maps straight to meter_multiplication_factor."
+    },
+    "meter_phase_code": {
+      "ddb_type": "S",
+      "required": "optional",
+      "note": "Lookup code -> meter_phase -> meter_phase_id. Unknown values are auto-provisioned; blank leaves meter_phase_id NULL."
     },
     "previous_read_date": {
       "ddb_type": "S",
@@ -220,22 +136,82 @@
       "note": "Maps straight to previous_read_date."
     },
     "previous_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to previous_reading."
     },
-    "kwh_reading": {
+    "meter_status_code": {
       "ddb_type": "S",
+      "required": "optional",
+      "note": "Lookup code -> meter_status -> meter_status_id. Unknown values are auto-provisioned; blank leaves meter_status_id NULL."
+    },
+    "abnormality_code": {
+      "ddb_type": "S",
+      "required": "optional",
+      "note": "Lookup code -> abnormality -> abnormality_id. Unknown values are auto-provisioned; blank leaves abnormality_id NULL."
+    },
+    "reader_remark": {
+      "ddb_type": "S",
+      "required": "optional",
+      "pg_type": "varchar(255)",
+      "note": "Maps straight to reader_remark."
+    },
+    "latitude": {
+      "ddb_type": "N",
+      "required": "optional",
+      "pg_type": "numeric(9,6)",
+      "note": "Maps straight to latitude."
+    },
+    "longitude": {
+      "ddb_type": "N",
+      "required": "optional",
+      "pg_type": "numeric(9,6)",
+      "note": "Maps straight to longitude."
+    },
+    "is_spoofed": {
+      "ddb_type": "BOOL",
+      "required": "optional",
+      "pg_type": "boolean",
+      "note": "Maps straight to is_spoofed."
+    },
+    "change_type": {
+      "ddb_type": "N",
+      "required": "optional",
+      "pg_type": "smallint",
+      "note": "Maps straight to change_type."
+    },
+    "ai_model_version": {
+      "ddb_type": "S",
+      "required": "optional",
+      "note": "App build that read the meter, e.g. \"7.2.17 SB\" (raw_record ai_mdl_ver before)."
+    },
+    "kwh_reading": {
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to kwh_reading."
     },
     "kwh_ocr_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to kwh_ocr_reading."
+    },
+    "kwh_ocr_status_code": {
+      "ddb_type": "S",
+      "required": "optional",
+      "note": "Lookup code -> ocr_status -> kwh_ocr_status_id. Unknown values are auto-provisioned; blank leaves kwh_ocr_status_id NULL."
+    },
+    "kwh_ocr_exception_code": {
+      "ddb_type": "S",
+      "required": "optional",
+      "note": "Lookup code -> ocr_exception -> kwh_ocr_exception_id. Unknown values are auto-provisioned; blank leaves kwh_ocr_exception_id NULL."
+    },
+    "kwh_img_check_code": {
+      "ddb_type": "S",
+      "required": "optional",
+      "note": "Lookup code -> image_check -> kwh_img_check_id. Unknown values are auto-provisioned; blank leaves kwh_img_check_id NULL."
     },
     "kwh_img_key": {
       "ddb_type": "S",
@@ -249,50 +225,36 @@
       "pg_type": "varchar(50)",
       "note": "Maps straight to kwh_parameter_type."
     },
-    "reader_remark": {
+    "overridden_ocr_reading": {
+      "ddb_type": "N",
+      "required": "optional",
+      "pg_type": "numeric(12,2)",
+      "note": "Maps straight to overridden_ocr_reading."
+    },
+    "overridden_ocr_status_code": {
       "ddb_type": "S",
       "required": "optional",
-      "pg_type": "varchar(255)",
-      "note": "Maps straight to reader_remark."
+      "note": "Lookup code -> ocr_status -> overridden_ocr_status_id. Unknown values are auto-provisioned; blank leaves overridden_ocr_status_id NULL."
     },
-    "latitude": {
+    "overridden_ocr_exception_code": {
       "ddb_type": "S",
       "required": "optional",
-      "pg_type": "numeric(9,6)",
-      "note": "Maps straight to latitude."
+      "note": "Lookup code -> ocr_exception -> overridden_ocr_exception_id. Unknown values are auto-provisioned; blank leaves overridden_ocr_exception_id NULL."
     },
-    "longitude": {
+    "changed_by": {
       "ddb_type": "S",
       "required": "optional",
-      "pg_type": "numeric(9,6)",
-      "note": "Maps straight to longitude."
-    },
-    "is_spoofed": {
-      "ddb_type": "BOOL",
-      "required": "optional",
-      "pg_type": "boolean",
-      "note": "Maps straight to is_spoofed."
-    },
-    "change_type": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": "smallint",
-      "note": "Maps straight to change_type."
-    },
-    "synced_at": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": "timestamptz",
-      "note": "Maps straight to synced_at."
+      "pg_type": "varchar(20)",
+      "note": "Maps straight to changed_by."
     },
     "md_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(10,3)",
       "note": "Maps straight to md_reading."
     },
     "md_ocr_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(10,3)",
       "note": "Maps straight to md_ocr_reading."
@@ -302,6 +264,11 @@
       "required": "optional",
       "pg_type": "varchar(20)",
       "note": "Maps straight to md_ocr_status."
+    },
+    "md_ocr_exception_code": {
+      "ddb_type": "S",
+      "required": "optional",
+      "note": "Lookup code -> ocr_exception -> md_ocr_exception_id. Unknown values are auto-provisioned; blank leaves md_ocr_exception_id NULL."
     },
     "md_img_key": {
       "ddb_type": "S",
@@ -316,13 +283,13 @@
       "note": "Maps straight to md_parameter_type."
     },
     "pf_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(4,3)",
       "note": "Maps straight to pf_reading."
     },
     "pf_ocr_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(4,3)",
       "note": "Maps straight to pf_ocr_reading."
@@ -332,6 +299,11 @@
       "required": "optional",
       "pg_type": "varchar(20)",
       "note": "Maps straight to pf_ocr_status."
+    },
+    "pf_ocr_exception_code": {
+      "ddb_type": "S",
+      "required": "optional",
+      "note": "Lookup code -> ocr_exception -> pf_ocr_exception_id. Unknown values are auto-provisioned; blank leaves pf_ocr_exception_id NULL."
     },
     "pf_img_key": {
       "ddb_type": "S",
@@ -346,13 +318,13 @@
       "note": "Maps straight to pf_parameter_type."
     },
     "kvah_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to kvah_reading."
     },
     "kvah_ocr_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to kvah_ocr_reading."
@@ -370,25 +342,25 @@
       "note": "Maps straight to kvah_img_key."
     },
     "calculated_kvah": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to calculated_kvah."
     },
     "calculated_kva": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to calculated_kva."
     },
     "ekwh_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to ekwh_reading."
     },
     "ekwh_ocr_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to ekwh_ocr_reading."
@@ -400,13 +372,13 @@
       "note": "Maps straight to ekwh_img_key."
     },
     "ekvah_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to ekvah_reading."
     },
     "ekvah_ocr_reading": {
-      "ddb_type": "S",
+      "ddb_type": "N",
       "required": "optional",
       "pg_type": "numeric(12,2)",
       "note": "Maps straight to ekvah_ocr_reading."
@@ -416,18 +388,6 @@
       "required": "optional",
       "pg_type": "varchar(200)",
       "note": "Maps straight to ekvah_img_key."
-    },
-    "overridden_ocr_reading": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": "numeric(12,2)",
-      "note": "Maps straight to overridden_ocr_reading."
-    },
-    "changed_by": {
-      "ddb_type": "S",
-      "required": "optional",
-      "pg_type": "varchar(20)",
-      "note": "Maps straight to changed_by."
     }
   },
   "validation_rules": {
@@ -460,7 +420,6 @@
     "timestamp_fields": [
       "read_at",
       "pending_at",
-      "received_at",
       "synced_at"
     ],
     "_timestamp_note": "ISO 8601 with the +05:30 offset. A bare 'YYYY-MM-DD HH:MM:SS' is read as UTC, which moves a late-evening IST reading into the next billing month.",
@@ -556,6 +515,7 @@
       "consumer_account_no": 20,
       "billing_area_code": 20,
       "consumer_name": 100,
+      "reader_name": 100,
       "tariff_category": 30,
       "meter_serial_no": 30,
       "meter_type": 30,
@@ -592,89 +552,68 @@
     }
   },
   "failed_table": {
-    "_what": "When the APP itself decides a reading cannot be sent -- no network after N retries, a value that fails the rules above, a corrupt capture -- write it to the discom's FAILED table instead of dropping it or retrying forever.",
-    "_table": "TrueReadFailedSouth for SBPDCL, TrueReadFailedNorth for NBPDCL",
+    "_what": "Readings the app itself finds invalid are POSTed to https://north-failed.true-read.com/sync with this body (payload = the reading without status / pending_at).",
     "_no_status": "Do NOT put a `status` or `pending_at` attribute on a failed item. The consumer queries status-index for status=PENDING; the failed tables have no such index, so a failed record can never be picked up and pushed into Postgres by accident. Adding `status` would break that guarantee.",
     "fields": {
       "record_id": {
         "ddb_type": "S",
-        "required": "REQUIRED",
-        "note": "FAILED#<first 24 hex of sha256 of the record>. Deterministic, so the SAME bad record resent lands on the SAME item instead of piling up thousands of copies of one bug."
+        "required": "REQUIRED"
       },
       "failed_at": {
         "ddb_type": "S",
-        "required": "REQUIRED",
-        "note": "ISO 8601 with +05:30, when the app gave up."
+        "required": "REQUIRED"
       },
       "failed_date": {
         "ddb_type": "S",
-        "required": "REQUIRED",
-        "note": "failed_at[:10]. Hash key of date-index. Deliberately the date it FAILED, not the reading date -- a record often fails because its date is unusable, and a GSI only holds items that have its key."
+        "required": "REQUIRED"
+      },
+      "stage": {
+        "ddb_type": "S",
+        "required": "optional"
       },
       "error_code": {
         "ddb_type": "S",
-        "required": "REQUIRED",
-        "note": "Hash key of error-index. SCREAMING_SNAKE. See suggested_error_codes."
-      },
-      "error_message": {
-        "ddb_type": "S",
-        "required": "REQUIRED",
-        "note": "Human-readable, under 1800 chars."
+        "required": "REQUIRED"
       },
       "error_field": {
         "ddb_type": "S",
-        "required": "recommended",
-        "note": "Which field was wrong, e.g. previous_read_date."
+        "required": "recommended"
+      },
+      "error_message": {
+        "ddb_type": "S",
+        "required": "REQUIRED"
       },
       "discom": {
         "ddb_type": "S",
-        "required": "REQUIRED",
-        "note": "SBPDCL / NBPDCL, or UNKNOWN if that is the problem."
-      },
-      "source": {
-        "ddb_type": "S",
-        "required": "REQUIRED",
-        "note": "e.g. 'android-app'. Separates app-side failures from consumer-side ones in the same table."
-      },
-      "payload": {
-        "ddb_type": "M",
-        "required": "REQUIRED",
-        "note": "The ENTIRE original record as a map -- queryable, readable in the console, and what a replay script reads."
-      },
-      "payload_json": {
-        "ddb_type": "S",
-        "required": "REQUIRED",
-        "note": "The same record as one JSON string, under 300000 chars. The map can be shed if the item is huge and cannot represent every shape; the string always survives."
-      },
-      "consumer_account_no": {
-        "ddb_type": "S",
-        "required": "recommended",
-        "note": "Denormalised so the console is usable without opening the payload."
+        "required": "REQUIRED"
       },
       "section_code": {
         "ddb_type": "S",
-        "required": "recommended",
-        "note": "Same."
+        "required": "recommended"
+      },
+      "consumer_account_no": {
+        "ddb_type": "S",
+        "required": "recommended"
       },
       "reader_code": {
         "ddb_type": "S",
-        "required": "recommended",
-        "note": "Same."
+        "required": "recommended"
       },
-      "app_version": {
+      "read_at": {
         "ddb_type": "S",
-        "required": "recommended",
-        "note": "Which build produced it -- the first question when one error code spikes."
+        "required": "optional"
       },
-      "device_id": {
+      "billing_month": {
         "ddb_type": "S",
-        "required": "recommended",
-        "note": "Which handset. One broken device looks exactly like a broken release without it."
+        "required": "optional"
       },
-      "attempt_count": {
-        "ddb_type": "N",
-        "required": "recommended",
-        "note": "How many times the app tried before giving up."
+      "resolution": {
+        "ddb_type": "S",
+        "required": "optional"
+      },
+      "payload": {
+        "ddb_type": "M",
+        "required": "REQUIRED"
       }
     },
     "suggested_error_codes": {

@@ -36,16 +36,15 @@ class EdgePipelineTest {
     }
 
     @Test
-    fun readingIsCleanedUpPerParameterAsBefore() {
-        // MD / PF: three digits with no dot get one ("056" -> "0.56").
-        assertEquals("0.56", OnnxMeterPipeline.toPipelineReading(edge("056", parameter = "md"), true).reading)
-        assertEquals("0.95", OnnxMeterPipeline.toPipelineReading(edge("095", parameter = "pf"), true).reading)
-        // kWh: a dot in the 1+2 / 2+3 digit pattern is a stray dot; others are kept.
-        assertEquals("635", OnnxMeterPipeline.toPipelineReading(edge("6.35", parameter = "kwh"), true).reading)
-        assertEquals("635.05", OnnxMeterPipeline.toPipelineReading(edge("635.05", parameter = "kwh"), true).reading)
-        assertEquals("6350", OnnxMeterPipeline.toPipelineReading(edge("6350", parameter = "kwh"), true).reading)
-        // A reading that cleans up to nothing is "no reading".
-        assertEquals("NA", OnnxMeterPipeline.toPipelineReading(edge("."), true).reading)
+    fun readingsKeepTheirOriginalDigitsAndDecimalForEveryParameter() {
+        for (parameter in listOf("kwh", "kvah", "md", "pf")) {
+            for (text in listOf("1.23", "12.345", "16032.6", "056", "0.95", "00012.30")) {
+                assertEquals(text, OnnxMeterPipeline.toPipelineReading(edge(text, parameter = parameter), true).reading)
+            }
+        }
+        for (invalid in listOf(".", "12..3", "NA", "No dials found")) {
+            assertEquals("NA", OnnxMeterPipeline.toPipelineReading(edge(invalid), true).reading)
+        }
     }
 
     @Test
@@ -127,6 +126,40 @@ class EdgePipelineTest {
         // No reading: no per-digit scores.
         assertEquals("-", OnnxMeterPipeline.digitsLog(MeterReading.noDials(false, 0.01f)))
         assertTrue(MeterReading.charScores("635", listOf(0.9f)).isEmpty()) // never misaligned
+    }
+
+    @Test
+    fun digitScoresFollowTheUnmodifiedReading() {
+        val text = "12.345"
+        val scores = listOf(.99f, .98f, .95f, .71f, .99f, .93f)
+        val raw = text.mapIndexed { i, c -> c.toString() to scores[i] }
+        val pipeline = OnnxMeterPipeline.toPipelineReading(
+            MeterReading(text, .9f, "digital", "kwh", false, .01f,
+                MeterReading.charScores(text, scores)), true)
+        assertEquals(text, pipeline.reading)
+        assertEquals(text, pipeline.digits.map { it.char }.joinToString(""))
+        assertEquals(scores, pipeline.digits.map { it.confidence })
+        assertTrue(OnnxMeterPipeline.alignDigits(raw, "12345").isEmpty())
+        assertTrue(OnnxMeterPipeline.alignDigits(raw, "12.346").isEmpty())
+    }
+
+    @Test
+    fun replyCarriesDigitsOnlyWhenKnown() {
+        val dirty = DirtyCheck.unknown("test")
+        assertEquals("""{"result":"6350|digital|false|kwh|0.9900|local","meter_dirty":false}""",
+            ReadingV4.json("6350|digital|false|kwh|0.9900|local", dirty))
+        assertEquals(
+            """{"result":"6350|digital|false|kwh|0.9900|local","meter_dirty":false,"digits":[""" +
+                """{"char":"6","confidence":0.99},{"char":"3","confidence":0.7123}]}""",
+            ReadingV4.json("6350|digital|false|kwh|0.9900|local", dirty,
+                listOf(DigitScore('6', 0.99f), DigitScore('3', 0.712345f)))
+        )
+        assertEquals(
+            """{"result":"0.56|digital|false|md|0.8000|local","meter_dirty":false,"digits":[""" +
+                """{"char":"0","confidence":0.9},{"char":".","confidence":null},{"char":"5","confidence":0.8}]}""",
+            ReadingV4.json("0.56|digital|false|md|0.8000|local", dirty,
+                listOf(DigitScore('0', 0.9f), DigitScore('.', null), DigitScore('5', 0.8f)))
+        )
     }
 
     @Test

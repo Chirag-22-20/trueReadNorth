@@ -22,4 +22,18 @@ interface ITrueReadEngine {
 
     /** processReadingV3 + meter_dirty true/false, as JSON. Added 3 Nov 2026 (Engine renumbered to versionCode 1). */
     String processReadingV4(String imagePath);
+
+    /**
+     * Which app is calling: "sb" (South, sbfg) or "nb" (North, nbfg). The Engine reads that
+     * entry of Remote Config new_meter_processing_mode. One-way: the app does not wait, and an
+     * older Engine without this call ignores it. Added 2 Dec 2026.
+     */
+    oneway void setDiscom(String discom);
+
+    /**
+     * setDiscom(discom) then processReadingV4(imagePath) in one call, so the reading always uses
+     * this app's entry (nb -> nbfg, sb -> sbfg). Same JSON as processReadingV4. An Engine without
+     * it answers null; the app then falls back to setDiscom + processReadingV4. Added 2 Dec 2026.
+     */
+    String processReadingV5(String imagePath, String discom);
 }

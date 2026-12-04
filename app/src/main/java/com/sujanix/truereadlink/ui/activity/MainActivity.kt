@@ -20,7 +20,6 @@ package com.sujanix.truereadlink.ui.activity
 import com.sujanix.truereadlink.ui.i18n.tr
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkRequest
@@ -50,7 +49,10 @@ import com.sujanix.truereadlink.utils.UserPreferences
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import java.util.Calendar
 import javax.inject.Inject
@@ -88,6 +90,12 @@ class MainActivity : AppCompatActivity() {
     private var engineReadyNoticeShown = false
     /** Readings waiting to sync when this screen opened; null until counted. */
     private val pendingAtOpen = androidx.compose.runtime.mutableStateOf<Int?>(null)
+    /** Opened for a North (NBPDCL) consumer: only the wrong-app popup runs (see WrongDiscomGate). */
+    private var wrongDiscom = false
+    /** No meter reader logged in to TrueRead: only the login popup runs (see LoginGate). */
+    private var notLoggedIn = false
+    /** One of the blocking popups is all this screen shows; billing never starts. */
+    private val popupOnly: Boolean get() = wrongDiscom || notLoggedIn
 
     private val engineInstaller by lazy {
         EngineInstaller(
@@ -132,6 +140,27 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setTheme(R.style.AppTheme_OCR)
         keepSplashBehindFirstScreen() // no white screen between the splash and Status
+        // Wrong discom for this North app: popup only, nothing else starts; OK closes the app.
+        val boardCode = intent?.extras?.getString(WrongDiscomRule.EXTRA)
+        wrongDiscom = WrongDiscomRule.isWrongDiscom(boardCode)
+        if (wrongDiscom) {
+            Log.w("WRONG_DISCOM", "BOARD_CODE='$boardCode' is not NBPDCL; this is the North app -> popup, then close")
+            setContent {
+                TrueReadLinkTheme { WrongDiscomDialog(onOk = { finishAffinity() }) }
+                ReleaseSplashAfterFirstFrame(this@MainActivity)
+            }
+            return
+        }
+        // No meter reader logged in to TrueRead: popup only, nothing else starts; OK closes the app.
+        notLoggedIn = !isReaderLoggedIn()
+        if (notLoggedIn) {
+            Log.w("LOGIN_GATE", "No meter reader logged in to TrueRead -> login popup, then close")
+            setContent {
+                TrueReadLinkTheme { NotLoggedInDialog(onOk = { finishAffinity() }) }
+                ReleaseSplashAfterFirstFrame(this@MainActivity)
+            }
+            return
+        }
         // Per-consumer choices (KVA/PF/kVAh available, meter type) must not carry over.
         consumerSession().begin(intent?.extras?.getString("CONSUMER_NO").orEmpty())
         engineConnectionManager = EngineConnectionManager(applicationContext) { state ->
@@ -178,21 +207,9 @@ class MainActivity : AppCompatActivity() {
         userPref = UserPreferences(applicationContext)
 
         // The billing merge is data work: it is not cancelled when this screen closes.
-        val billingMerge = CoroutineScope(Dispatchers.IO).launch {
+        // (The login check that ran after it is now the login gate at the top of onCreate.)
+        CoroutineScope(Dispatchers.IO).launch {
             repository.getBillingData()
-        }
-        // The login check only matters while this screen is open (it used to keep running
-        // after the screen closed). Same order as before: after the billing merge.
-        lifecycleScope.launch(Dispatchers.IO) {
-            billingMerge.join()
-            userPref.accessUserData.collect {
-                Log.d("Data", it.toString())
-                if (it == null && (isServerActive == true)) {
-                    val i = Intent(this@MainActivity, StartActivity::class.java)
-                    i.putExtra("METER_READER_ID", mrId)
-                    startActivity(i)
-                }
-            }
         }
 
         viewModel.getMeterDataLive.observe(this) { list ->
@@ -213,15 +230,50 @@ class MainActivity : AppCompatActivity() {
         connectivityManager = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
     }
 
+    /**
+     * True when a meter reader is logged in to TrueRead (the saved login in UserPreferences).
+     * Read once when the billing app opens this screen, behind the splash: a small local file,
+     * so the wait is short; capped at [LOGIN_READ_TIMEOUT_MS]. A read that does not finish in
+     * time lets billing go on (a slow phone must not block billing); a saved login that cannot be
+     * read counts as logged out (logging in again rewrites it).
+     */
+    private fun isReaderLoggedIn(): Boolean {
+        // true / false = logged in or not; null = not read in time.
+        val loggedIn: Boolean? = runCatching {
+            runBlocking(Dispatchers.IO) {
+                withTimeoutOrNull(LOGIN_READ_TIMEOUT_MS) { userPref.accessUserData.first() != null }
+            }
+        }.getOrElse { error ->
+            Log.e("LOGIN_GATE", "Saved login could not be read; treated as not logged in", error)
+            false
+        }
+        if (loggedIn == null) {
+            Log.w("LOGIN_GATE", "Saved login not read within $LOGIN_READ_TIMEOUT_MS ms; billing continues")
+            return true
+        }
+        return loggedIn
+    }
+
     override fun onStart() {
         super.onStart()
+        if (popupOnly) return
         Log.d("MR_SUBDIV", "========== onStart ==========")
         Log.d("MR_SUBDIV", "mrId = [$mrId]")
         getSubdivisionFromRemoteConfig(mrId)
+        // A change published in Firebase is applied at once while this screen is open.
+        forceUpdate.startListening { keys ->
+            if (SectionDataSync.KEY in keys) SectionDataSync.applyChanged(this, repository)
+        }
+    }
+
+    override fun onStop() {
+        if (!popupOnly) forceUpdate.stopListening()
+        super.onStop()
     }
 
     override fun onResume() {
         super.onResume()
+        if (popupOnly) return
         val networkRequest = NetworkRequest.Builder().build()
         connectivityManager.registerNetworkCallback(networkRequest, connectivityCallback)
         engineInstaller.onResume()
@@ -229,6 +281,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (popupOnly) return
         connectivityManager.unregisterNetworkCallback(connectivityCallback)
     }
 
@@ -302,6 +355,8 @@ class MainActivity : AppCompatActivity() {
         const val TAG = "CameraXBasic"
         const val FILENAME_FORMAT = "yyyy-MM-dd-HH-mm-ss-SSS"
         const val REQUEST_CODE_PERMISSIONS = 10
+        /** Longest wait for the saved login when the billing app opens this screen. */
+        private const val LOGIN_READ_TIMEOUT_MS = 2_000L
         /**
          * Runtime permissions for this Android version. Storage permissions can never be granted
          * on Android 13+, which used to make allPermissionsGranted() false forever and re-prompt

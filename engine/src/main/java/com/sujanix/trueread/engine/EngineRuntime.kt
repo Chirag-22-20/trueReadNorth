@@ -3,23 +3,22 @@ package com.sujanix.trueread.engine
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import android.net.Uri
 import com.sujanix.trueread.engine.utils.AppLog as Log
 import com.sujanix.trueread.engine.data.model.InstalledModelStore
 import com.sujanix.trueread.engine.data.model.ModelInstaller
 import com.sujanix.trueread.engine.data.model.ModelStorage
 import com.sujanix.trueread.engine.data.model.StaticModelManifestProvider
-import com.sujanix.trueread.engine.security.ModelCrypto
-import com.sujanix.trueread.engine.security.ModelKeyManager
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
-import java.util.concurrent.Future
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
 
 /** Owns model readiness, OCR resources, and serialized inference for the service. */
 internal class EngineRuntime(context: Context) : AutoCloseable {
@@ -66,16 +65,6 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     @Volatile private var loadedGeneration = -1L
     private var lastInitializationAttemptAtMs = 0L
 
-    /** Meter dirty model (optional, see [MeterDirtyClassifier]); null until it is installed. */
-    @Volatile private var dirtyClassifier: MeterDirtyClassifier? = null
-    /** Model generation [dirtyClassifier] was loaded from, or that failed to load (not retried). */
-    @Volatile private var dirtyLoadedGeneration = -1L
-    @Volatile private var dirtyFailedGeneration = -1L
-    /** The dirty check runs here, next to the reading, so it does not make the reading slower. */
-    private val dirtyExecutor = Executors.newSingleThreadExecutor { task ->
-        Thread(task, "true-read-dirty-check").apply { isDaemon = true }
-    }
-
     fun start() {
         if (state == State.CLOSED) return
         executor.scheduleWithFixedDelay(
@@ -108,7 +97,7 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
 
     fun processReading(imagePath: String): String = onRuntimeThread {
         Log.d(TAG, "processReading() called: $imagePath")
-        val bitmap = loadBitmapFromUri(imagePath)
+        val bitmap = readOriginalJpegOrNull(imagePath)?.let { loadBitmap(it) }
             ?: return@onRuntimeThread "ERROR|Unable to decode image"
 
         val modelPipeline = pipeline
@@ -142,9 +131,10 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     /** New five-field contract: reading|meter-type|spoof|parameter|ocr-confidence. */
     fun processReadingV2(imagePath: String): String = onRequestThread {
         Log.d(TAG, "processReadingV2() called: $imagePath state=$state")
-        val bitmap = loadBitmapFromUri(imagePath)
+        val jpeg = readOriginalJpegOrNull(imagePath)
+        val bitmap = jpeg?.let { loadBitmap(it) }
             ?: return@onRequestThread "ERROR|Unable to decode image"
-        processingRouter.process(bitmap)
+        processingRouter.process(bitmap) { jpeg }
     }.getOrElse { error ->
         Log.e(TAG, "ONNX reading failed", error)
         "ERROR|${error.message ?: error.javaClass.simpleName}"
@@ -153,9 +143,10 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     /** Same reading as [processReadingV2], plus a 6th field saying which path read it: local / api. */
     fun processReadingV3(imagePath: String): String = onRequestThread {
         Log.d(TAG, "processReadingV3() called: $imagePath state=$state")
-        val bitmap = loadBitmapFromUri(imagePath)
+        val jpeg = readOriginalJpegOrNull(imagePath)
+        val bitmap = jpeg?.let { loadBitmap(it) }
             ?: return@onRequestThread "ERROR|Unable to decode image"
-        val (result, source) = processingRouter.processWithSource(bitmap)
+        val (result, source) = processingRouter.processWithSource(bitmap) { jpeg }
         MeterProcessingRouter.withSource(result, source)
     }.getOrElse { error ->
         Log.e(TAG, "ONNX reading failed", error)
@@ -163,29 +154,30 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     }
 
     /**
-     * [processReadingV3]'s result plus the meter dirty model's verdict for the same photo, as
-     * JSON (see [ReadingV4]). The dirty model runs on every photo, whichever path (local or API)
-     * reads it, and also when no reading is found.
+     * [processReadingV3]'s result plus the v5 "re-shoot" verdict for the same photo, as JSON
+     * (see [ReadingV4]): the pipeline's own confidence gate on the local path, the server's
+     * "Dirty" on the API path. No reading is always dirty.
      */
     fun processReadingV4(imagePath: String): String = onRequestThread {
         Log.d(TAG, "processReadingV4() called: $imagePath state=$state")
-        val bitmap = loadBitmapFromUri(imagePath)
+        val jpeg = readOriginalJpegOrNull(imagePath)
+        val bitmap = jpeg?.let { loadBitmap(it) }
             ?: return@onRequestThread ReadingV4.json(
                 "ERROR|Unable to decode image",
                 DirtyCheck.unknown("image_not_decoded")
             )
-        val dirtyFuture = startDirtyCheck(bitmap)
-        val (result, source) = processingRouter.processWithSource(bitmap)
+        val routed = processingRouter.processRouted(bitmap) { jpeg }
+        val (result, source) = routed.result to routed.source
         val reading = MeterProcessingRouter.withSource(result, source)
-        val dirty = awaitDirtyCheck(dirtyFuture)
-        Log.i(
-            DIRTY_TAG,
-            "verdict=${dirty.verdict} clean=${dirty.cleanScore} dirty=${dirty.dirtyScore} " +
-                "ms=${dirty.durationMs} reason='${dirty.reason}' path=$source " +
-                // withSource adds the 6th field only to a successful reading.
-                "reading=${if (reading.split('|').size == 6) "found" else "not_found"}"
-        )
-        ReadingV4.json(reading, dirty)
+        // withSource adds the 6th field only to a successful reading.
+        val found = reading.split('|').size == 6
+        val dirty = if (found) DirtyCheck.gate(routed.dirty, source) else DirtyCheck(DirtyCheck.DIRTY, reason = "no_reading")
+        Log.i(DIRTY_TAG, "verdict=${dirty.verdict} reason='${dirty.reason}' path=$source reading=${if (found) "found" else "not_found"}")
+        // Per-digit confidence only goes with a reading (6 fields); never with an error / no reading.
+        val digits = if (reading.split('|').size == 6) routed.digits else emptyList()
+        Log.i(TAG, "DIGITS path=$source " + if (digits.isEmpty()) "none" else
+            digits.joinToString(" ") { "${it.char}:${it.confidence?.let { p -> (p * 100).toInt() } ?: "-"}" })
+        ReadingV4.json(reading, dirty, digits)
     }.getOrElse { error ->
         Log.e(TAG, "ONNX reading failed", error)
         ReadingV4.json(
@@ -194,75 +186,17 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
         )
     }
 
-    private fun startDirtyCheck(bitmap: Bitmap): Future<DirtyCheck>? {
-        val classifier = dirtyClassifier ?: return null
-        return try {
-            dirtyExecutor.submit<DirtyCheck> {
-                val startedAt = System.nanoTime()
-                try {
-                    DirtyCheck.of(classifier.classify(bitmap), elapsedMs(startedAt))
-                } catch (error: Throwable) {
-                    Log.e(DIRTY_TAG, "Dirty check failed", error)
-                    DirtyCheck.unknown("failed: ${error.javaClass.simpleName}", elapsedMs(startedAt))
-                }
-            }
-        } catch (error: Exception) {
-            Log.w(DIRTY_TAG, "Dirty check could not start", error)
-            null
-        }
-    }
-
-    private fun awaitDirtyCheck(future: Future<DirtyCheck>?): DirtyCheck {
-        if (future == null) {
-            return DirtyCheck.unknown(
-                when {
-                    MeterDirtyClassifier.installedFile(appContext) == null -> "model_not_installed"
-                    dirtyFailedGeneration == installedStore.generation -> "model_failed_to_load"
-                    else -> "model_loading"
-                }
-            )
-        }
-        return try {
-            future.get(DIRTY_WAIT_MS, TimeUnit.MILLISECONDS)
-        } catch (_: TimeoutException) {
-            Log.w(DIRTY_TAG, "Dirty check took longer than ${DIRTY_WAIT_MS}ms after the reading; ignored")
-            DirtyCheck.unknown("timeout")
-        } catch (error: Exception) {
-            DirtyCheck.unknown("failed: ${error.javaClass.simpleName}")
-        }
-    }
-
     /**
-     * Loads the dirty model once it is installed, and again after a model update. Never throws:
-     * this runs inside the model poll, which must keep running for the reading models.
+     * The app's discom ("nb" -> nbfg, "sb" -> sbfg) is applied first, then [processReadingV4]:
+     * both on this call, so the reading cannot run before the entry is switched (setDiscom on
+     * its own is one-way and may arrive after the reading call).
      */
-    private fun refreshDirtyModel() {
-        val generation = installedStore.generation
-        if (generation == dirtyLoadedGeneration || generation == dirtyFailedGeneration) return
-        if (MeterDirtyClassifier.installedFile(appContext) == null) return // not downloaded yet
-        try {
-            val next = MeterDirtyClassifier.load(appContext, ModelCrypto(ModelKeyManager())) ?: return
-            val old = dirtyClassifier
-            dirtyClassifier = next
-            dirtyLoadedGeneration = generation
-            if (old != null) retireDirtyClassifier(old)
-            Log.i(DIRTY_TAG, "Dirty model loaded (model generation $generation)")
-        } catch (error: Throwable) {
-            dirtyFailedGeneration = generation
-            Log.e(DIRTY_TAG, "Dirty model could not be loaded; dirty check reports unknown", error)
-        }
+    fun processReadingV5(imagePath: String, discom: String?): String {
+        Log.d(TAG, "processReadingV5() called: discom=$discom")
+        runCatching { ProcessingConfigRepository.getInstance(appContext).setDiscom(discom) }
+            .onFailure { Log.w(TAG, "processReadingV5: setDiscom($discom) failed; using saved entry", it) }
+        return processReadingV4(imagePath)
     }
-
-    /** Closes a replaced dirty model after any check already queued on it. */
-    private fun retireDirtyClassifier(old: MeterDirtyClassifier) {
-        try {
-            dirtyExecutor.execute { runCatching { old.close() } }
-        } catch (_: Exception) {
-            runCatching { old.close() }
-        }
-    }
-
-    private fun elapsedMs(startedAt: Long): Long = (System.nanoTime() - startedAt) / 1_000_000
 
     fun classifyImage(imagePath: String): Boolean = onRuntimeThread {
         pipeline?.classifyImage(loadBitmapFromUri(imagePath) ?: return@onRuntimeThread false)
@@ -276,7 +210,6 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
 
     private fun pollAndInitialize() {
         if (state == State.CLOSED) return
-        refreshDirtyModel()
         if (pipeline != null) {
             val generation = installedStore.generation
             if (generation != loadedGeneration) reloadPipeline(generation)
@@ -361,8 +294,9 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
         val installer = ModelInstaller(ModelStorage(appContext))
         val defaults = StaticModelManifestProvider().modelItems.associateBy { it.modelId }
         for (activation in pending) {
-            // The dirty model is not part of the ONNX set, so it is never the reason this failed.
-            if (activation.modelId == MeterDirtyClassifier.MODEL_ID) continue
+            // Optional models (TFLite dirty, FP32 classifier) are not part of the required ONNX
+            // set, so a reload never fails on them — do not block them on a rollback.
+            if (activation.modelId in OPTIONAL_MODEL_IDS) continue
             val base = defaults[activation.modelId] ?: continue
             val bad = installedStore.installed(activation.modelId)
             if (bad != null) {
@@ -407,9 +341,43 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
             .toString()
     }
 
-    private fun loadBitmapFromUri(imagePath: String): Bitmap? = try {
-        appContext.contentResolver.openInputStream(Uri.parse(imagePath))?.use { input ->
-            BitmapFactory.decodeStream(input)
+    /**
+     * The camera JPEG, read once per request: it is decoded for local inference and, unchanged,
+     * is the API upload. The URI used to be opened three times (decode, EXIF, upload).
+     */
+    private fun readOriginalJpegOrNull(imagePath: String): ByteArray? = try {
+        appContext.contentResolver.openInputStream(Uri.parse(imagePath))?.use { it.readBytes() }
+            ?: throw IllegalStateException("Unable to open camera JPEG")
+    } catch (error: Exception) {
+        Log.e(TAG, "Failed to read image", error)
+        null
+    }
+
+    private fun loadBitmapFromUri(imagePath: String): Bitmap? = readOriginalJpegOrNull(imagePath)?.let { loadBitmap(it) }
+
+    /**
+     * Decodes the JPEG for local inference with power-of-two subsampling in the decoder so the
+     * longest side stays >= [DECODE_MIN_DIM], then applies the EXIF orientation. A full decode
+     * of a 48 MP photo made a 192 MB bitmap plus a second one to rotate; the pipeline shrinks to
+     * 4096 px anyway. At the camera's 12 MP cap this decodes at full size, as before.
+     */
+    private fun loadBitmap(jpeg: ByteArray): Bitmap? = try {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, bounds)
+        var sample = 1
+        while (maxOf(bounds.outWidth, bounds.outHeight) / (sample * 2) >= DECODE_MIN_DIM) sample *= 2
+        val decoded = BitmapFactory.decodeByteArray(jpeg, 0, jpeg.size, BitmapFactory.Options().apply { inSampleSize = sample })
+        if (sample > 1) Log.i(TAG, "DECODE ${bounds.outWidth}x${bounds.outHeight} sample=$sample -> ${decoded?.width}x${decoded?.height}")
+        decoded?.let { bitmap ->
+            val exif = ExifInterface(ByteArrayInputStream(jpeg))
+            val matrix = Matrix().apply {
+                if (exif.isFlipped) postScale(-1f, 1f)
+                postRotate(exif.rotationDegrees.toFloat())
+            }
+            if (matrix.isIdentity) bitmap else {
+                Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+                    .also { if (it !== bitmap) bitmap.recycle() }
+            }
         }
     } catch (error: Exception) {
         Log.e(TAG, "Failed to load image", error)
@@ -477,9 +445,6 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
             } finally {
                 pipeline = null
             }
-            dirtyClassifier?.let { retireDirtyClassifier(it) }
-            dirtyClassifier = null
-            dirtyExecutor.shutdown()
         }
         executor.shutdown()
         requestExecutor.shutdown()
@@ -488,9 +453,11 @@ internal class EngineRuntime(context: Context) : AutoCloseable {
     companion object {
         private const val TAG = "TrueReadEngineRuntime"
         private const val DIRTY_TAG = "METER_DIRTY"
-        /** Longest wait for the dirty check after the reading itself is done. */
-        private const val DIRTY_WAIT_MS = 2_000L
         private const val ACTIVE_MODEL_DIRECTORY = "trueread_models/active"
+        /** Decoder subsampling keeps the longest side at least this (the pipeline bound is 4096). */
+        private const val DECODE_MIN_DIM = 3072
+        /** Models the reading never requires: the optional FP32 classifier. */
+        private val OPTIONAL_MODEL_IDS = setOf("meter_classifier_fp32")
         private const val MODEL_CHECK_INTERVAL_SECONDS = 2L
         private const val INITIALIZATION_RETRY_INTERVAL_MS = 60_000L
         private val REQUIRED_MODELS = listOf(

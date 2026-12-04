@@ -5,6 +5,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.sujanix.truereadlink.data.remote.request.MeterDataRemote
+import com.sujanix.truereadlink.service.MeterDirtyRule
 import com.sujanix.truereadlink.utils.toDateExit
 
 /**
@@ -368,6 +369,17 @@ data class MeterData(
 
     @ColumnInfo(defaultValue = "0")
     val isSpoof : Boolean = false,
+
+    /**
+     * The MD the reader confirmed on the MD screen (8 Nov 2026: the intake API's md_reading).
+     * mdManualReading holds the calculated kVA for the old upload, so it could not be used.
+     */
+    @ColumnInfo(name = "md_reader_reading", defaultValue = "")
+    val mdReaderReading: String = "",
+
+    /** Meter reader's name from the billing app (METER_READER_NAME), sent as reader_name. 4 Dec 2026. */
+    @ColumnInfo(name = "reader_name", defaultValue = "")
+    val readerName: String = "",
 )
 
 /**
@@ -443,17 +455,18 @@ fun MeterData.toMeterDataRemote(): MeterDataRemote {
         rdng_ocr_status = ocrKwhStatus,
         prsnt_ocr_rdng = ocrKwhReading,
         prsnt_rdng = kwhManualReading,
-        prsnt_rdng_ocr_excep = kwhOcrException,
+        // "No Exception Found" is sent as "" (2 Dec 2026), see MeterDirtyRule.forBackend.
+        prsnt_rdng_ocr_excep = MeterDirtyRule.forBackend(kwhOcrException),
         rdng_img = kwhImage,
         ocr_md_status = ocrMdStatus,
         prsnt_md_rdng_ocr = ocrMdReading,
         prsnt_md_rdng = mdManualReading,
-        md_ocr_excep = mdOcrException,
+        md_ocr_excep = MeterDirtyRule.forBackend(mdOcrException),
         md_img = mdImage,
         ocr_pf_status = ocrPfStatus,
         ocr_pf_reading = presentPf,
         pf_manual_reading = pfManualReading,
-        pf_ocr_exception = pfOcrException,
+        pf_ocr_exception = MeterDirtyRule.forBackend(pfOcrException),
         pf_image = pfImage,
         ai_mdl_ver = modelVersion,
         ph_name = phone_maker,
@@ -486,7 +499,7 @@ fun MeterData.toMeterDataRemote(): MeterDataRemote {
         rdng_ocr_status_changed_by = rdngOcrStatusChangedBy,
         prsnt_rdng_ocr_odv = prsntRdngOcrOdv,
         rdng_ocr_status_odv = rdngOcrStatusOdv,
-        prsnt_ocr_excep_old_values = prsntRdngOcrExcepOd,
+        prsnt_ocr_excep_old_values = MeterDirtyRule.forBackend(prsntRdngOcrExcepOd),
         kvah_rdng = Kvah_Reading,
         kvah_img = Kvah_Image,
         is_spoofed = isSpoof,

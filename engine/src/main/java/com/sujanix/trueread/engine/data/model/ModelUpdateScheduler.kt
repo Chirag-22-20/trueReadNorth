@@ -15,6 +15,20 @@ object ModelUpdateScheduler {
 
     private const val INITIAL_WORK_NAME = "trueread_model_download_initial"
     private const val PERIODIC_WORK_NAME = "trueread_model_update"
+    private const val CHANGE_WORK_NAME = "trueread_model_update_on_change"
+
+    /**
+     * model_manifest changed in Remote Config (real-time, values already on the phone): check
+     * the models now. Runs after a model check already in progress instead of cancelling it.
+     */
+    fun syncNow(context: Context, reason: String) {
+        val request = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
+            .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+            .build()
+        WorkManager.getInstance(context)
+            .enqueueUniqueWork(CHANGE_WORK_NAME, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        Log.i("MODEL_SCHEDULER", "Model check queued: model_manifest changed ($reason)")
+    }
 
     fun schedule(context: Context) {
 

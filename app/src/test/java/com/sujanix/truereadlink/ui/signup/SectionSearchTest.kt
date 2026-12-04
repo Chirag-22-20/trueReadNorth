@@ -7,7 +7,7 @@ import org.junit.Test
 class SectionSearchTest {
 
     private fun section(name: String, code: String) = SectionData(
-        discom = "SBPDCL", zone = "Z", circleName = "C", divisionName = "D", divisionCode = "1",
+        discom = "NBPDCL", zone = "Z", circleName = "C", divisionName = "D", divisionCode = "1",
         subDivOrTown = "S", subDivCode = "2", sectionName = name, sectionCode = code,
         agencyName = "A", agencyCode = "$name $code"
     )

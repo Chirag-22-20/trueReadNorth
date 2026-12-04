@@ -10,6 +10,8 @@ import android.graphics.Typeface
 import android.net.Uri
 import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.core.content.FileProvider
+import android.graphics.Matrix
+import androidx.exifinterface.media.ExifInterface
 import java.io.File
 import java.io.FileOutputStream
 import java.net.URI
@@ -58,9 +60,34 @@ class SummaryImagePreparer(
 
         return try {
             val file = File(URI(imagePath))
-            val original = BitmapFactory.decodeFile(file.absolutePath)
+            val decoded = BitmapFactory.decodeFile(file.absolutePath)
+                ?: throw IllegalArgumentException("Cannot decode photo")
 
-            val bitmap = original.copy(Bitmap.Config.ARGB_8888, true)
+            // Camera bytes now carry EXIF; stamp an upright copy so the evidence isn't sideways.
+            val exif = ExifInterface(file)
+            val matrix = Matrix().apply {
+                if (exif.isFlipped) postScale(-1f, 1f)
+                postRotate(exif.rotationDegrees.toFloat())
+            }
+            val upright = if (matrix.isIdentity) decoded
+            else Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true)
+            if (upright !== decoded) decoded.recycle()
+
+            // Shrink the S3 / upload-record copy so the upload is light (like the 320x320 API image).
+            val longEdge = maxOf(upright.width, upright.height)
+            val scaled = if (longEdge > EVIDENCE_MAX_EDGE) {
+                val ratio = EVIDENCE_MAX_EDGE.toFloat() / longEdge
+                Bitmap.createScaledBitmap(
+                    upright,
+                    (upright.width * ratio).toInt().coerceAtLeast(1),
+                    (upright.height * ratio).toInt().coerceAtLeast(1),
+                    true
+                )
+            } else upright
+            if (scaled !== upright) upright.recycle()
+
+            val bitmap = scaled.copy(Bitmap.Config.ARGB_8888, true)
+            if (bitmap !== scaled) scaled.recycle()
             val canvas = Canvas(bitmap)
 
             val sdf = SimpleDateFormat("dd-MM-yyyy HH:mm:ss", Locale.getDefault())
@@ -81,7 +108,6 @@ class SummaryImagePreparer(
 
             // Calculate text size & background height
             val padding = 20f
-            val textWidth = paintText.measureText(text)
             val textHeight = paintText.fontMetrics.bottom - paintText.fontMetrics.top
             val bgTop = bitmap.height - textHeight - 2 * padding
 
@@ -105,8 +131,9 @@ class SummaryImagePreparer(
             val tempFile = File(output, file.name)
 
             FileOutputStream(tempFile).use { fos ->
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                bitmap.compress(Bitmap.CompressFormat.JPEG, EVIDENCE_QUALITY, fos)
             }
+            bitmap.recycle()
 
             return tempFile.toURI().toString()
 
@@ -122,13 +149,23 @@ class SummaryImagePreparer(
         size: Int = 320
     ): Uri {
 
-        val inputStream = context.contentResolver.openInputStream(srcUri)
-            ?: throw IllegalArgumentException("Cannot open input stream")
+        val original = context.contentResolver.openInputStream(srcUri).use {
+            BitmapFactory.decodeStream(it ?: throw IllegalArgumentException("Cannot open input stream"))
+        } ?: throw IllegalArgumentException("Cannot decode input stream")
 
-        val original = BitmapFactory.decodeStream(inputStream)
-        inputStream.close()
+        // The billing app always received an upright 320x320. Camera bytes now carry EXIF, so apply
+        // it here to keep that copy upright (orientation only; the 320x320 size and quality are unchanged).
+        val rotation = context.contentResolver.openInputStream(srcUri)?.use {
+            ExifInterface(it).rotationDegrees
+        } ?: 0
+        val upright = if (rotation == 0) original else {
+            val m = Matrix().apply { postRotate(rotation.toFloat()) }
+            Bitmap.createBitmap(original, 0, 0, original.width, original.height, m, true)
+        }
+        if (upright !== original) original.recycle()
 
-        val resized = Bitmap.createScaledBitmap(original, size, size, true)
+        val resized = Bitmap.createScaledBitmap(upright, size, size, true)
+        if (resized !== upright) upright.recycle()
 
         // ✅ INTERNAL STORAGE (filesDir)
         val dir = outputDirectory()
@@ -139,6 +176,7 @@ class SummaryImagePreparer(
         FileOutputStream(outFile).use { fos ->
             resized.compress(Bitmap.CompressFormat.JPEG, 90, fos)
         }
+        resized.recycle()
 
         // ✅ FileProvider with internal path
         return FileProvider.getUriForFile(
@@ -207,21 +245,11 @@ class SummaryImagePreparer(
 
         Log.i("NEW_PATH", kwhImage.toString())
 
-        val shareFile = File(
-            outputDirectory,
-            "share_kwh${
-                java.text.SimpleDateFormat(
-                    "yyyy-MM-dd-HH-mm-ss-SSS",
-                    Locale.getDefault()
-                ).format(Date())
-            }.jpg"
-        )
-        safeFile.copyTo(shareFile, overwrite = true)
-
+        // Billing 320x320 is generated from the stamped upload file directly (no separate share copy).
         val imageUri = FileProvider.getUriForFile(
             context,
             "com.sujanix.truereadlink.fileprovider",
-            shareFile
+            safeFile
         )
 
 
@@ -260,21 +288,10 @@ class SummaryImagePreparer(
                     longitude!!
                 )
 
-            val kvahShare = File(
-                outputDirectory,
-                "share_kvah_${
-                    java.text.SimpleDateFormat(
-                        "yyyy-MM-dd-HH-mm-ss-SSS",
-                        Locale.getDefault()
-                    ).format(Date())
-                }.jpg"
-            )
-            kvahSafe.copyTo(kvahShare, overwrite = true)
-
             val imageUri2 = FileProvider.getUriForFile(
                 context,
                 "com.sujanix.truereadlink.fileprovider",
-                kvahShare
+                kvahSafe
             )
             resizeAndStoreImage(context, imageUri2)
 
@@ -318,20 +335,10 @@ class SummaryImagePreparer(
             )
             Log.i("NEW_PATH", mdImage.toString())
 
-            val shareMDFile = File(
-                outputDirectory,
-                "share_md${
-                    java.text.SimpleDateFormat(
-                        "yyyy-MM-dd-HH-mm-ss-SSS",
-                        Locale.getDefault()
-                    ).format(Date())
-                }.jpg"
-            )
-            safeMDFile.copyTo(shareMDFile, overwrite = true)
             val mdImage = FileProvider.getUriForFile(
                 context,
                 "com.sujanix.truereadlink.fileprovider",
-                shareMDFile
+                safeMDFile
             )
             // Billing app gets 320 x 320, like kWh / kVAh (asked 6 Nov 2026; was full size).
             resizedForBillingApp(mdImage, "MD")
@@ -370,20 +377,10 @@ class SummaryImagePreparer(
             )
             Log.i("NEW_PATH", pfImage.toString())
 
-            val sharePFFile = File(
-                outputDirectory,
-                "share_pf${
-                    java.text.SimpleDateFormat(
-                        "yyyy-MM-dd-HH-mm-ss-SSS",
-                        Locale.getDefault()
-                    ).format(Date())
-                }.jpg"
-            )
-            safePFFile.copyTo(sharePFFile, overwrite = true)
             val pfImage = FileProvider.getUriForFile(
                 context,
                 "com.sujanix.truereadlink.fileprovider",
-                sharePFFile
+                safePFFile
             )
             // Billing app gets 320 x 320, like kWh / kVAh (asked 6 Nov 2026; was full size).
             resizedForBillingApp(pfImage, "PF")
@@ -407,3 +404,9 @@ class SummaryImagePreparer(
         )
     }
 }
+
+/** Longest edge of the stamped S3 / upload image; keeps the upload light like the API copy. */
+private const val EVIDENCE_MAX_EDGE = 640
+
+/** JPEG quality for that stamped S3 / upload image. */
+private const val EVIDENCE_QUALITY = 80

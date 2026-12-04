@@ -117,6 +117,16 @@ internal object StatusRules {
         else -> null
     }
 
+    /**
+     * Why a PF / kVAh card does not open, or null: only "not available" with its value saved (the
+     * answer is changed through the Summary pencil). "Available" never blocks a card.
+     */
+    fun notAvailableMessage(isNotAvailable: Boolean, captured: Boolean, message: String): String? =
+        message.takeIf { isNotAvailable && captured }
+
+    const val PF_CAPTURED_MESSAGE = "PF reading is already captured"
+    const val KVAH_CAPTURED_MESSAGE = "KVAH reading is already captured"
+
     /** kVAh opens only after kWh is captured (asked 29 Oct 2026); otherwise [KWH_FIRST_MESSAGE]. */
     fun canOpenKvah(hasKwh: Boolean): Boolean = hasKwh
 

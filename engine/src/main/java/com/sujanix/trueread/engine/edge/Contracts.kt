@@ -48,8 +48,12 @@ object Contracts {
 
     /**
      * MSR bins: (name, exclusive aspect-ratio ceiling, canvas width).
-     * Digital runs at height 96, analog at 64 — and analog pads with ZERO while
+     * Digital runs at height 96, analog at 80 — and analog pads with ZERO while
      * digital replicates the edge. The two models were trained that way.
+     *
+     * v5 (12 Nov 2026): analog height is 80 (was 64) with bins 240/320/440. These
+     * MUST match the shipped analog-ocr weights (sha 6c44e446…, 14,154,023 bytes).
+     * Mixing 80 px bins with the old 64 px model does not error — it reads worse.
      */
     const val SVTR_HEIGHT = 96
     val SVTR_BINS = listOf(
@@ -57,11 +61,11 @@ object Contracts {
         Triple("medium", 3.1f, 304),
         Triple("long", Float.MAX_VALUE, 408),
     )
-    const val ANALOG_HEIGHT = 64
+    const val ANALOG_HEIGHT = 80
     val ANALOG_BINS = listOf(
-        Triple("short", 3.0f, 192),
-        Triple("medium", 4.0f, 256),
-        Triple("long", Float.MAX_VALUE, 352),
+        Triple("short", 3.0f, 240),
+        Triple("medium", 4.0f, 320),
+        Triple("long", Float.MAX_VALUE, 440),
     )
 
     const val DETECTOR_SIZE = 352
@@ -78,6 +82,19 @@ object Contracts {
 
     fun svtrModel(bin: String) = "svtrv2-$bin"
     fun analogModel(bin: String) = "analog-ocr-$bin"
+
+    /** A read below this is nulled in the response, like the server/Lambda. */
+    const val READING_MIN_CONF = 0.40f
+
+    /**
+     * v5 dirty gate, matching the Bihar server defaults. The edge has no
+     * dial-detection confidence in the final reading, so it gates on two soft
+     * signals (mean, weakest character) where the server has three; the hard
+     * structural failures are identical.
+     */
+    const val DIRTY_MIN_OCR_CONF = 0.90f
+    const val DIRTY_MIN_CHAR_CONF = 0.70f
+    const val DIRTY_MIN_SIGNALS = 2
 
     val ALL_MODELS = OUTPUT_NAMES.keys.toList()
 }
@@ -139,24 +156,69 @@ data class MeterReading(
         characters.filter { it.confidence < floor }
 
     /**
-     * The server's response shape. `Characters` is OMITTED rather than sent
-     * empty when there is no reading, so a no-read body stays byte-identical
-     * to the contract that shipped before per-character scores existed.
+     * The v5 "re-shoot this photo" flag, mirroring the Bihar server gate. Bool
+     * only -- the server dropped the reason string. Hard structural failures
+     * (no reading, no dial, an implausible read) match the server exactly; the
+     * soft signals are mean-below-floor and weakest-character-below-floor, two
+     * where the server has three, so the edge flags marginally less.
      */
-    fun toMap(): Map<String, Any> {
-        val m = LinkedHashMap<String, Any>()
-        m["Reading"] = reading
-        m["Confidence Score"] =
-            if (reading != "NA") "%.4f".format(confidence) else "None"
-        if (characters.isNotEmpty()) {
-            m["Characters"] = characters.map {
-                mapOf("index" to it.index, "char" to it.char,
-                      "confidence" to it.confidence)
-            }
+    fun dirty(
+        minOcrConf: Float = Contracts.DIRTY_MIN_OCR_CONF,
+        minCharConf: Float = Contracts.DIRTY_MIN_CHAR_CONF,
+        minSignals: Int = Contracts.DIRTY_MIN_SIGNALS,
+    ): Boolean {
+        val text = reading.trim()
+        if (text.isEmpty() || text == "NA" || text == "No dials found") return true
+        val digits = text.count { it.isDigit() }
+        val plausible = digits in 3..8 && text.all { it.isDigit() || it == '.' }
+        if (!plausible) return true
+        var signals = 0
+        if (confidence < minOcrConf) signals++
+        if ((weakest?.confidence ?: 1f) < minCharConf) signals++
+        return signals >= minSignals
+    }
+
+    /**
+     * The v5 server response shape, field for field and in order: Confidence
+     * Score, Meter Type, Reading, Characters, Parameter, Spoof, Dirty.
+     * Characters is ALWAYS present (empty list on a non-read), Dirty is a bool,
+     * and a read below [Contracts.READING_MIN_CONF] is nulled exactly as the
+     * gateway and the Lambda null it.
+     */
+    fun toMap(): Map<String, Any?> {
+        val m = LinkedHashMap<String, Any?>()
+        val text = reading.trim()
+        if (text.isEmpty() || text == "NA" || text == "No dials found") {
+            m["Confidence Score"] = "None"
+            m["Meter Type"] = "None"
+            m["Reading"] = "No dials found"
+            m["Characters"] = emptyList<Map<String, Any>>()
+            m["Parameter"] = parameter
+            m["Spoof"] = spoof
+            m["Dirty"] = true
+            return m
         }
+        val conf = "%.4f".format(confidence).toFloat()
+        if (conf < Contracts.READING_MIN_CONF) {
+            m["Confidence Score"] = null
+            m["Meter Type"] = null
+            m["Reading"] = null
+            m["Characters"] = emptyList<Map<String, Any>>()
+            m["Parameter"] = parameter
+            m["Spoof"] = spoof
+            m["Dirty"] = true
+            return m
+        }
+        m["Confidence Score"] = conf
         m["Meter Type"] = meterType
+        m["Reading"] = text
+        m["Characters"] = characters.map {
+            mapOf("index" to it.index, "char" to it.char,
+                  "confidence" to "%.4f".format(it.confidence).toFloat())
+        }
         m["Parameter"] = parameter
         m["Spoof"] = spoof
+        m["Dirty"] = dirty()
         return m
     }
 

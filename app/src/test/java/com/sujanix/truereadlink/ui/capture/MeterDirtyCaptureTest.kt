@@ -39,6 +39,15 @@ class MeterDirtyCaptureTest {
     private fun v4(result: String, verdict: String) =
         """{"result":"$result","meter_dirty":${verdict == "dirty"}}"""
 
+    private fun confirmable(parameter: ReadingParameter, engineReply: String): ReadingCaptureViewModel {
+        val vm = ReadingCaptureViewModel(MeterRepository(db.meterDao()), ConsumerSession(context), scope)
+        vm.start(parameter, ReadingArgs("12523", "DS-II", "1", listOf("KWH", "KVA", "PF", "KVAH"), "Passed"))
+        shadowOf(Looper.getMainLooper()).idle()
+        val photo = File.createTempFile("meter", ".jpg", context.cacheDir)
+        vm.onEngineResult(vm.onImageReady(Uri.fromFile(photo), photo), engineReply)
+        return vm
+    }
+
     private fun afterPhoto(parameter: ReadingParameter, engineReply: String): ReadingCaptureState {
         val vm = ReadingCaptureViewModel(MeterRepository(db.meterDao()), ConsumerSession(context), scope)
         vm.start(parameter, ReadingArgs("12523", "DS-II", "1", listOf("KWH", "KVA", "PF", "KVAH"), "Passed"))
@@ -94,6 +103,20 @@ class MeterDirtyCaptureTest {
         assertEquals("Meter Dirty", vm.state.value.exception)
         vm.setManualReading("")
         assertEquals("Meter Dirty", vm.state.value.exception)
+    }
+
+    @Test
+    fun editMayBeLongerThanTheOcrValue_andTheSameValueIsNotAChange() {
+        val vm = confirmable(ReadingParameters.KWH, "6350|digital|false|kwh|0.9100")
+        assertTrue(vm.setManualReading("63501"))
+        assertFalse(vm.setManualReading("12345678901"))
+        assertEquals("63501", vm.state.value.manualReading)
+        assertTrue(vm.confirm(isEditMode = true, isOffline = false))
+        val md = confirmable(ReadingParameters.MD, "0.5|digital|false|md|0.9100")
+        assertTrue(md.setManualReading("5."))
+        assertEquals("Incorrect Reading", md.state.value.exception) // 5 is not 0.5
+        assertTrue(md.setManualReading(".5")) // saved as 0.5, the OCR value
+        assertEquals("", md.state.value.exception)
     }
 
     @Test

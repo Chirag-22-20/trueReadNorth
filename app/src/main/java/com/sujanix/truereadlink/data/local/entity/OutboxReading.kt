@@ -3,7 +3,7 @@ package com.sujanix.truereadlink.data.local.entity
 import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.PrimaryKey
-import com.sujanix.truereadlink.data.intake.DynamoItemMapper
+import com.sujanix.truereadlink.data.intake.IntakeJson
 import com.sujanix.truereadlink.data.intake.PayloadValidator
 
 /**
@@ -108,6 +108,8 @@ data class OutboxReading(
     @ColumnInfo(name = "ekvah_img_key") val ekvahImgKey: String? = null,
     @ColumnInfo(name = "overridden_ocr_reading") val overriddenOcrReading: String? = null,
     @ColumnInfo(name = "changed_by") val changedBy: String? = null,
+    /** Added in database version 16 (4 Dec 2026). */
+    @ColumnInfo(name = "reader_name") val readerName: String? = null,
 ) {
     companion object {
         const val STATE_SAVED = "SAVED"
@@ -128,10 +130,10 @@ data class OutboxReading(
         attempts = (r["attempts"] as? Number)?.toInt(),
         statusDiscom = r["status_discom"]?.let { PayloadValidator.pyStr(it) },
         receivedAt = r["received_at"]?.let { PayloadValidator.pyStr(it) },
-        rawRecordJson = r["raw_record"]?.let { DynamoItemMapper.plainJson(it) },
-        officeJson = r["office"]?.let { DynamoItemMapper.plainJson(it) },
-        readerJson = r["reader"]?.let { DynamoItemMapper.plainJson(it) },
-        agencyJson = r["agency"]?.let { DynamoItemMapper.plainJson(it) },
+        rawRecordJson = r["raw_record"]?.let { IntakeJson.plainJson(it) },
+        officeJson = r["office"]?.let { IntakeJson.plainJson(it) },
+        readerJson = r["reader"]?.let { IntakeJson.plainJson(it) },
+        agencyJson = r["agency"]?.let { IntakeJson.plainJson(it) },
         agencyCode = r["agency_code"]?.let { PayloadValidator.pyStr(it) },
         readerCode = r["reader_code"]?.let { PayloadValidator.pyStr(it) },
         meterStatusCode = r["meter_status_code"]?.let { PayloadValidator.pyStr(it) },
@@ -186,6 +188,7 @@ data class OutboxReading(
         ekvahImgKey = r["ekvah_img_key"]?.let { PayloadValidator.pyStr(it) },
         overriddenOcrReading = r["overridden_ocr_reading"]?.let { PayloadValidator.pyStr(it) },
         changedBy = r["changed_by"]?.let { PayloadValidator.pyStr(it) },
+        readerName = r["reader_name"]?.let { PayloadValidator.pyStr(it) },
         )
     }
 }

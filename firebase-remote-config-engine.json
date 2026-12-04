@@ -1,11 +1,11 @@
 {
   "parameters": {
-    "meter_processing_mode": {
+    "new_meter_processing_mode": {
       "defaultValue": {
-        "value": "local"
+        "value": "{\"nbfg\":{\"mode\":\"api\"},\"sbfg\":{\"mode\":\"api\"}}"
       },
-      "description": "Engine routing: \"local\" = on-device ONNX first, \"api\" = server API first.",
-      "valueType": "STRING"
+      "description": "Engine routing per discom (replaces meter_processing_mode). The app sends its discom with every reading (processReadingV5, or setDiscom on an Engine without V5): \"nb\" uses nbfg, \"sb\" uses sbfg. mode \"local\" = on-device ONNX first, \"api\" = server API first.",
+      "valueType": "JSON"
     },
     "model_manifest": {
       "defaultValue": {

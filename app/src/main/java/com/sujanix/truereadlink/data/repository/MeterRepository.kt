@@ -110,6 +110,9 @@ class MeterRepository @Inject constructor(
      */
     suspend fun tempDeleteAll(cons:String) = meterDao.tempDeleteAll(cons)
 
+    /** Deletes one temporary reading of this consumer. */
+    suspend fun tempDelete(cons: String, key: String) = meterDao.tempDelete(cons, key)
+
     /**
      * Inserts meter status data into the database.
      *

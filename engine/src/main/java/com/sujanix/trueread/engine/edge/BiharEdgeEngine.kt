@@ -63,6 +63,14 @@ class BiharEdgeEngine(
      * saves two decrypts and ~28 MB. Default: every model has its own file.
      */
     private val sameFileAs: (String) -> String = { it },
+    /**
+     * TrueRead: the file name (without [modelDir]) for a model, so one model can load a different
+     * precision than the [suffix] default. v5 ships an FP32 meter_classifier ("meter_classifier.onnx",
+     * +13 MB) that recovers ~27 points of analog accuracy at no cost to digital or latency; pass a
+     * resolver that returns it to use FP32 for that one model while the rest stay INT8. Default:
+     * "<model>.int8.onnx".
+     */
+    private val fileNameFor: (String) -> String = { "$it$suffix" },
 ) : Closeable {
 
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
@@ -73,9 +81,13 @@ class BiharEdgeEngine(
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(threads)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            setMemoryPatternOptimization(true)
+            // Worker threads sleep between runs instead of spin-waiting: 11 sessions
+            // spinning on 4 big cores cost battery and slowed the other sessions.
+            addConfigEntry("session.intra_op.allow_spinning", "0")
         }
         val startedAt = System.nanoTime()
-        val bytes = openFile("$modelDir/$fileModel$suffix")
+        val bytes = openFile("$modelDir/${fileNameFor(fileModel)}")
         val openedAt = System.nanoTime()
         try {
             env.createSession(bytes, opts).also {
@@ -180,12 +192,29 @@ class BiharEdgeEngine(
     override fun close() {
         sessions.values.forEach { runCatching { it.close() } }
         sessions.clear()
+        runOptions.getAndSet(null)?.let { runCatching { it.close() } }
+        runCatching { defaultRunOptions.close() }
+    }
+
+    // ----------------------------------------------------------- cancel
+    /** Options of the [read] in progress, so [cancel] can stop it; [defaultRunOptions] outside a read. */
+    private val runOptions = java.util.concurrent.atomic.AtomicReference<OrtSession.RunOptions?>(null)
+    private val defaultRunOptions = OrtSession.RunOptions()
+    private fun runOptions(): OrtSession.RunOptions = runOptions.get() ?: defaultRunOptions
+
+    /**
+     * TrueRead: stop the [read] in progress at the next kernel boundary. ONNX Runtime cannot be
+     * interrupted any other way, so without this a read the caller timed out kept burning CPU to
+     * the end. The run throws OrtException, which the abandoned caller ignores.
+     */
+    fun cancel() {
+        runOptions.get()?.let { runCatching { it.setTerminate(true) } }
     }
 
     // ------------------------------------------------------------ inference
     private fun runFloat(model: String, buf: FloatBuffer, shape: LongArray): Array<FloatArray> {
         OnnxTensor.createTensor(env, buf, shape).use { t ->
-            session(model).run(mapOf(Contracts.INPUT_NAMES[model]!! to t)).use { res ->
+            session(model).run(mapOf(Contracts.INPUT_NAMES[model]!! to t), runOptions()).use { res ->
                 return flatten2d(res[0].value)
             }
         }
@@ -193,7 +222,7 @@ class BiharEdgeEngine(
 
     private fun runUint8(model: String, buf: ByteBuffer, shape: LongArray): Array<FloatArray> {
         OnnxTensor.createTensor(env, buf, shape, ai.onnxruntime.OnnxJavaType.UINT8).use { t ->
-            session(model).run(mapOf(Contracts.INPUT_NAMES[model]!! to t)).use { res ->
+            session(model).run(mapOf(Contracts.INPUT_NAMES[model]!! to t), runOptions()).use { res ->
                 return flatten2d(res[0].value)
             }
         }
@@ -363,6 +392,8 @@ class BiharEdgeEngine(
 
     /** The whole pipeline. [bgr] is a BGR Mat, as OpenCV decodes. */
     fun read(bgr: Mat): MeterReading {
+        // Fresh options per read: a cancel() aimed at the previous read cannot hit this one.
+        runOptions.getAndSet(OrtSession.RunOptions())?.let { runCatching { it.close() } }
         val spoofP = spoofScore(bgr)
         val isSpoof = spoofP >= thresholds.spoofThreshold
         // Spoof is a FLAG by default: still read the meter, report it alongside.

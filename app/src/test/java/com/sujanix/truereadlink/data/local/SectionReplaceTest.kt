@@ -24,7 +24,7 @@ class SectionReplaceTest {
     @After fun close() = db.close()
 
     private fun section(id: Int, code: String) = SectionData(
-        id = id, discom = "SBPDCL", zone = "Z", circleName = "C", divisionName = "D", divisionCode = "217",
+        id = id, discom = "NBPDCL", zone = "Z", circleName = "C", divisionName = "D", divisionCode = "217",
         subDivOrTown = "S", subDivCode = "2176", sectionName = "N", sectionCode = code, agencyName = "A", agencyCode = "002",
     )
 

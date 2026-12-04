@@ -1,6 +1,7 @@
 package com.sujanix.truereadlink.ui.screens
 
 import com.sujanix.truereadlink.ui.i18n.tr
+import com.sujanix.truereadlink.session.PreviousStatusRules
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
@@ -108,14 +109,16 @@ internal fun StatusInfoRow(category: String, contractLoad: String, previousStatu
             modifier = Modifier.weight(1f)
         )
 
+        // No status yet / no API answer counts as Passed (only "Failed" is failed).
+        val failed = PreviousStatusRules.resolve(previousStatus) == PreviousStatusRules.FAILED
         StatusInfoChip(
-            text = if (previousStatus == "Passed") {
+            text = if (!failed) {
                 tr("Last visit passed")
             } else {
                 tr("Last visit failed")
             },
             icon = "!",
-            isError = previousStatus != "Passed",
+            isError = failed,
             modifier = Modifier.weight(1.4f)
         )
     }
@@ -243,7 +246,7 @@ internal fun StatusReadingCards(
             title = tr("Maximum demand"),
             subtitle = tr("%1\$s · required", mdUnit),
             completed = uiState.hasMd,
-            enabled = uiState.showMd && uiState.isClickable,
+            enabled = uiState.showMd,
             onClick = onMdClick
         )
     }
@@ -258,7 +261,7 @@ internal fun StatusReadingCards(
             title = tr("Power factor"),
             subtitle = tr("Required"),
             completed = uiState.hasPf,
-            enabled = uiState.showPf && uiState.isClickable,
+            enabled = uiState.showPf,
             onClick = onPfClick
         )
     }
@@ -273,7 +276,7 @@ internal fun StatusReadingCards(
             title = "kVAh",
             subtitle = tr("Energy · required"),
             completed = uiState.hasKvah,
-            enabled = uiState.showKvah && uiState.isClickable,
+            enabled = uiState.showKvah,
             onClick = onKvahClick
         )
     }

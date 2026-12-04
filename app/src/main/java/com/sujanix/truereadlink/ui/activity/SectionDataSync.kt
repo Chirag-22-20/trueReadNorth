@@ -29,11 +29,19 @@ internal object SectionDataSync {
     fun refresh(context: Context, repository: UserRepository) {
         val app = context.applicationContext
         val remoteConfig = FirebaseRemoteConfig.getInstance()
-        remoteConfig.fetchAndActivate().addOnCompleteListener { task ->
+        RemoteConfigFetcher.fetchAndActivate().addOnCompleteListener { task ->
             if (!task.isSuccessful) Log.w(TAG, "Remote Config fetch failed; using the last fetched $KEY")
             val json = remoteConfig.getString(KEY)
             CoroutineScope(Dispatchers.IO).launch { store(app, repository, json) }
         }
+    }
+
+    /** sectionData was changed in Firebase and is already active: save it (no fetch). */
+    fun applyChanged(context: Context, repository: UserRepository) {
+        val app = context.applicationContext
+        val json = FirebaseRemoteConfig.getInstance().getString(KEY)
+        Log.i(TAG, "$KEY changed in Firebase")
+        CoroutineScope(Dispatchers.IO).launch { store(app, repository, json) }
     }
 
     suspend fun store(context: Context, repository: UserRepository, json: String) {

@@ -143,7 +143,7 @@ class EngineConnectionManager(
         mainHandler.postDelayed(timeout, INFERENCE_TIMEOUT_MS)
         Thread {
             val result = try {
-                readWithNewestCall(currentEngine, imagePath).also {
+                readForThisApp(currentEngine, imagePath).also {
                     Log.d(TAG, "LOCAL_INFERENCE_RESULT: $it")
                 }
             } catch (error: Exception) {
@@ -216,6 +216,31 @@ class EngineConnectionManager(
         // (+ at most 2 s more for the meter dirty check, V4): 30 s.
         // At 20 s the app gave up before the Engine's API fallback could ever answer.
         private const val INFERENCE_TIMEOUT_MS = 32_000L
+
+        /**
+         * Which new_meter_processing_mode entry the Engine uses for this app: "nb" -> nbfg.
+         * This is the North (NBPDCL) app, so it is always "nb".
+         */
+        const val ENGINE_DISCOM = "nb"
+
+        /**
+         * One reading with this app's discom:
+         *  1. processReadingV5(imagePath, "nb") (AIDL call 10): discom and reading in one call;
+         *  2. an Engine without V5 answers null (unknown AIDL method), e.g. the Engine build with
+         *     only setDiscom (call 9): setDiscom("nb"), then the newest older reading call.
+         * The discom goes with every reading: the Engine keeps it, ignores a repeat, and may have
+         * been restarted (or reinstalled) since the last one. A failing setDiscom never blocks
+         * the reading, which then uses the Engine's saved entry.
+         */
+        internal fun readForThisApp(engine: ITrueReadEngine, imagePath: String): String {
+            engine.processReadingV5(imagePath, ENGINE_DISCOM)?.let { return it }
+            try {
+                engine.setDiscom(ENGINE_DISCOM)
+            } catch (error: Exception) {
+                Log.w(TAG, "Engine setDiscom($ENGINE_DISCOM) failed; reading with its saved entry", error)
+            }
+            return readWithNewestCall(engine, imagePath)
+        }
 
         /**
          * Newest reading call the installed Engine has: V4 (reading + meter dirty), else V3

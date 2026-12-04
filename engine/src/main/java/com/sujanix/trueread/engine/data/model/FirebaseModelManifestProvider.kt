@@ -13,7 +13,7 @@ import kotlin.coroutines.resume
  * verification and was re-downloaded on every retry, forever.
  *
  * The fetch passes its own minimum interval instead of changing the shared Remote Config
- * settings (the routing config sets a 1-day interval on the same singleton).
+ * settings. It shares the Remote Config instance (and so the cache) with the routing check.
  */
 class FirebaseModelManifestProvider(
     private val fallback: StaticModelManifestProvider = StaticModelManifestProvider()
@@ -60,7 +60,12 @@ class FirebaseModelManifestProvider(
         private const val TAG = "FirebaseModelManifest"
         const val REMOTE_MODEL_MANIFEST = "model_manifest"
 
-        /** A newly published model is picked up by the next check at most 15 minutes later. */
-        private const val FETCH_INTERVAL_SECONDS = 15L * 60L
+        /**
+         * Same 24 h cache as the routing check (2 Dec 2026; 1 h before): a model check within 24
+         * hours of the last fetch uses the copy on the phone, so the Engine reaches Firebase at
+         * most once a day. A newly published model list arrives at once by real-time
+         * (ProcessingConfigRepository starts a model check when model_manifest changes).
+         */
+        private const val FETCH_INTERVAL_SECONDS = 24L * 60L * 60L
     }
 }

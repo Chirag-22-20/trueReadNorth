@@ -133,6 +133,15 @@ class StartActivity : AppCompatActivity() {
         // Same forced-update check as MainActivity: reader -> subdivision -> version policy, all
         // from Remote Config. Before the reader ID is loaded the ID collector starts it instead.
         if (mrId.isNotBlank()) forceUpdate.checkForReader(mrId)
+        // A change published in Firebase is applied at once while this screen is open.
+        forceUpdate.startListening { keys ->
+            if (SectionDataSync.KEY in keys) SectionDataSync.applyChanged(this, repository)
+        }
+    }
+
+    override fun onStop() {
+        forceUpdate.stopListening()
+        super.onStop()
     }
 
     fun allPermissionsGranted() = MainActivity.REQUIRED_PERMISSIONS.all {

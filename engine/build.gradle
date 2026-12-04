@@ -13,8 +13,12 @@ android {
         applicationId "com.sujanix.trueread.engine"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1"
+        // 2 (12 Nov 2026): v5 models (80 px analog, FP32 classifier), original-JPEG transport,
+        // confidence dirty gate. The app must require this version before releasing against it.
+        // 3 (19 Nov 2026): invisible WakeActivity so TrueReadLink can start a stopped Engine.
+        // Roll out with Remote Config engine_version_code = 3.
+        versionCode 3
+        versionName "3"
         ndk {
             //noinspection ChromeOsAbiSupport
             abiFilters 'arm64-v8a', 'armeabi-v7a'
@@ -87,8 +91,6 @@ dependencies {
     // Image processing and CPU ONNX inference for the unified model pipeline
     implementation libs.opencv.contrib
     implementation libs.onnxruntime.android
-    // Meter dirty model (the old app's .tflite file, run as it was)
-    implementation libs.tensorflow.lite
 
     // Room
     implementation libs.room.runtime

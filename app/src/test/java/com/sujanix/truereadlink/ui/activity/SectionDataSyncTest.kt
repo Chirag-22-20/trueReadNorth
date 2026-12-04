@@ -15,10 +15,10 @@ class SectionDataSyncTest {
 
     /** As in Firebase (26 Oct): codes as text. */
     private val remote = """[
-      {"id": 606, "discom": "SBPDCL", "zone": "SOUTH BIHAR IPDS", "circlename": "PATNA", "divisionname": "BIHTA",
+      {"id": 606, "discom": "NBPDCL", "zone": "NORTH BIHAR IPDS", "circlename": "PATNA", "divisionname": "BIHTA",
        "divisioncode": "212", "subdivision": "BIHTA", "subdivisioncode": "2121", "sectionname": "BIHTA(1)",
        "sectioncode": "21211", "agency": "BCITS", "agencycode": "001"},
-      {"id": 421, "discom": "SBPDCL", "zone": "SOUTH BIHAR RURAL", "circlename": "ARRAH", "divisionname": "ARRAH",
+      {"id": 421, "discom": "NBPDCL", "zone": "NORTH BIHAR RURAL", "circlename": "ARRAH", "divisionname": "ARRAH",
        "divisioncode": "217", "subdivision": "KOILWAR", "subdivisioncode": "2176", "sectionname": "BARHARA",
        "sectioncode": "21761", "agency": "Mega Calibre", "agencycode": "002"}
     ]"""
@@ -28,8 +28,8 @@ class SectionDataSyncTest {
         val list = SectionDataSync.parse(remote)
         assertEquals(2, list.size)
         val s = list.first { it.sectionCode == "21761" }
-        assertEquals("SBPDCL", s.discom)
-        assertEquals("SOUTH BIHAR RURAL", s.zone)
+        assertEquals("NBPDCL", s.discom)
+        assertEquals("NORTH BIHAR RURAL", s.zone)
         assertEquals("ARRAH", s.circleName)
         assertEquals("ARRAH", s.divisionName)
         assertEquals("217", s.divisionCode)

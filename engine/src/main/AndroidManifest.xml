@@ -21,6 +21,16 @@
             android:name=".TrueReadEngineService"
             android:exported="true" />
 
+        <!-- Invisible: TrueReadLink opens it to start the Engine when the phone has stopped it
+             and refuses the connection (Engine 3, 19 Nov 2026). Shows nothing, closes at once. -->
+        <activity
+            android:name=".ui.WakeActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

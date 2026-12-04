@@ -2,10 +2,11 @@ package com.sujanix.truereadlink.data.intake
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.amazonaws.services.dynamodbv2.model.AttributeValue
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import com.sujanix.truereadlink.data.intake.IntakeTestData.digital
 import com.sujanix.truereadlink.data.local.dao.OutboxDao
 import com.sujanix.truereadlink.data.local.entity.OutboxReading
-import com.sujanix.truereadlink.data.model.MeterData
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,25 +15,26 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.ZonedDateTime
 
 /**
- * The upload path end to end, with DynamoDB replaced by a fake: which table a reading goes to,
- * what the outbox row says afterwards, and that nothing is ever dropped. Uses the contract file
- * the app ships (assets) and the real record builder and validator.
+ * The upload path end to end, with the API replaced by a fake: which URL a reading goes to, the
+ * body sent, what the outbox row says afterwards, and that nothing is ever dropped. Uses the
+ * contract file the app ships (assets) and the real record builder, validator and body builder.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class) // plain Application: no Firebase/WorkManager start-up
 class IntakeSyncTest {
 
-    /** Answers each put() with the next queued result (Ok when the queue is empty) and records the table. */
-    private class FakeWriter(vararg results: DynamoWriter.Result) : DynamoWriter() {
+    /** Answers each post() with the next queued result (Ok when the queue is empty) and records it. */
+    private class FakeApi(vararg results: IntakeApi.Result) : IntakeApi() {
         private val queue = ArrayDeque(results.toList())
-        val calls = mutableListOf<Pair<String, Map<String, AttributeValue>>>()
-        val tables get() = calls.map { it.first }
-        override suspend fun put(table: String, item: Map<String, AttributeValue>): Result {
-            calls += table to item
-            return queue.removeFirstOrNull() ?: Result.Ok
+        val calls = mutableListOf<Pair<String, String>>()
+        val urls get() = calls.map { it.first }
+        fun record(i: Int = 0): JsonObject =
+            JsonParser.parseString(calls[i].second).asJsonObject.getAsJsonArray("records").single().asJsonObject
+        override suspend fun post(url: String, body: String): Result {
+            calls += url to body
+            return queue.removeFirstOrNull() ?: Result.Ok("m-${calls.size}")
         }
     }
 
@@ -51,97 +53,80 @@ class IntakeSyncTest {
     private val context: Application = ApplicationProvider.getApplicationContext()
     private val dao = FakeOutboxDao()
 
-    private fun sync(writer: FakeWriter) = IntakeSync(context, dao, writer)
-
-    private fun millis(iso: String) = ZonedDateTime.parse(iso).toInstant().toEpochMilli()
-
-    /** A valid South digital reading, as the Summary screen saves it (same as IntakeRecordBuilderTest). */
-    private fun digital() = MeterData(
-        id = 7, descom = "SBPDCL", zone = "Patna", circle = "Patna East", division = "Kankarbagh",
-        subDivision = "Kankarbagh 1", subDivisionCode = "5301", section = "5301", areaCode = "A1",
-        billingAgencyName = "Sujanix", billingAgencyType = "MR", mrId = "MR123", mrPhone = "9876543210",
-        consumerAcNo = "12523", consumerName = "Test Consumer", tariffCategory = "DS-II", meterNo = "MTR0001",
-        meterPhase = "1", preReading = "6000", prevReadingDate = "20-08-2026",
-        readingDate = millis("2026-10-23T13:02:30+05:30").toString(),
-        latitude = "25.594095", longitude = "85.137566", presentMeterStatus = "Ok", abnormality = "Everything is Ok",
-        mrRemark = "rmk", ocrKwhStatus = "Passed", ocrKwhReading = "6350", kwhManualReading = "6350",
-        kwhImage = "https://sujanix.s3.amazonaws.com/meter-images/October-2026/5301/kwh.jpg",
-        ocrMdStatus = "Passed", ocrMdReading = "7.04", mdManualReading = "7.41",
-        mdImage = "https://sujanix.s3.amazonaws.com/meter-images/October-2026/5301/md.jpg",
-        ocrPfStatus = "Passed", presentPf = "0.95", pfManualReading = "0.95",
-        pfImage = "https://sujanix.s3.amazonaws.com/meter-images/October-2026/5301/pf.jpg",
-        BA_AgencyID = "AG01", BA_Bill_DATE = "digital", BA_PreviousReadingStatus = "Passed",
-        Kvah_Reading = "3827", manualKvah = "3827",
-        Kvah_Image = "https://sujanix.s3.amazonaws.com/meter-images/October-2026/5301/kvah.jpg",
-        calculatedKva = "7.41", calculatedKvah = "", isSpoof = false,
-    )
+    private fun sync(api: FakeApi) = IntakeSync(context, dao, api)
 
     private fun onlyRow() = dao.rows.values.single()
 
     @Test
-    fun validReadingIsWrittenToTheIntakeTableAndMarkedSent() = runBlocking {
-        val writer = FakeWriter()
-        val outcome = sync(writer).send(digital())
+    fun validReadingIsPostedToTheIntakeApiAndMarkedSent() = runBlocking {
+        val api = FakeApi()
+        val outcome = sync(api).send(digital())
         assertEquals(IntakeSync.Outcome.Sent, outcome)
         assertTrue(outcome.isDone)
-        assertEquals(listOf(DynamoWriter.INTAKE_TABLE_SOUTH), writer.tables)
-        val item = writer.calls.single().second
-        assertEquals("SBPDCL", item["discom"]?.s)
-        assertEquals("12523", item["consumer_account_no"]?.s)
+        assertEquals(listOf(IntakeApi.INTAKE_URL), api.urls)
+        val r = api.record()
+        assertEquals("NBPDCL", r.get("discom").asString)
+        assertEquals("12523", r.get("consumer_account_no").asString)
+        assertTrue(r.get("kwh_reading").asJsonPrimitive.isNumber)
+        assertEquals(68, r.size()) // +reader_name (4 Dec 2026)
         assertEquals(OutboxReading.STATE_SENT, onlyRow().syncState)
         assertEquals(1, onlyRow().sendAttempts)
     }
 
     @Test
-    fun aReadingThatBreaksTheContractGoesOnlyToTheFailedTable() = runBlocking {
+    fun aReadingThatBreaksTheContractGoesOnlyToTheFailedApi() = runBlocking {
         // kWh display captured on the PF screen (seen on 23 Oct).
-        val writer = FakeWriter()
-        val outcome = sync(writer).send(digital().copy(pfManualReading = "6507"))
+        val api = FakeApi()
+        val outcome = sync(api).send(digital().copy(pfManualReading = "6507"))
         assertTrue(outcome is IntakeSync.Outcome.FailedReported)
         assertEquals(PayloadValidator.VALUE_OUT_OF_RANGE, (outcome as IntakeSync.Outcome.FailedReported).errorCode)
         assertTrue(outcome.isDone) // reported with its error code: done, nothing lost
-        assertEquals(listOf(DynamoWriter.FAILED_TABLE_SOUTH), writer.tables)
+        assertEquals(listOf(IntakeApi.FAILED_URL), api.urls)
+        val failed = api.record()
+        assertEquals("pf_reading", failed.get("error_field").asString)
+        assertEquals("app", failed.get("stage").asString)
+        assertEquals("6507", failed.getAsJsonObject("payload").get("pf_reading").toString())
         assertEquals(OutboxReading.STATE_FAILED_REPORTED, onlyRow().syncState)
     }
 
     @Test
-    fun noNetworkKeepsTheReadingWaitingAndTheNextRunSendsIt() = runBlocking {
-        val first = sync(FakeWriter(DynamoWriter.Result.Retry("timeout"))).send(digital())
+    fun serverErrorKeepsTheReadingWaitingAndTheNextRunSendsIt() = runBlocking {
+        val first = sync(FakeApi(IntakeApi.Result.Retry("HTTP 500: Internal Server Error"))).send(digital())
         assertTrue(first is IntakeSync.Outcome.Retry)
         assertFalse(first.isDone)
         assertEquals(OutboxReading.STATE_SAVED, onlyRow().syncState)
         assertEquals("RETRY", onlyRow().lastErrorCode)
 
-        val writer = FakeWriter()
-        assertEquals(IntakeSync.Outcome.Sent, sync(writer).send(digital()))
-        assertEquals(listOf(DynamoWriter.INTAKE_TABLE_SOUTH), writer.tables)
+        val api = FakeApi()
+        assertEquals(IntakeSync.Outcome.Sent, sync(api).send(digital()))
+        assertEquals(listOf(IntakeApi.INTAKE_URL), api.urls)
         assertEquals(2, onlyRow().sendAttempts)
         assertEquals(1, dao.rows.size) // resend updates the same row, no duplicate
     }
 
     @Test
-    fun refusedKeysStopWithoutWritingToTheFailedTable() = runBlocking {
-        val writer = FakeWriter(DynamoWriter.Result.AuthProblem("AccessDeniedException"))
-        val outcome = sync(writer).send(digital())
+    fun refusedKeyStopsWithoutSendingToTheFailedApi() = runBlocking {
+        val api = FakeApi(IntakeApi.Result.AuthProblem("HTTP 403: Forbidden"))
+        val outcome = sync(api).send(digital())
         assertTrue(outcome is IntakeSync.Outcome.AuthProblem)
         assertFalse(outcome.isDone)
-        assertEquals(listOf(DynamoWriter.INTAKE_TABLE_SOUTH), writer.tables)
+        assertEquals(listOf(IntakeApi.INTAKE_URL), api.urls)
         assertEquals(OutboxReading.STATE_SAVED, onlyRow().syncState)
     }
 
     @Test
-    fun aReadingTheIntakeTableRejectsIsReportedToTheFailedTable() = runBlocking {
-        val writer = FakeWriter(DynamoWriter.Result.Rejected("ValidationException"))
-        val outcome = sync(writer).send(digital())
+    fun aReadingTheIntakeApiRejectsIsReportedToTheFailedApi() = runBlocking {
+        val api = FakeApi(IntakeApi.Result.Rejected("HTTP 400: Bad Request"))
+        val outcome = sync(api).send(digital())
         assertTrue(outcome is IntakeSync.Outcome.FailedReported)
-        assertEquals(PayloadValidator.AWS_WRITE_FAILED, (outcome as IntakeSync.Outcome.FailedReported).errorCode)
-        assertEquals(listOf(DynamoWriter.INTAKE_TABLE_SOUTH, DynamoWriter.FAILED_TABLE_SOUTH), writer.tables)
+        assertEquals(PayloadValidator.API_REJECTED, (outcome as IntakeSync.Outcome.FailedReported).errorCode)
+        assertEquals(listOf(IntakeApi.INTAKE_URL, IntakeApi.FAILED_URL), api.urls)
     }
 
     @Test
-    fun whenBothTablesRefuseTheReadingStaysOnThePhone() = runBlocking {
-        val writer = FakeWriter(DynamoWriter.Result.Rejected("ValidationException"), DynamoWriter.Result.Rejected("ResourceNotFound"))
-        val outcome = sync(writer).send(digital())
+    fun whenBothApisRefuseTheReadingStaysOnThePhone() = runBlocking {
+        val api = FakeApi(IntakeApi.Result.Rejected("HTTP 400"), IntakeApi.Result.Rejected("HTTP 404"))
+        val outcome = sync(api).send(digital())
         assertTrue(outcome is IntakeSync.Outcome.NotReported)
         assertFalse(outcome.isDone)
         assertEquals(OutboxReading.STATE_SAVED, onlyRow().syncState)
@@ -149,18 +134,18 @@ class IntakeSyncTest {
 
     @Test
     fun aReadingAlreadyConfirmedStaysConfirmedAfterALaterRetry() = runBlocking {
-        assertEquals(IntakeSync.Outcome.Sent, sync(FakeWriter()).send(digital()))
-        sync(FakeWriter(DynamoWriter.Result.Retry("timeout"))).send(digital())
+        assertEquals(IntakeSync.Outcome.Sent, sync(FakeApi()).send(digital()))
+        sync(FakeApi(IntakeApi.Result.Retry("timeout"))).send(digital())
         assertEquals(OutboxReading.STATE_SENT, onlyRow().syncState)
     }
 
     @Test
     fun meterTypeSavedAtSubmitIsSentEvenAfterTheBillingMergeOverwritesIt() = runBlocking {
-        val writer = FakeWriter()
-        val s = sync(writer)
+        val api = FakeApi()
+        val s = sync(api)
         s.captureAtSubmit(digital())
         // The billing merge reuses BA_Bill_DATE / BA_PreviousReadingStatus for billing values.
         s.send(digital().copy(BA_Bill_DATE = "2026-10-01", BA_PreviousReadingStatus = "OK"))
-        assertEquals("digital", writer.calls.single().second["meter_type"]?.s)
+        assertEquals("digital", api.record().get("meter_type").asString)
     }
 }

@@ -24,7 +24,7 @@ import com.sujanix.truereadlink.data.model.MeterData
         SectionData::class,
         OutboxReading::class
     ],
-    version = 14,
+    version = 16,
     exportSchema = true,
     autoMigrations = [
         AutoMigration(from = 7, to = 8),
@@ -33,7 +33,11 @@ import com.sujanix.truereadlink.data.model.MeterData
         // 13 only adds outbox_readings (DynamoDB upload); no existing table changes.
         AutoMigration(from = 12, to = 13),
         // 14 only adds kwh/md/pf_parameter_type to meter_table (default ''); existing rows kept.
-        AutoMigration(from = 13, to = 14)
+        AutoMigration(from = 13, to = 14),
+        // 15 only adds md_reader_reading to meter_table (default ''); existing rows kept.
+        AutoMigration(from = 14, to = 15),
+        // 16 only adds reader_name to meter_table (default '') and outbox_readings (NULL); rows kept.
+        AutoMigration(from = 15, to = 16)
     ]
 )
 abstract class MeterDatabase : RoomDatabase() {

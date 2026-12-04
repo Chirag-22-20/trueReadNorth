@@ -7,7 +7,7 @@ import com.sujanix.truereadlink.data.model.StatusUiState
 import com.sujanix.truereadlink.session.ConsumerSession
 import com.sujanix.truereadlink.session.PreviousStatusLookup
 import com.sujanix.truereadlink.session.PreviousStatusRules
-import com.sujanix.truereadlink.session.LocalPreviousStatusLookup.Companion.TAG as PREV_STATUS_TAG
+import com.sujanix.truereadlink.session.ApiPreviousStatusLookup.Companion.TAG as PREV_STATUS_TAG
 import com.sujanix.truereadlink.utils.AppLog as Log
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
@@ -28,19 +28,19 @@ class StatusViewModel @Inject constructor(
     val uiState: StateFlow<StatusUiState> = _uiState.asStateFlow()
 
     /**
-     * Previous kWh status from this phone's saved readings (no API call). Consumer not found,
-     * or the lookup fails, gives "Failed".
+     * Previous kWh status from the consumer-ocr-status API only (no local lookup). Only a
+     * "Failed" answer is Failed; no answer, a timeout, a null status or an error is "Passed".
      */
     fun loadPreviousStatus(consumerNo: String) {
         viewModelScope.launch {
             Log.i(PREV_STATUS_TAG, "consumer=$consumerNo lookup started")
             val lookup = runCatching { previousStatusLookup.latestKwhStatus(consumerNo) }
-            lookup.exceptionOrNull()?.let { Log.w(PREV_STATUS_TAG, "lookup error: ${it.javaClass.simpleName} -> Failed") }
+            lookup.exceptionOrNull()?.let { Log.w(PREV_STATUS_TAG, "lookup error: ${it.javaClass.simpleName} -> Passed") }
             val latest = lookup.getOrNull()
             val resolved = PreviousStatusRules.resolve(latest)
             Log.i(
                 PREV_STATUS_TAG,
-                "consumer=$consumerNo RESULT=$resolved (found='${latest ?: "nothing"}'; Passed stays Passed, anything else = Failed)"
+                "consumer=$consumerNo RESULT=$resolved (api='${latest ?: "nothing"}'; Failed stays Failed, anything else = Passed)"
             )
             setPreviousStatus(consumerNo, resolved)
         }
@@ -225,12 +225,6 @@ class StatusViewModel @Inject constructor(
     fun setShowSaveForLater(value: Boolean) {
         _uiState.update {
             it.copy(showSaveForLater = value)
-        }
-    }
-
-    fun setClickable(value: Boolean) {
-        _uiState.update {
-            it.copy(isClickable = value)
         }
     }
 

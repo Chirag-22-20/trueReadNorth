@@ -36,8 +36,8 @@ android {
         applicationId "com.sujanix.truereadlink"
         minSdk 26
         targetSdk 34
-        versionCode 17
-        versionName "7.2.17"
+        versionCode 58
+        versionName "7.2.58"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         kapt {
@@ -58,6 +58,8 @@ android {
         // on those two tables. Until those keys are in local.properties the S3 keys are used.
         buildConfigField("String", "AWS_DYNAMO_ACCESS_KEY", "\"${secretOr('aws.dynamoAccessKey', 'TRL_AWS_DYNAMO_ACCESS_KEY', 'aws.accessKey', 'TRL_AWS_ACCESS_KEY')}\"")
         buildConfigField("String", "AWS_DYNAMO_SECRET_KEY", "\"${secretOr('aws.dynamoSecretKey', 'TRL_AWS_DYNAMO_SECRET_KEY', 'aws.secretKey', 'TRL_AWS_SECRET_KEY')}\"")
+        // Key of the intake / failed API (readings go there since 8 Nov 2026, not to DynamoDB).
+        buildConfigField("String", "INTAKE_API_KEY", "\"${secret('intake.apiKey', 'TRL_INTAKE_API_KEY')}\"")
         buildConfigField("String", "AWS_DYNAMO_REGION", "\"${secret('aws.dynamoRegion', 'TRL_AWS_DYNAMO_REGION') ?: 'us-east-1'}\"")
         // CSV export (FileUtils.uploadToS3); was written in the code before.
         buildConfigField("String", "AWS_EXPORT_ACCESS_KEY", "\"${secretOr('aws.exportAccessKey', 'TRL_AWS_EXPORT_ACCESS_KEY', 'aws.accessKey', 'TRL_AWS_ACCESS_KEY')}\"")

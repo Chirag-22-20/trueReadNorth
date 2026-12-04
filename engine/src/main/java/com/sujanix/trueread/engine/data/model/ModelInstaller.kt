@@ -15,7 +15,7 @@ class ModelInstaller(
         private const val TAG = "MODEL_INSTALLER"
     }
 
-    private val crypto = ModelCrypto(ModelKeyManager())
+    private val crypto = ModelCrypto(ModelKeyManager(), ModelCrypto.keyFile(storage.getRootDirectory()))
 
     /** Reuse a model only when its verified plaintext digest matches the target manifest. */
     fun activateFromExisting(source: ModelManifestItem, target: ModelManifestItem): Boolean {

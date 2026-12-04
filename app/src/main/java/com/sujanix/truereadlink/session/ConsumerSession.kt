@@ -89,6 +89,24 @@ class ConsumerSession @Inject constructor(
         prefs.edit().putString(key, value).apply()
     }
 
+    /** The answer is taken back: the question is open again. */
+    fun clearChoice(key: String) {
+        val editor = prefs.edit().remove(key)
+        if (key == KEY_KVA) editor.remove(KEY_KVA_CAL)
+        editor.commit() // read synchronously by the screens
+    }
+
+    /**
+     * Readings filled because the kWh meter is analog ("KVAH", "MD", "PF"). Kept apart from the
+     * reader's own "not available" answers, which the reader may take back.
+     */
+    val analogFilled: Set<String>
+        get() = prefs.getString(KEY_ANALOG_FILLED, "").orEmpty().split(',').filter { it.isNotBlank() }.toSet()
+
+    fun saveAnalogFilled(keys: Set<String>) {
+        prefs.edit().putString(KEY_ANALOG_FILLED, keys.joinToString(",")).commit()
+    }
+
     val isKvaCalculated: Boolean get() = choice(KEY_KVA) == KVA_NOT_AVAILABLE
     val isPfCalculated: Boolean get() = choice(KEY_PF) == PF_NOT_AVAILABLE
     val isKvahCalculated: Boolean get() = choice(KEY_KVAH) == KVAH_NOT_AVAILABLE
@@ -154,13 +172,14 @@ class ConsumerSession @Inject constructor(
         const val KEY_PF = "meter_pf"
         const val KEY_KVAH = "meter_kvah"
         const val KEY_KWH_READING = "KWH_Reading"
+        private const val KEY_ANALOG_FILLED = "analog_filled"
 
         const val KVA_NOT_AVAILABLE = "KVANOT"
         const val PF_NOT_AVAILABLE = "PFNOT"
         const val KVAH_NOT_AVAILABLE = "KVAHNOT"
 
         private val CONSUMER_KEYS = listOf(
-            KEY_KVA, KEY_KVA_CAL, KEY_PF, KEY_KVAH, KEY_METER_TYPE, KEY_KWH_READING
+            KEY_KVA, KEY_KVA_CAL, KEY_PF, KEY_KVAH, KEY_METER_TYPE, KEY_KWH_READING, KEY_ANALOG_FILLED
         )
     }
 }

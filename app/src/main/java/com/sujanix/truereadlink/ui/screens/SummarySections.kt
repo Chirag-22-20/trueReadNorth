@@ -321,6 +321,10 @@ internal fun ColumnScope.SummaryReadingsDetails(
     pfReading: String, pfManualReading: String,
     kvahReading: String, kvahManualReading: String,
     kvaIsCalculated: Boolean, pfIsCalculated: Boolean, kvahIsCalculated: Boolean,
+    /** From the Submit calculation; blank when there is none. */
+    calculatedKva: String = "", calculatedKvah: String = "",
+    /** False for values filled for an analog meter: no pencil. */
+    canEditMd: Boolean = true, canEditPf: Boolean = true, canEditKvah: Boolean = true,
     onEdit: (route: String) -> Unit,
 ) {
     // =================================================
@@ -423,14 +427,17 @@ internal fun ColumnScope.SummaryReadingsDetails(
     // =================================================
 
     if (mdMeter != null) {
+        val showKva = kvaIsCalculated && calculatedKva.isNotBlank()
 
         SummaryReadingCard(
             icon = "◉",
             title = tr("Maximum demand"),
-            value = displayedReading(mdReading, mdManualReading),
-            unit = "kW",
+            value = if (showKva) calculatedKva else displayedReading(mdReading, mdManualReading),
+            unit = if (showKva) "kVA" else "kW",
             isOcr = isOcrReading(mdReading, mdManualReading),
             sourceLabel = if (kvaIsCalculated) tr("Calculated") else null,
+            calculatedFrom = if (showKva) displayedReading(mdReading, mdManualReading) + " kW" else null,
+            canEdit = canEditMd,
 
             onEdit = {
                 onEdit(
@@ -458,6 +465,7 @@ internal fun ColumnScope.SummaryReadingsDetails(
 
             isOcr = isOcrReading(pfReading, pfManualReading),
             sourceLabel = if (pfIsCalculated) tr("Calculated") else null,
+            canEdit = canEditPf,
 
             onEdit = {
                 onEdit(
@@ -471,15 +479,19 @@ internal fun ColumnScope.SummaryReadingsDetails(
     )
 
     if (kvahMeter != null) {
+        val showKvah = kvahIsCalculated && calculatedKvah.isNotBlank()
 
         SummaryReadingCard(
             icon = "ƒx",
             title = "Kvah",
-            value = displayedReading(kvahReading, kvahManualReading),
-            unit = "",
+            value = if (showKvah) calculatedKvah else displayedReading(kvahReading, kvahManualReading),
+            // Not on the meter and not calculated: the saved value is the kWh reading.
+            unit = if (showKvah) "kVAh" else if (kvahIsCalculated) "kWh" else "",
 
             isOcr = isOcrReading(kvahReading, kvahManualReading),
             sourceLabel = if (kvahIsCalculated) tr("Calculated") else null,
+            calculatedFrom = if (showKvah) displayedReading(kvahReading, kvahManualReading) + " kWh" else null,
+            canEdit = canEditKvah,
 
             // Was "pf" (copy of the PF card), so the kVAh pencil opened the PF screen.
             onEdit = {

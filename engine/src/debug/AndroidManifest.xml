@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- TEMPORARY (23 Nov 2026): delete engine/src/debug after the 20k run. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service
+            android:name="com.sujanix.trueread.engine.tempbatch.TempBatchService"
+            android:exported="true" />
+    </application>
+</manifest>

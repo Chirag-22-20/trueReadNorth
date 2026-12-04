@@ -533,7 +533,7 @@ fun SignUpScreen(
 
         // Version
         Text(
-            text = "v${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} (SB-FG)",
+            text = "v${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} (NB-FG)",
             fontSize = 12.sp,
             color = TextSecondary,
             modifier = Modifier
