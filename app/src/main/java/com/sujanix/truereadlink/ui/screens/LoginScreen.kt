@@ -368,7 +368,7 @@ fun LoginScreen(
         Spacer(modifier = Modifier.height(48.dp))
 
         Text(
-            text = tr("Login needs internet · v%1\$s (SB-FG)", com.sujanix.truereadlink.BuildConfig.VERSION_NAME),
+            text = tr("Login needs internet · v%1\$s (NB-FG)", com.sujanix.truereadlink.BuildConfig.VERSION_NAME),
             fontFamily = montserratRegular,
             fontSize = 12.sp,
             color = TextSecondary,

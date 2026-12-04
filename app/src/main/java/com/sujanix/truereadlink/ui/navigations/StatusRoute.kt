@@ -4,7 +4,6 @@ import com.sujanix.truereadlink.ui.i18n.tr
 
 
 import android.app.Activity
-import com.sujanix.truereadlink.session.consumerSession
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -131,14 +130,6 @@ fun StatusRoute(
                 Toast.makeText(activity, activity.tr("Could not save locally. Please try again"), Toast.LENGTH_LONG).show()
             }
         }
-    }
-
-    val meterType = remember {
-        activity.consumerSession().meterType
-    }
-
-    LaunchedEffect(meterType) {
-        statusViewModel.setClickable(!meterType.equals("analog", ignoreCase = true))
     }
 
     StatusScreen(

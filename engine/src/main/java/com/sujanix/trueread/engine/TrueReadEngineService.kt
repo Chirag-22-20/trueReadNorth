@@ -62,6 +62,18 @@ class TrueReadEngineService : Service() {
             enforceTrustedCaller()
             return runtime.processReadingV4(imagePath)
         }
+
+        /** "sb" / "nb" from the app: which entry of new_meter_processing_mode to follow. */
+        override fun setDiscom(discom: String?) {
+            enforceTrustedCaller()
+            ProcessingConfigRepository.getInstance(applicationContext).setDiscom(discom)
+        }
+
+        /** setDiscom + processReadingV4 in one call: "nb" app -> nbfg, "sb" app -> sbfg. */
+        override fun processReadingV5(imagePath: String, discom: String?): String {
+            enforceTrustedCaller()
+            return runtime.processReadingV5(imagePath, discom)
+        }
     }
 
     private fun enforceTrustedCaller() {
@@ -85,8 +97,8 @@ class TrueReadEngineService : Service() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "Engine service created")
-        runtime = EngineRuntime(applicationContext)
-        runtime.start()
+        // Loaded models from the previous consumer are reused (see EngineRuntimeHolder).
+        runtime = EngineRuntimeHolder.acquire(applicationContext)
     }
 
     override fun onBind(intent: Intent?): IBinder {
@@ -101,7 +113,8 @@ class TrueReadEngineService : Service() {
 
     override fun onDestroy() {
         Log.i(TAG, "Engine service destroyed")
-        if (::runtime.isInitialized) runtime.close()
+        // Not closed here: the models stay loaded for the next consumer, up to 1 hour.
+        if (::runtime.isInitialized) EngineRuntimeHolder.release(runtime)
         super.onDestroy()
     }
 

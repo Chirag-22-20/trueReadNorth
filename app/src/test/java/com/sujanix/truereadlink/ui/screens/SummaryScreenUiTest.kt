@@ -77,6 +77,50 @@ class SummaryScreenUiTest {
     }
 
     @Test
+    fun calculatedKvaAndKvahAreShownWithTheCapturedReading() {
+        compose.setContent {
+            Column {
+                SummaryReadingsDetails(
+                    images = emptyList(),
+                    kwhMeter = null, mdMeter = md, pfMeter = null, kvahMeter = Meter(isKwhOrMD = "KVAH"),
+                    kwhReading = "", kwhManualReading = "",
+                    mdReading = "4.5", mdManualReading = "4.5",
+                    pfReading = "", pfManualReading = "",
+                    kvahReading = "1500", kvahManualReading = "1500",
+                    kvaIsCalculated = true, pfIsCalculated = false, kvahIsCalculated = true,
+                    calculatedKva = "5.00", calculatedKvah = "1600",
+                    onEdit = {},
+                )
+            }
+        }
+        compose.onNodeWithText("5.00").assertIsDisplayed()
+        compose.onNodeWithText("kVA").assertIsDisplayed()
+        compose.onNodeWithText("Calculated from 4.5 kW").assertIsDisplayed()
+        compose.onNodeWithText("1600").assertIsDisplayed()
+        compose.onNodeWithText("Calculated from 1500 kWh").assertIsDisplayed()
+    }
+
+    @Test
+    fun valuesFilledForAnAnalogMeterHaveNoPencil() {
+        compose.setContent {
+            Column {
+                SummaryReadingsDetails(
+                    images = emptyList(),
+                    kwhMeter = kwh, mdMeter = md, pfMeter = null, kvahMeter = null,
+                    kwhReading = "6350", kwhManualReading = "", mdReading = "5.0", mdManualReading = "5.0",
+                    pfReading = "", pfManualReading = "", kvahReading = "", kvahManualReading = "",
+                    kvaIsCalculated = true, pfIsCalculated = false, kvahIsCalculated = false,
+                    canEditMd = false,
+                    onEdit = {},
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Edit kWh").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Edit Maximum demand").assertDoesNotExist()
+        compose.onNodeWithText("5.0").assertIsDisplayed() // no calculation: the saved value in kW
+    }
+
+    @Test
     fun editGoesBackToThatReading() {
         val routes = mutableListOf<String>()
         compose.setContent {

@@ -90,6 +90,9 @@ internal fun SummaryReadingCard(
     unit: String,
     isOcr: Boolean,
     sourceLabel: String? = null,
+    /** The saved reading a calculated value comes from, e.g. "4.5 kW". */
+    calculatedFrom: String? = null,
+    canEdit: Boolean = true,
     onEdit: () -> Unit
 ) {
 
@@ -209,6 +212,15 @@ internal fun SummaryReadingCard(
                         )
                     }
                 }
+
+                if (calculatedFrom != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = tr("Calculated from %1\$s", calculatedFrom),
+                        fontSize = 11.sp,
+                        color = Color(0xFF777777)
+                    )
+                }
             }
 
             // ---------------------------------------------
@@ -265,7 +277,7 @@ internal fun SummaryReadingCard(
             // EDIT
             // ---------------------------------------------
 
-            IconButton(
+            if (canEdit) IconButton(
                 onClick = onEdit,
 
                 modifier = Modifier.size(30.dp)

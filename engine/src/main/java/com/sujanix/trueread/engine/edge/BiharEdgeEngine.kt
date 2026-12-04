@@ -57,20 +57,43 @@ class BiharEdgeEngine(
     private val threads: Int = 4,
     private val suffix: String = ".int8.onnx",
     private val openFile: (String) -> ByteArray = { java.io.File(it).readBytes() },
+    /**
+     * TrueRead: the model whose file is byte-for-byte the same as [model]'s (same SHA-256), so
+     * one session serves both. analog-ocr-short/medium/long are one file today; loading it once
+     * saves two decrypts and ~28 MB. Default: every model has its own file.
+     */
+    private val sameFileAs: (String) -> String = { it },
+    /**
+     * TrueRead: the file name (without [modelDir]) for a model, so one model can load a different
+     * precision than the [suffix] default. v5 ships an FP32 meter_classifier ("meter_classifier.onnx",
+     * +13 MB) that recovers ~27 points of analog accuracy at no cost to digital or latency; pass a
+     * resolver that returns it to use FP32 for that one model while the rest stay INT8. Default:
+     * "<model>.int8.onnx".
+     */
+    private val fileNameFor: (String) -> String = { "$it$suffix" },
 ) : Closeable {
 
     private val env: OrtEnvironment = OrtEnvironment.getEnvironment()
     private val sessions = ConcurrentHashMap<String, OrtSession>()
 
     /** Thread-safe: computeIfAbsent guarantees at most one session per key. */
-    private fun session(model: String): OrtSession = sessions.computeIfAbsent(model) {
+    private fun session(model: String): OrtSession = sessions.computeIfAbsent(sameFileAs(model)) { fileModel ->
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(threads)
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
+            setMemoryPatternOptimization(true)
+            // Worker threads sleep between runs instead of spin-waiting: 11 sessions
+            // spinning on 4 big cores cost battery and slowed the other sessions.
+            addConfigEntry("session.intra_op.allow_spinning", "0")
         }
-        val bytes = openFile("$modelDir/$model$suffix")
+        val startedAt = System.nanoTime()
+        val bytes = openFile("$modelDir/${fileNameFor(fileModel)}")
+        val openedAt = System.nanoTime()
         try {
-            env.createSession(bytes, opts)
+            env.createSession(bytes, opts).also {
+                Log.i(TAG, "LOAD_TIME $fileModel open=${(openedAt - startedAt) / 1_000_000}ms " +
+                    "build=${(System.nanoTime() - openedAt) / 1_000_000}ms")
+            }
         } finally {
             bytes.fill(0) // do not keep the decrypted model in memory
             opts.close()
@@ -100,7 +123,8 @@ class BiharEdgeEngine(
         val failed = Collections.synchronizedList(ArrayList<String>())
         val pool = Executors.newFixedThreadPool(minOf(parallelism, models.size))
         try {
-            val futures = models.map { model ->
+            // One task per file: models that share a file would only wait for each other.
+            val futures = models.distinctBy { sameFileAs(it) }.map { model ->
                 pool.submit {
                     try {
                         session(model)
@@ -125,39 +149,42 @@ class BiharEdgeEngine(
      * once on a blank input of its contract shape. Throws at the first model that does not.
      */
     fun verify() {
-        for (model in Contracts.ALL_MODELS) {
-            val s = session(model)
-            val input = Contracts.INPUT_NAMES.getValue(model)
-            val output = Contracts.OUTPUT_NAMES.getValue(model)
-            check(input in s.inputNames) { "$model: input '$input' not in ${s.inputNames}" }
-            check(output in s.outputNames) { "$model: output '$output' not in ${s.outputNames}" }
-            val rows = when (model) {
-                "spoof_clf" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.SPOOF_SIZE * Contracts.SPOOF_SIZE * 3)),
-                    longArrayOf(1, Contracts.SPOOF_SIZE.toLong(), Contracts.SPOOF_SIZE.toLong(), 3))
-                "meter_classifier" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.CLASSIFIER_W * Contracts.CLASSIFIER_H * 3)),
-                    longArrayOf(1, Contracts.CLASSIFIER_H.toLong(), Contracts.CLASSIFIER_W.toLong(), 3))
-                "parameter_clf" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.PARAMETER_SIZE * Contracts.PARAMETER_SIZE)),
-                    longArrayOf(1, Contracts.PARAMETER_SIZE.toLong(), Contracts.PARAMETER_SIZE.toLong(), 1))
-                "meter_presence" -> runFloat(model, FloatBuffer.allocate(3 * Contracts.PRESENCE_SIZE * Contracts.PRESENCE_SIZE),
-                    longArrayOf(1, 3, Contracts.PRESENCE_SIZE.toLong(), Contracts.PRESENCE_SIZE.toLong()))
-                "dial-obb" -> runFloat(model, FloatBuffer.allocate(3 * Contracts.DETECTOR_SIZE * Contracts.DETECTOR_SIZE),
-                    longArrayOf(1, 3, Contracts.DETECTOR_SIZE.toLong(), Contracts.DETECTOR_SIZE.toLong()))
-                else -> {
-                    val digital = model.startsWith("svtrv2-")
-                    val bins = if (digital) Contracts.SVTR_BINS else Contracts.ANALOG_BINS
-                    val height = if (digital) Contracts.SVTR_HEIGHT else Contracts.ANALOG_HEIGHT
-                    val width = bins.first {
-                        (if (digital) Contracts.svtrModel(it.first) else Contracts.analogModel(it.first)) == model
-                    }.third
-                    runFloat(model, FloatBuffer.allocate(3 * height * width), longArrayOf(1, 3, height.toLong(), width.toLong()))
-                }
+        // One by one: in parallel it was not faster on a Redmi Note 9 Pro (15.4 s vs 13.7 s).
+        Contracts.ALL_MODELS.forEach { verifyOne(it) }
+    }
+
+    private fun verifyOne(model: String) {
+        val s = session(model)
+        val input = Contracts.INPUT_NAMES.getValue(model)
+        val output = Contracts.OUTPUT_NAMES.getValue(model)
+        check(input in s.inputNames) { "$model: input '$input' not in ${s.inputNames}" }
+        check(output in s.outputNames) { "$model: output '$output' not in ${s.outputNames}" }
+        val rows = when (model) {
+            "spoof_clf" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.SPOOF_SIZE * Contracts.SPOOF_SIZE * 3)),
+                longArrayOf(1, Contracts.SPOOF_SIZE.toLong(), Contracts.SPOOF_SIZE.toLong(), 3))
+            "meter_classifier" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.CLASSIFIER_W * Contracts.CLASSIFIER_H * 3)),
+                longArrayOf(1, Contracts.CLASSIFIER_H.toLong(), Contracts.CLASSIFIER_W.toLong(), 3))
+            "parameter_clf" -> runUint8(model, ByteBuffer.wrap(ByteArray(Contracts.PARAMETER_SIZE * Contracts.PARAMETER_SIZE)),
+                longArrayOf(1, Contracts.PARAMETER_SIZE.toLong(), Contracts.PARAMETER_SIZE.toLong(), 1))
+            "meter_presence" -> runFloat(model, FloatBuffer.allocate(3 * Contracts.PRESENCE_SIZE * Contracts.PRESENCE_SIZE),
+                longArrayOf(1, 3, Contracts.PRESENCE_SIZE.toLong(), Contracts.PRESENCE_SIZE.toLong()))
+            "dial-obb" -> runFloat(model, FloatBuffer.allocate(3 * Contracts.DETECTOR_SIZE * Contracts.DETECTOR_SIZE),
+                longArrayOf(1, 3, Contracts.DETECTOR_SIZE.toLong(), Contracts.DETECTOR_SIZE.toLong()))
+            else -> {
+                val digital = model.startsWith("svtrv2-")
+                val bins = if (digital) Contracts.SVTR_BINS else Contracts.ANALOG_BINS
+                val height = if (digital) Contracts.SVTR_HEIGHT else Contracts.ANALOG_HEIGHT
+                val width = bins.first {
+                    (if (digital) Contracts.svtrModel(it.first) else Contracts.analogModel(it.first)) == model
+                }.third
+                runFloat(model, FloatBuffer.allocate(3 * height * width), longArrayOf(1, 3, height.toLong(), width.toLong()))
             }
-            check(rows.isNotEmpty() && rows[0].isNotEmpty()) { "$model returned no output" }
-            if (model == "dial-obb") check(rows[0].size == 7) { "dial-obb rows have ${rows[0].size} values, expected 7" }
-            if (model.startsWith("svtrv2-") || model.startsWith("analog-ocr-")) {
-                check(rows[0].size == Contracts.ALPHABET.length + 1) {
-                    "$model has ${rows[0].size} CTC classes, expected ${Contracts.ALPHABET.length + 1}"
-                }
+        }
+        check(rows.isNotEmpty() && rows[0].isNotEmpty()) { "$model returned no output" }
+        if (model == "dial-obb") check(rows[0].size == 7) { "dial-obb rows have ${rows[0].size} values, expected 7" }
+        if (model.startsWith("svtrv2-") || model.startsWith("analog-ocr-")) {
+            check(rows[0].size == Contracts.ALPHABET.length + 1) {
+                "$model has ${rows[0].size} CTC classes, expected ${Contracts.ALPHABET.length + 1}"
             }
         }
     }
@@ -165,12 +192,29 @@ class BiharEdgeEngine(
     override fun close() {
         sessions.values.forEach { runCatching { it.close() } }
         sessions.clear()
+        runOptions.getAndSet(null)?.let { runCatching { it.close() } }
+        runCatching { defaultRunOptions.close() }
+    }
+
+    // ----------------------------------------------------------- cancel
+    /** Options of the [read] in progress, so [cancel] can stop it; [defaultRunOptions] outside a read. */
+    private val runOptions = java.util.concurrent.atomic.AtomicReference<OrtSession.RunOptions?>(null)
+    private val defaultRunOptions = OrtSession.RunOptions()
+    private fun runOptions(): OrtSession.RunOptions = runOptions.get() ?: defaultRunOptions
+
+    /**
+     * TrueRead: stop the [read] in progress at the next kernel boundary. ONNX Runtime cannot be
+     * interrupted any other way, so without this a read the caller timed out kept burning CPU to
+     * the end. The run throws OrtException, which the abandoned caller ignores.
+     */
+    fun cancel() {
+        runOptions.get()?.let { runCatching { it.setTerminate(true) } }
     }
 
     // ------------------------------------------------------------ inference
     private fun runFloat(model: String, buf: FloatBuffer, shape: LongArray): Array<FloatArray> {
         OnnxTensor.createTensor(env, buf, shape).use { t ->
-            session(model).run(mapOf(Contracts.INPUT_NAMES[model]!! to t)).use { res ->
+            session(model).run(mapOf(Contracts.INPUT_NAMES[model]!! to t), runOptions()).use { res ->
                 return flatten2d(res[0].value)
             }
         }
@@ -178,7 +222,7 @@ class BiharEdgeEngine(
 
     private fun runUint8(model: String, buf: ByteBuffer, shape: LongArray): Array<FloatArray> {
         OnnxTensor.createTensor(env, buf, shape, ai.onnxruntime.OnnxJavaType.UINT8).use { t ->
-            session(model).run(mapOf(Contracts.INPUT_NAMES[model]!! to t)).use { res ->
+            session(model).run(mapOf(Contracts.INPUT_NAMES[model]!! to t), runOptions()).use { res ->
                 return flatten2d(res[0].value)
             }
         }
@@ -288,6 +332,10 @@ class BiharEdgeEngine(
     private data class Candidate(
         val text: String, val conf: Float, val source: String,
         val meterType: String, val minConf: Float,
+        // Rides WITH the candidate, never on the engine: three decodes can run
+        // for one dial (digital, deskewed re-read, analog) and only the winner's
+        // confidences may reach the caller.
+        val charConfs: List<Float> = emptyList(),
     )
 
     /**
@@ -315,14 +363,16 @@ class BiharEdgeEngine(
     private fun readDial(crop: Mat): Candidate {
         val (mtype, _) = dialType(crop)
         val first = ocr(crop, digital = true)
-        val primary = Candidate(first.text, first.meanConf, "digital", "digital", first.minConf)
+        val primary = Candidate(first.text, first.meanConf, "digital", "digital",
+            first.minConf, first.charConfs)
 
         val challengers = ArrayList<Candidate>()
         if (first.text.isEmpty() || first.minConf < thresholds.deskewMinCharConf) {
             val (deskewed, angle) = Preprocess.correctSkew(crop)
             if (first.text.isEmpty() || Math.abs(angle) >= thresholds.skewRetryAngleDeg) {
                 val d = ocr(deskewed, digital = true)
-                challengers.add(Candidate(d.text, d.meanConf, "digital_deskew", "digital", d.minConf))
+                challengers.add(Candidate(d.text, d.meanConf, "digital_deskew", "digital",
+                    d.minConf, d.charConfs))
             }
             if (deskewed !== crop) deskewed.release()
         }
@@ -331,14 +381,19 @@ class BiharEdgeEngine(
             // Analog confidence is scaled by read length: a two-digit guess out
             // of a six-digit register is not worth its raw score.
             val penalty = minOf(a.text.length, 7) / 7f
+            // The penalty scales the SCORES only. charConfs stays raw, so for a
+            // read under 7 characters its average will not equal conf -- see
+            // Ctc.Decoded.
             challengers.add(Candidate(a.text, a.meanConf * penalty, "analog", "analog",
-                a.minConf * penalty))
+                a.minConf * penalty, a.charConfs))
         }
         return select(primary, challengers)
     }
 
     /** The whole pipeline. [bgr] is a BGR Mat, as OpenCV decodes. */
     fun read(bgr: Mat): MeterReading {
+        // Fresh options per read: a cancel() aimed at the previous read cannot hit this one.
+        runOptions.getAndSet(OrtSession.RunOptions())?.let { runCatching { it.close() } }
         val spoofP = spoofScore(bgr)
         val isSpoof = spoofP >= thresholds.spoofThreshold
         // Spoof is a FLAG by default: still read the meter, report it alongside.
@@ -366,7 +421,8 @@ class BiharEdgeEngine(
             // contract — do not let the display-quantity classifier override it.
             val param = if (b.meterType == "analog") "kwh"
                         else parameter(bestCrop!!).first
-            return MeterReading(b.text, b.conf, b.meterType, param, isSpoof, spoofP)
+            return MeterReading(b.text, b.conf, b.meterType, param, isSpoof, spoofP,
+                MeterReading.charScores(b.text, b.charConfs))
         } finally {
             dials.forEach { it.crop.release() }
         }

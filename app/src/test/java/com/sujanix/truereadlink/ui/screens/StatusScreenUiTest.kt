@@ -108,7 +108,7 @@ class StatusScreenUiTest {
     fun onlyTheRequiredReadingCardsAreShown() {
         show {
             StatusReadingCards(
-                uiState = StatusUiState(showMd = true, showKvah = true, isClickable = true),
+                uiState = StatusUiState(showMd = true, showKvah = true),
                 onKwhClick = {}, onMdClick = {}, onPfClick = {}, onKvahClick = {}, onEkwhClick = {}, onEkvahClick = {},
             )
         }
@@ -125,7 +125,7 @@ class StatusScreenUiTest {
         val opened = mutableListOf<String>()
         show {
             StatusReadingCards(
-                uiState = StatusUiState(showMd = true, showPf = true, isClickable = true),
+                uiState = StatusUiState(showMd = true, showPf = true),
                 onKwhClick = { opened += "kwh" }, onMdClick = { opened += "md" }, onPfClick = { opened += "pf" },
                 onKvahClick = {}, onEkwhClick = {}, onEkvahClick = {},
             )

@@ -50,7 +50,6 @@ data class StatusUiState(
     val kwhNeedsReverify: Boolean = false,
 
     // Click state
-    val isClickable: Boolean = true,
     val isClick: Boolean = false,
 
     // Location

@@ -15,6 +15,14 @@ import com.sujanix.truereadlink.data.model.MeterData
  */
 internal object SummaryRecord {
 
+    /**
+     * The extra under [key]; if there is none, the extra whose key is [key] with spaces around it
+     * (the billing app sends "METER_READER_NAME " with a trailing space). Used for the reader
+     * name only; all other extras are read with their exact key as before.
+     */
+    fun extraByTrimmedKey(keys: Set<String>, key: String, get: (String) -> String?): String? =
+        get(key) ?: keys.firstOrNull { it != key && it.trim() == key }?.let(get)
+
     /** [extra] reads the billing app's intent extras (BOARD_CODE, AGENCY_ID, ...). */
     fun meterData(
         extra: (key: String) -> String?,
@@ -56,6 +64,8 @@ internal object SummaryRecord {
         calculatedKva: String,
         calculatedKvah: String,
         readingDate: String,
+        /** METER_READER_NAME from the billing app; sent as reader_name (4 Dec 2026). */
+        readerName: String = "",
         phoneMaker: String = Build.MANUFACTURER + Build.MODEL,
         androidVersion: String = Build.VERSION.RELEASE.orEmpty(),
     ): MeterData = MeterData(
@@ -105,8 +115,8 @@ internal object SummaryRecord {
         pfManualReading = pfManualReading,
         pfOcrException = pfMeter?.exceptions.orEmpty(),
         pfImage = pfImage,
-        // Same "<version> SB" format as before; the version now follows the build (was fixed at 7.2.13).
-        modelVersion = "${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} SB",
+        // Same "<version> NB" format as before; the version now follows the build (was fixed at 7.2.13).
+        modelVersion = "${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} NB",
         phone_maker = phoneMaker,
         androidVersion = androidVersion,
         readingDate = readingDate,
@@ -135,5 +145,9 @@ internal object SummaryRecord {
         manualKvah = kvahManual.ifBlank { kvahMeter?.manual.orEmpty() },
         calculatedKva = calculatedKva,
         calculatedKvah = calculatedKvah,
+        // The MD the reader confirmed (the intake API's md_reading, 8 Nov 2026).
+        mdReaderReading = mdMeter?.manual.orEmpty(),
+        // Sent as reader_name in the intake JSON (4 Dec 2026).
+        readerName = readerName.trim(),
     )
 }

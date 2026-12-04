@@ -1,6 +1,7 @@
 package com.sujanix.truereadlink.ui.capture
 
 import com.sujanix.truereadlink.session.ConsumerSession
+import com.sujanix.truereadlink.session.PreviousStatusRules
 
 /**
  * Everything that differs between the kWh, kVAh, MD and PF reading screens. The capture flow,
@@ -28,7 +29,17 @@ data class ReadingParameter(
     val availability: AvailabilityPrompt? = null,
     /** kWh only: on analog meters, fill kVAh / MD / PF with their defaults. */
     val writesAnalogDefaults: Boolean = false,
-)
+    /**
+     * The reading is corrected in one field, decimal point included and saved; the model's % per
+     * digit is logged (see [DigitEditRule]). kWh, kVAh, MD, PF.
+     */
+    val perDigitEdit: Boolean = false,
+    /** PF: the value saved at Confirm may not be larger than this; null = no limit. */
+    val maxEditedValue: java.math.BigDecimal? = null,
+) {
+    /** Digits before the decimal point the intake API accepts: numeric(12,2), MD numeric(10,3). */
+    val maxWholeDigits: Int get() = if (input == ReadingInput.DIGIT_BOXES) 10 else 7
+}
 
 /** How the reader corrects the OCR value. */
 enum class ReadingInput {
@@ -38,12 +49,21 @@ enum class ReadingInput {
     DECIMAL,
 }
 
-/** When the Edit button unlocks. */
+/** When the Edit button unlocks (offline always keeps it locked, see ReadingCaptureViewModel.canEdit). */
 enum class EditRule {
-    /** kWh, kVAh: from the 3rd capture, and only if the previous reading status was "Failed". */
-    AFTER_THREE_CAPTURES_IF_PREVIOUSLY_FAILED,
-    /** MD, PF: from the 1st capture, if the previous status was "Passed" or "Failed". */
-    AFTER_ONE_CAPTURE_WITH_HISTORY,
+    /**
+     * kWh, kVAh (asked 2 Dec 2026): previous status Passed -> always locked; Failed -> from the
+     * 2nd capture onward (attempts >= 2). No status yet / no API answer counts as Passed.
+     */
+    PREVIOUS_FAILED_AFTER_TWO_CAPTURES,
+    /** MD, PF: from the 1st capture onward (attempts >= 1), regardless of previous status. */
+    AFTER_ONE_CAPTURE;
+
+    fun allows(attempts: Int, previousStatus: String): Boolean = when (this) {
+        PREVIOUS_FAILED_AFTER_TWO_CAPTURES ->
+            PreviousStatusRules.resolve(previousStatus) == PreviousStatusRules.FAILED && attempts >= 2
+        AFTER_ONE_CAPTURE -> attempts >= 1
+    }
 }
 
 /** Consumer details the screen works with (from the billing app's intent). */
@@ -57,10 +77,7 @@ data class ReadingArgs(
     val load: Double? get() = contractedLoad.toDoubleOrNull()
 
     /** Categories / loads where the reader may never edit the OCR value. */
-    val isEditRestricted: Boolean
-        get() = category.trim().equals("LTIS-I (D)", ignoreCase = true) ||
-            category.trim().equals("LTIS-II (D)", ignoreCase = true) ||
-            (load?.let { it > 7.0 } == true)
+    val isEditRestricted: Boolean get() = false
 }
 
 /** The "is this parameter on the meter?" question asked before the first capture. */
@@ -78,6 +95,8 @@ data class AvailabilityPrompt(
      * or null to keep capturing.
      */
     val notAvailableReading: ((ConsumerSession) -> String)? = null,
+    /** Text of the "Change to available?" question. */
+    val changeMessage: String = "",
 )
 
 object ReadingParameters {
@@ -95,10 +114,11 @@ object ReadingParameters {
         cameraTitle = "kWh",
         cameraInstruction = "Fit the kWh value inside the frame",
         input = ReadingInput.DIGIT_BOXES,
-        editRule = EditRule.AFTER_THREE_CAPTURES_IF_PREVIOUSLY_FAILED,
+        editRule = EditRule.PREVIOUS_FAILED_AFTER_TWO_CAPTURES,
         evOk = "",
         tracksOfflineOnSave = true,
         writesAnalogDefaults = true,
+        perDigitEdit = true,
     )
 
     val KVAH = ReadingParameter(
@@ -110,7 +130,7 @@ object ReadingParameters {
         cameraTitle = "kVAh",
         cameraInstruction = "Fit the kVAh value inside the frame",
         input = ReadingInput.DIGIT_BOXES,
-        editRule = EditRule.AFTER_THREE_CAPTURES_IF_PREVIOUSLY_FAILED,
+        editRule = EditRule.PREVIOUS_FAILED_AFTER_TWO_CAPTURES,
         evOk = "",
         tracksOfflineOnSave = true,
         availability = AvailabilityPrompt(
@@ -122,7 +142,9 @@ object ReadingParameters {
             shouldAsk = { args -> args.requiredReadings.contains("KVAH") && (args.load?.let { it < 7.0 } == true) },
             // Not available: the kVAh reading equals the kWh reading confirmed earlier.
             notAvailableReading = { session -> session.kwhReading },
+            changeMessage = "kVAh will be read from a meter photo instead of the kWh reading.",
         ),
+        perDigitEdit = true,
     )
 
     val MD = ReadingParameter(
@@ -134,7 +156,7 @@ object ReadingParameters {
         cameraTitle = "Maximum demand",
         cameraInstruction = "Fit the maximum demand value inside the frame",
         input = ReadingInput.DECIMAL,
-        editRule = EditRule.AFTER_ONE_CAPTURE_WITH_HISTORY,
+        editRule = EditRule.AFTER_ONE_CAPTURE,
         evOk = "Parameters Unavailable",
         tracksOfflineOnSave = false,
         availability = AvailabilityPrompt(
@@ -145,7 +167,9 @@ object ReadingParameters {
             notAvailableValue = "KVANOT",
             shouldAsk = { args -> args.category in KVA_CATEGORIES && (args.load?.let { it < 7.0 } == true) },
             notAvailableReading = null, // MD is still captured (as kW)
+            changeMessage = "MD will be read again from a meter photo as kVA.",
         ),
+        perDigitEdit = true,
     )
 
     val PF = ReadingParameter(
@@ -157,7 +181,7 @@ object ReadingParameters {
         cameraTitle = "Power factor",
         cameraInstruction = "Fit the power factor value inside the frame",
         input = ReadingInput.DECIMAL,
-        editRule = EditRule.AFTER_ONE_CAPTURE_WITH_HISTORY,
+        editRule = EditRule.AFTER_ONE_CAPTURE,
         evOk = "Parameters Unavailable",
         tracksOfflineOnSave = false,
         availability = AvailabilityPrompt(
@@ -168,6 +192,9 @@ object ReadingParameters {
             notAvailableValue = "PFNOT",
             shouldAsk = { args -> args.load?.let { it < 7.0 } == true },
             notAvailableReading = { "0.9" }, // standard PF when the meter has none
+            changeMessage = "PF will be read from a meter photo instead of the standard 0.9.",
         ),
+        perDigitEdit = true,
+        maxEditedValue = java.math.BigDecimal.ONE, // PF is never above 1
     )
 }

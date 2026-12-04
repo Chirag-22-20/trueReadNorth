@@ -156,15 +156,16 @@ fun ProfileScreen(
             null -> Unit
         }
     }
-    fun clearAppTempData(context: Context) {
-        // Delete folder
-        val imageDir = File(context.filesDir, "trueread_images")
-        if (imageDir.exists()) imageDir.deleteRecursively()
-
-        // Delete .tmp in files
-
-
-        Log.d("CLEANUP", "All temp data cleared")
+    fun clearAppTempData(context: Context, pushedImagePaths: List<String>) {
+        // Delete only the local image files of readings that have reached the server. Never wipe the
+        // whole trueread_images folder: a capture that is staged or still waiting to upload must survive.
+        fun deleteLocalImage(path: String) {
+            if (path.isBlank() || path.startsWith("http")) return
+            val file = if (path.startsWith("file:")) Uri.parse(path).path?.let(::File) else File(path)
+            if (file?.isFile == true) file.delete()
+        }
+        pushedImagePaths.forEach(::deleteLocalImage)
+        Log.d("CLEANUP", "Cleared ${pushedImagePaths.size} local images for synced readings")
     }
     LaunchedEffect(meterData.value) {
 
@@ -227,7 +228,10 @@ fun ProfileScreen(
                 }
 
                 if (pendingData < 1) {
-                    clearAppTempData(context)
+                    val pushedImagePaths = list.filter { it.isPushed }.flatMap {
+                        listOf(it.kwhImage, it.mdImage, it.pfImage, it.Kvah_Image, it.eKwh_Image, it.eKvah_Image)
+                    }
+                    clearAppTempData(context, pushedImagePaths)
                 }
 
                 monthlyData = thisMonthData.size
@@ -331,7 +335,7 @@ fun ProfileScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "v${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} (SB-FG)",
+                    text = "v${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} (NB-FG)",
                     color = TextSecondary,
                     fontSize = 12.sp
                 )

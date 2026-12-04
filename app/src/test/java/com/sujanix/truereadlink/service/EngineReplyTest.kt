@@ -73,6 +73,12 @@ class EngineReplyTest {
         assertEquals("", MeterDirtyRule.exceptionWhenPassed("Image Spoofed")) // as before
         // A restored row is edited on screen with an empty exception, as before.
         assertEquals("", MeterDirtyRule.screenException("No Exception Found"))
+        // What the backend gets (2 Dec 2026): "No Exception Found" is sent as "".
+        assertEquals("", MeterDirtyRule.forBackend("No Exception Found"))
+        assertEquals("", MeterDirtyRule.forBackend(" no exception found "))
+        assertEquals("", MeterDirtyRule.forBackend(null))
+        assertEquals("Meter Dirty", MeterDirtyRule.forBackend("Meter Dirty"))
+        assertEquals("Incorrect Reading", MeterDirtyRule.forBackend("Incorrect Reading"))
         assertEquals("Incorrect Reading", MeterDirtyRule.screenException("Incorrect Reading"))
     }
 }

@@ -2,7 +2,6 @@ package com.sujanix.truereadlink.data.intake
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.amazonaws.services.dynamodbv2.model.AttributeValue
 import com.sujanix.truereadlink.data.local.dao.OutboxDao
 import com.sujanix.truereadlink.data.local.entity.OutboxReading
 import com.sujanix.truereadlink.data.model.MeterData
@@ -17,20 +16,20 @@ import org.robolectric.annotation.Config
 import java.time.ZonedDateTime
 
 /**
- * The DynamoDB success / failed cases of the manual test list, one test each, so the expected
- * result written in the list is the one the app really gives (TrueReadIntakeSouth on success,
- * TrueReadFailedSouth with the error code on a broken rule, kept on the phone when offline).
+ * The success / failed cases of the manual test list, one test each, so the expected result
+ * written in the list is the one the app really gives (the intake API on success, the failed API
+ * with the error code on a broken rule, kept on the phone when offline). 8 Nov 2026: API, not DynamoDB.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class ManualValidationCasesTest {
 
-    private class FakeWriter(vararg results: DynamoWriter.Result) : DynamoWriter() {
+    private class FakeApi(vararg results: IntakeApi.Result) : IntakeApi() {
         private val queue = ArrayDeque(results.toList())
         val tables = mutableListOf<String>()
-        override suspend fun put(table: String, item: Map<String, AttributeValue>): Result {
-            tables += table
-            return queue.removeFirstOrNull() ?: Result.Ok
+        override suspend fun post(url: String, body: String): Result {
+            tables += url
+            return queue.removeFirstOrNull() ?: Result.Ok("test-message-id")
         }
     }
 
@@ -46,9 +45,9 @@ class ManualValidationCasesTest {
 
     private fun millis(iso: String) = ZonedDateTime.parse(iso).toInstant().toEpochMilli()
 
-    /** A valid South reading as Summary saves it. */
+    /** A valid North reading as Summary saves it. */
     private fun ok() = MeterData(
-        id = 7, descom = "SBPDCL", zone = "Patna", circle = "Patna East", division = "Kankarbagh",
+        id = 7, descom = "NBPDCL", zone = "Patna", circle = "Patna East", division = "Kankarbagh",
         subDivision = "Kankarbagh 1", subDivisionCode = "5301", section = "5301", areaCode = "A1",
         billingAgencyName = "Sujanix", billingAgencyType = "MR", mrId = "123", mrPhone = "9876543210",
         consumerAcNo = "2151", consumerName = "Ram Kumar", tariffCategory = "DS-I (D)", meterNo = "M1001",
@@ -62,7 +61,7 @@ class ManualValidationCasesTest {
         BA_Bill_DATE = "digital", isSpoof = false,
     )
 
-    private fun send(data: MeterData, writer: FakeWriter = FakeWriter()): Pair<IntakeSync.Outcome, FakeWriter> =
+    private fun send(data: MeterData, writer: FakeApi = FakeApi()): Pair<IntakeSync.Outcome, FakeApi> =
         runBlocking { IntakeSync(context, FakeOutboxDao(), writer).send(data) to writer }
 
     private fun assertFailed(data: MeterData, code: String, field: String) {
@@ -71,13 +70,13 @@ class ManualValidationCasesTest {
         outcome as IntakeSync.Outcome.FailedReported
         assertEquals(code, outcome.errorCode)
         assertEquals(field, outcome.field)
-        assertEquals(listOf(DynamoWriter.FAILED_TABLE_SOUTH), writer.tables)
+        assertEquals(listOf(IntakeApi.FAILED_URL), writer.tables)
     }
 
     private fun assertSuccess(data: MeterData) {
         val (outcome, writer) = send(data)
         assertEquals(IntakeSync.Outcome.Sent, outcome)
-        assertEquals(listOf(DynamoWriter.INTAKE_TABLE_SOUTH), writer.tables)
+        assertEquals(listOf(IntakeApi.INTAKE_URL), writer.tables)
     }
 
     // ---- success
@@ -108,11 +107,11 @@ class ManualValidationCasesTest {
 
     @Test fun nullSentinelNameIsSentAsNullNotFailed() = assertSuccess(ok().copy(consumerName = "NA", meterNo = "null"))
 
-    // ---- failed (TrueReadFailedSouth)
+    // ---- failed (failed API)
 
-    @Test fun noBoardCodeFails() = assertFailed(ok().copy(descom = "N/A"), PayloadValidator.MISSING_FIELD, "discom")
-
-    @Test fun northDiscomFails() = assertFailed(ok().copy(descom = "NBPDCL"), PayloadValidator.UNKNOWN_DISCOM, "discom")
+    // noBoardCodeFails / southDiscomFails are not applicable: this North build hardcodes the sent
+    // discom to NBPDCL (checked by IntakeRecordBuilderTest.discomIsAlwaysNorthRegardlessOfInput),
+    // and WrongDiscomGate blocks a non-NBPDCL consumer at MainActivity before any record is built.
 
     @Test fun noSectionCodeFails() = assertFailed(ok().copy(section = ""), PayloadValidator.MISSING_FIELD, "section_code")
 
@@ -147,13 +146,13 @@ class ManualValidationCasesTest {
     // ---- not sent, kept on the phone
 
     @Test fun noInternetKeepsItOnThePhone() {
-        val (outcome, _) = send(ok(), FakeWriter(DynamoWriter.Result.Retry("io: Unable to resolve host")))
+        val (outcome, _) = send(ok(), FakeApi(IntakeApi.Result.Retry("io: Unable to resolve host")))
         assertTrue(outcome is IntakeSync.Outcome.Retry)
         assertFalse(outcome.isDone)
     }
 
     @Test fun refusedKeysKeepItOnThePhone() {
-        val (outcome, _) = send(ok(), FakeWriter(DynamoWriter.Result.AuthProblem("UnrecognizedClientException (400)")))
+        val (outcome, _) = send(ok(), FakeApi(IntakeApi.Result.AuthProblem("UnrecognizedClientException (400)")))
         assertTrue(outcome is IntakeSync.Outcome.AuthProblem)
         assertFalse(outcome.isDone)
     }

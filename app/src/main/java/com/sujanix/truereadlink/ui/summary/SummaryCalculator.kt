@@ -271,6 +271,18 @@ object SummaryCalculator {
     }
 
     /**
+     * [compute], or null when the values cannot be calculated: KVA not available with PF 0 gives
+     * Infinity / NaN, which compute() cannot turn into a number (Submit used to crash there).
+     */
+    fun computeOrNull(input: SummaryInputs): SummaryComputation? =
+        try {
+            compute(input)
+        } catch (e: NumberFormatException) {
+            Log.w("SUMMARY", "Cannot calculate: md='${input.mdManualReading}' pf='${input.pfManualReading}'")
+            null
+        }
+
+    /**
      * The result extras in the exact order the old code put them: ABNORMALITY, LAT, LON,
      * CONSUMER_NO, METER_READING_STATUS, REMARK, then the readings, then READINGS_MAP.
      */

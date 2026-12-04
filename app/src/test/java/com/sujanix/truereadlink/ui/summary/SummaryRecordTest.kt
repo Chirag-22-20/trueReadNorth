@@ -13,12 +13,12 @@ import org.junit.Test
 class SummaryRecordTest {
 
     private val extras = mapOf(
-        "BOARD_CODE" to "SBPDCL", "AGENCY_ID" to "FLUENTGRID", "SUB_DIVISION_CODE" to "1014",
+        "BOARD_CODE" to "NBPDCL", "AGENCY_ID" to "FLUENTGRID", "SUB_DIVISION_CODE" to "1014",
         "AREA_CODE" to "1298", "METER_READER_ID" to "123", "CATEGORY" to "KJ", "PHASE" to "1",
         "PREV_READING_DATE" to "20-08-2026", "SCAN_TYPE" to "KVAH",
     )
     private val section = SectionData(
-        discom = "SBPDCL", zone = "SOUTH BIHAR IPDS", circleName = "ARRAH", divisionName = "ARRAH",
+        discom = "NBPDCL", zone = "NORTH BIHAR IPDS", circleName = "ARRAH", divisionName = "ARRAH",
         divisionCode = "217", subDivOrTown = "KOILWAR", subDivCode = "1014", sectionName = "S",
         sectionCode = "21762", agencyName = "BCITS", agencyCode = "001",
     )
@@ -31,7 +31,9 @@ class SummaryRecordTest {
     private fun build(
         extra: (String) -> String? = { extras[it] },
         kwhMeter: Meter? = kwh, mdMeter: Meter? = md, pfMeter: Meter? = pf, kvahMeter: Meter? = kvah,
+        readerName: String = "",
     ) = SummaryRecord.meterData(
+        readerName = readerName,
         extra = extra, section = section, sectionCode = "21762", mrPhone = "7001958679", meterType = "analog",
         consumerNo = "2151", consumerName = "TestSujanix", meterNo = "985145", prevReading = "250",
         latitude = "12.9590664", longitude = "77.6471252", status = "Ok", abnormality = "Everything is Ok",
@@ -122,7 +124,7 @@ class SummaryRecordTest {
             "manualKvah" to d.manualKvah, "calculatedKva" to d.calculatedKva, "calculatedKvah" to d.calculatedKvah,
         )
         val want = linkedMapOf<String, Any?>(
-            "descom" to "SBPDCL", "zone" to "SOUTH BIHAR IPDS", "circle" to "ARRAH", "division" to "ARRAH",
+            "descom" to "NBPDCL", "zone" to "NORTH BIHAR IPDS", "circle" to "ARRAH", "division" to "ARRAH",
             "BA_PreviousReadingStatus" to "kvah-st", "BA_Bill_DATE" to "analog",
             "BA_Div" to "217", "BA_AgencyID" to "FLUENTGRID", "subDivision" to "KOILWAR",
             "subDivisionCode" to "1014", "section" to "21762", "mrUnit" to "1298",
@@ -139,7 +141,7 @@ class SummaryRecordTest {
             "mdOcrException" to "md-exc", "mdImage" to "/m.jpg",
             "ocrPfStatus" to "pf-st", "presentPf" to "0.9", "pfManualReading" to "0.91",
             "pfOcrException" to "pf-exc", "pfImage" to "/p.jpg",
-            "modelVersion" to "${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} SB", "phone_maker" to "XiaomiRedmi Note 9 Pro", "androidVersion" to "12",
+            "modelVersion" to "${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} NB", "phone_maker" to "XiaomiRedmi Note 9 Pro", "androidVersion" to "12",
             "readingDate" to "1793007595405", "cameraResolution" to "3.1", "qcRequired" to "Yes",
             "preReadingUnit" to "KVAH", "dtc" to "Ok", "feederName" to "kwh-rmk",
             "consumerAddress" to "kwh-ev", "consumerPhone" to "md-ev", "villageName" to "pf-ev",
@@ -153,7 +155,7 @@ class SummaryRecordTest {
 
     @Test
     fun versionFollowsTheBuildInTheSameFormat() {
-        assertEquals("${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} SB", build().modelVersion)
+        assertEquals("${com.sujanix.truereadlink.BuildConfig.VERSION_NAME} NB", build().modelVersion)
         assertTrue(!build().modelVersion.startsWith("7.2.13 ") || com.sujanix.truereadlink.BuildConfig.VERSION_NAME == "7.2.13")
     }
 
@@ -167,5 +169,25 @@ class SummaryRecordTest {
         assertEquals("", d.dtc)
         assertEquals(false, d.isSpoof)
         assertTrue(d.ocrKwhStatus.isEmpty() && d.ocrMdStatus.isEmpty() && d.ocrPfStatus.isEmpty())
+        assertEquals("", d.readerName)
+    }
+
+    /**
+     * 4 Dec 2026: the billing app sends "METER_READER_NAME " (trailing space); only the name is
+     * matched with spaces trimmed. reader_code stays as before: exact key METER_READER_ID only.
+     */
+    @Test
+    fun readerNameFromTheIntentEvenWithATrailingSpaceInTheKey() {
+        val intent = mapOf("METER_READER_NAME " to "SUSHIL KUMAR", "METER_READER_ID " to "21004950", "BOARD_CODE" to "SBPDCL")
+        val name = SummaryRecord.extraByTrimmedKey(intent.keys, "METER_READER_NAME") { intent[it] }.orEmpty()
+        val d = build(extra = { intent[it] }, readerName = name)
+        assertEquals("SUSHIL KUMAR", d.readerName)
+        assertEquals("", d.mrId) // unchanged: "METER_READER_ID " is not METER_READER_ID
+        assertEquals("SBPDCL", d.descom)
+        assertEquals("123", build(readerName = name).mrId) // exact key, as before
+        // The exact key wins when both are there.
+        val both = mapOf("METER_READER_NAME" to "EXACT", "METER_READER_NAME " to "SPACED")
+        assertEquals("EXACT", SummaryRecord.extraByTrimmedKey(both.keys, "METER_READER_NAME") { both[it] })
+        assertEquals(null, SummaryRecord.extraByTrimmedKey(emptySet(), "METER_READER_NAME") { null })
     }
 }

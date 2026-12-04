@@ -56,6 +56,7 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -75,7 +76,7 @@ fun KwhCameraBottomSheet(
     subtitle: String = "",
     instruction: String = "Fit the kWh value inside the frame",
     showReadingProgress: Boolean = false,
-    showAutoCaptureMessage: Boolean = true
+    showAutoCaptureMessage: Boolean = false
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -99,8 +100,14 @@ fun KwhCameraBottomSheet(
         mutableStateOf<Camera?>(null)
     }
 
+    /** Zoom bar position, 0 = widest .. 1 = most zoomed (CameraX linear zoom). Starts where it always did. */
     var zoom by remember {
-        mutableFloatStateOf(20f)
+        mutableFloatStateOf(DEFAULT_LINEAR_ZOOM)
+    }
+
+    /** Zoom shown next to the bar, e.g. 2.0x (from the camera). */
+    var zoomRatio by remember {
+        mutableFloatStateOf(1f)
     }
 
     var flashEnabled by remember {
@@ -123,35 +130,16 @@ fun KwhCameraBottomSheet(
                     it.setSurfaceProvider(previewView.surfaceProvider)
                 }
 
+            // High-quality still so the on-device models get real detail (the API copy is
+            // downscaled to 320x320 separately). ~3 MP keeps memory safe; 320x320 starved the models.
             val capture = ImageCapture.Builder()
-                .setTargetResolution(Size(320, 320))
-                .setTargetRotation(Surface.ROTATION_0)
+                .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                .setJpegQuality(95)
+                .setTargetResolution(Size(1536, 2048))
+                .setTargetRotation(previewView.display?.rotation ?: Surface.ROTATION_0)
                 .build()
 
             imageCapture = capture
-
-            val imageAnalysis = ImageAnalysis.Builder()
-                .setTargetResolution(Size(320, 320))
-                .setBackpressureStrategy(
-                    ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
-                )
-                .build()
-
-            imageAnalysis.setAnalyzer(
-                Executors.newSingleThreadExecutor()
-            ) { imageProxy ->
-
-                val point =
-                    SurfaceOrientedMeteringPointFactory(
-                        0.5f,
-                        0.5f
-                    ).createPoint(
-                        imageProxy.height.toFloat(),
-                        imageProxy.width.toFloat()
-                    )
-
-                imageProxy.close()
-            }
 
             val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
 
@@ -162,11 +150,33 @@ fun KwhCameraBottomSheet(
                     lifecycleOwner,
                     cameraSelector,
                     preview,
-                    capture,
-                    imageAnalysis
+                    capture
                 )
 
-                camera?.cameraControl?.setLinearZoom(0.2f)
+                camera?.cameraControl?.setLinearZoom(zoom)
+
+                // Focus the centre once the preview has a size, and allow tap-to-focus, so the
+                // digits are sharp before the shutter (the still itself re-focuses and waits).
+                previewView.post {
+                    if (previewView.width > 0 && previewView.height > 0) {
+                        val point = previewView.meteringPointFactory.createPoint(
+                            previewView.width / 2f, previewView.height / 2f
+                        )
+                        camera?.cameraControl?.startFocusAndMetering(
+                            FocusMeteringAction.Builder(point).build()
+                        )
+                    }
+                }
+                previewView.setOnTouchListener { view, event ->
+                    if (event.action == android.view.MotionEvent.ACTION_UP) {
+                        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                        camera?.cameraControl?.startFocusAndMetering(
+                            FocusMeteringAction.Builder(point).build()
+                        )
+                        view.performClick()
+                    }
+                    true
+                }
 
             } catch (exc: Exception) {
                 Log.e(
@@ -179,6 +189,16 @@ fun KwhCameraBottomSheet(
         }, ContextCompat.getMainExecutor(context))
     }
 
+    // Keeps the "2.0x" label in step with what the camera actually applied.
+    DisposableEffect(camera) {
+        val zoomState = camera?.cameraInfo?.zoomState
+        val observer = androidx.lifecycle.Observer<androidx.camera.core.ZoomState> { state ->
+            zoomRatio = state.zoomRatio
+        }
+        zoomState?.observe(lifecycleOwner, observer)
+        onDispose { zoomState?.removeObserver(observer) }
+    }
+
     DisposableEffect(Unit) {
         onDispose {
             try {
@@ -189,11 +209,17 @@ fun KwhCameraBottomSheet(
         }
     }
 
+    fun setZoom(value: Float) {
+        val linear = value.coerceIn(0f, 1f)
+        zoom = linear
+        camera?.cameraControl?.setLinearZoom(linear)
+    }
+
     fun capturePhoto() {
 
-        val capture = imageCapture ?: return
+        val capture = imageCapture ?: run { isCapturing = false; return }
 
-        val activity = context as? MainActivity ?: return
+        val activity = context as? MainActivity ?: run { isCapturing = false; return }
 
         val outputDirectory = activity.getOutputDirectory()
 
@@ -203,7 +229,7 @@ fun KwhCameraBottomSheet(
                 SimpleDateFormat(
                     MainActivity.FILENAME_FORMAT,
                     Locale.US
-                ).format(System.currentTimeMillis())}.png"
+                ).format(System.currentTimeMillis())}.jpg"
         )
 
         Log.d("KWH_IMAGE", "========== CAPTURE ==========")
@@ -214,33 +240,68 @@ fun KwhCameraBottomSheet(
         val outputOptions =
             ImageCapture.OutputFileOptions.Builder(photoFile).build()
 
-        capture.takePicture(
-            outputOptions,
-            ContextCompat.getMainExecutor(context),
-            object : ImageCapture.OnImageSavedCallback {
+        capture.targetRotation = previewView.display?.rotation ?: Surface.ROTATION_0
+        val mainExecutor = ContextCompat.getMainExecutor(context)
+        val takePicture = {
+            capture.takePicture(
+                outputOptions,
+                mainExecutor,
+                object : ImageCapture.OnImageSavedCallback {
 
-                override fun onError(
-                    exception: ImageCaptureException
-                ) {
-                    Log.e(
-                        "KWH_CAMERA",
-                        "Photo capture failed",
-                        exception
-                    )
+                    override fun onError(
+                        exception: ImageCaptureException
+                    ) {
+                        isCapturing = false
+                        Log.e(
+                            "KWH_CAMERA",
+                            "Photo capture failed",
+                            exception
+                        )
+                    }
+
+                    override fun onImageSaved(
+                        outputFileResults: ImageCapture.OutputFileResults
+                    ) {
+                        Log.d(
+                            "KWH_CAMERA",
+                            "Photo saved: ${photoFile.absolutePath}"
+                        )
+
+                        onImageCaptured(photoFile)
+                    }
                 }
+            )
+        }
 
-                override fun onImageSaved(
-                    outputFileResults: ImageCapture.OutputFileResults
-                ) {
-                    Log.d(
-                        "KWH_CAMERA",
-                        "Photo saved: ${photoFile.absolutePath}"
-                    )
-
-                    onImageCaptured(photoFile)
-                }
-            }
+        // Focus the centre and wait for the result (or FOCUS_WAIT_MS) before the still, so the
+        // digits are sharp. A fire-and-forget focus could capture mid-sweep and blur them.
+        val control = camera?.cameraControl
+        if (control == null || previewView.width == 0 || previewView.height == 0) {
+            takePicture()
+            return
+        }
+        val point = previewView.meteringPointFactory.createPoint(
+            previewView.width / 2f, previewView.height / 2f
         )
+        val focus = control.startFocusAndMetering(
+            FocusMeteringAction.Builder(point).setAutoCancelDuration(2, TimeUnit.SECONDS).build()
+        )
+        var fired = false
+        val fireOnce = {
+            if (!fired) {
+                fired = true
+                takePicture()
+            }
+        }
+        focus.addListener({
+            try {
+                Log.d("KWH_CAMERA", "Focus before capture: success=${focus.get().isFocusSuccessful}")
+            } catch (e: Exception) {
+                Log.d("KWH_CAMERA", "Focus before capture: ${e.javaClass.simpleName}")
+            }
+            fireOnce()
+        }, mainExecutor)
+        previewView.postDelayed({ fireOnce() }, FOCUS_WAIT_MS)
     }
 
     Box(
@@ -477,6 +538,44 @@ fun KwhCameraBottomSheet(
         // TYPE BUTTON
         // ---------------------------------------------------------
 
+        // ---------------------------------------------------------
+        // ZOOM BAR (- / bar / +), above the capture button
+        // ---------------------------------------------------------
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(start = 16.dp, end = 16.dp, bottom = 104.dp)
+                .fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            ZoomStepButton(label = "-", onClick = { setZoom(zoom - ZOOM_STEP) })
+
+            Slider(
+                value = zoom,
+                onValueChange = { setZoom(it) },
+                valueRange = 0f..1f,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 6.dp),
+                colors = SliderDefaults.colors(
+                    thumbColor = Color(0xFFEBA47C),
+                    activeTrackColor = Color(0xFFEBA47C),
+                    inactiveTrackColor = Color(0xFF697176)
+                )
+            )
+
+            ZoomStepButton(label = "+", onClick = { setZoom(zoom + ZOOM_STEP) })
+
+            Text(
+                text = String.format(Locale.US, "%.1fx", zoomRatio),
+                color = Color.White,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                modifier = Modifier.width(44.dp)
+            )
+        }
+
 
         // ---------------------------------------------------------
         // CAPTURE BUTTON
@@ -538,4 +637,27 @@ fun KwhCameraBottomSheet(
 
     }
 
+}
+
+/** Where the zoom bar starts (the camera always opened at this zoom). */
+private const val DEFAULT_LINEAR_ZOOM = 0.2f
+
+/** One tap on - or + moves the zoom bar by this much. */
+private const val ZOOM_STEP = 0.1f
+
+/** Longest wait for the pre-capture focus before the still is taken regardless. */
+private const val FOCUS_WAIT_MS = 1500L
+
+@Composable
+private fun ZoomStepButton(label: String, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .background(Color(0xFF292D30), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        IconButton(onClick = onClick, modifier = Modifier.fillMaxSize()) {
+            Text(text = label, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        }
+    }
 }

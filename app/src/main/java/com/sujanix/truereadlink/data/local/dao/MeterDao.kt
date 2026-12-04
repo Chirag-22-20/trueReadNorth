@@ -65,17 +65,6 @@ interface MeterDao {
     fun getConsumerIdByAcNo(consumerNo: String): Int
 
     /**
-     * kWh OCR status ("Passed" / "Failed") of this consumer's latest saved reading that has one.
-     * Visits without a kWh status (Door Locked, Meter Defective) are skipped. Null if none.
-     */
-    @Query(
-        "SELECT ocr_kwh_status FROM meter_table " +
-            "WHERE consumer_ac_no = :consumerNo AND ocr_kwh_status != '' " +
-            "ORDER BY CAST(reading_date AS INTEGER) DESC, id DESC LIMIT 1"
-    )
-    suspend fun latestKwhStatus(consumerNo: String): String?
-
-    /**
      * Updates billing-related information for a specific consumer.
      *
      * @param baConsumerId The consumer account number.
@@ -189,6 +178,10 @@ interface MeterDao {
      */
     @Query("DELETE FROM temp_meter_table WHERE consumerNo = :cons")
     suspend fun tempDeleteAll(cons: String)
+
+    /** Deletes one reading ("PF", "KVAH", "MD") of this consumer from the temporary table. */
+    @Query("DELETE FROM temp_meter_table WHERE consumerNo = :cons AND isKwhOrMD = :key")
+    suspend fun tempDelete(cons: String, key: String)
 
     /**
      * Inserts a list of `SectionData` entries into the section data table.

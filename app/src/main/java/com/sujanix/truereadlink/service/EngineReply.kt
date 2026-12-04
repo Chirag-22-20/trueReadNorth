@@ -13,7 +13,12 @@ data class EngineReply(
     /** The V2 / V3 reading result, parsed by [EngineReadingResponse.parse] as before. */
     val result: String,
     /** true / false from Engine 5+, null when the Engine did not say (older Engine, error). */
-    val meterDirty: Boolean?
+    val meterDirty: Boolean?,
+    /**
+     * The model's confidence for each character of the reading (asked 7 Nov 2026), or null when
+     * the Engine did not send it (older Engine, API without per-digit scores, no reading).
+     */
+    val digits: List<DigitConfidence>? = null
 ) {
     val isDirty: Boolean get() = meterDirty == true
 
@@ -27,13 +32,34 @@ data class EngineReply(
                     ?: return EngineReply(text, null)
                 val dirty = json.get("meter_dirty")
                     ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isBoolean }?.asBoolean
-                EngineReply(result, dirty)
+                EngineReply(result, dirty, digits(json.get("digits")))
             } catch (_: Exception) {
                 EngineReply(text, null)
             }
         }
+
+        /** `[{"char":"6","confidence":0.99},...]`; anything else (or one bad entry) -> null. */
+        private fun digits(element: com.google.gson.JsonElement?): List<DigitConfidence>? {
+            if (element == null || !element.isJsonArray) return null
+            return try {
+                element.asJsonArray.map { item ->
+                    val o = item.asJsonObject
+                    val char = o.get("char").asString
+                    val raw = o.get("confidence")
+                    // null: no score for this character (a decimal point the Engine added)
+                    val confidence = if (raw == null || raw.isJsonNull) null else raw.asFloat
+                    if (char.length != 1 || (confidence != null && !confidence.isFinite())) return null
+                    DigitConfidence(char[0], confidence)
+                }.takeIf { it.isNotEmpty() }
+            } catch (_: Exception) {
+                null
+            }
+        }
     }
 }
+
+/** One character of the reading and the model's confidence in it (0..1); null = no score. */
+data class DigitConfidence(val char: Char, val confidence: Float?)
 
 /** The old app's rule (OCR fragments): no reading found and the meter dirty model says dirty. */
 object MeterDirtyRule {
@@ -65,4 +91,11 @@ object MeterDirtyRule {
      */
     fun exceptionWhenPassed(savedException: String): String =
         if (savedException == NO_EXCEPTION_FOUND) NO_EXCEPTION_FOUND else ""
+
+    /**
+     * What the backend receives (asked 2 Dec 2026): "No Exception Found" is sent as an empty
+     * string; every other exception as it is. On the phone the marker stays, the screens use it.
+     */
+    fun forBackend(exception: String?): String =
+        if (exception?.trim().equals(NO_EXCEPTION_FOUND, ignoreCase = true)) "" else exception.orEmpty()
 }

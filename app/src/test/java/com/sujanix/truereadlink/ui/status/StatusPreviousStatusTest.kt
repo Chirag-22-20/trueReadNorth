@@ -12,7 +12,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
-/** The Status screen's previous status: what the lookup says, Failed when it says nothing or fails. */
+/** The Status screen's previous status: what the lookup says, Passed when it says nothing or fails. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class StatusPreviousStatusTest {
@@ -39,13 +39,13 @@ class StatusPreviousStatusTest {
     }
 
     @Test
-    fun notFoundAnywhereIsFailed() {
-        assertEquals("Failed", load("12525") { null }.uiState.value.previousStatus)
+    fun noStatusFromTheApiIsPassed() {
+        assertEquals("Passed", load("12525") { null }.uiState.value.previousStatus)
     }
 
     @Test
-    fun lookupErrorIsFailedNotACrash() {
+    fun lookupErrorIsPassedNotACrash() {
         val vm = load("12526") { throw IllegalStateException("no network") }
-        assertEquals("Failed", vm.uiState.value.previousStatus)
+        assertEquals("Passed", vm.uiState.value.previousStatus)
     }
 }

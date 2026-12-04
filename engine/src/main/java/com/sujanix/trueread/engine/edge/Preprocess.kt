@@ -8,6 +8,7 @@ import org.opencv.core.Scalar
 import org.opencv.core.Size
 import org.opencv.imgproc.Imgproc
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.nio.FloatBuffer
 
 /**
@@ -91,40 +92,44 @@ object Preprocess {
      */
     fun ocrTensor(rgb: Mat, height: Int, width: Int, replicateEdge: Boolean): FloatBuffer {
         val canvas = fitPad(rgb, height, width, replicateEdge)
-        val px = ByteArray(canvas.rows() * canvas.cols() * 3)
-        canvas.get(0, 0, px)
-        val buf = FloatBuffer.allocate(3 * height * width)
-        val plane = height * width
-        for (y in 0 until height) {
-            for (x in 0 until width) {
-                val i = (y * width + x) * 3
-                for (c in 0 until 3) {
-                    val v = (px[i + c].toInt() and 0xFF) / 255f
-                    buf.put(c * plane + y * width + x, (v - 0.5f) / 0.5f)
-                }
-            }
+        try {
+            // (v/255 - 0.5) / 0.5  ==  v/127.5 - 1
+            return nchwTensor(canvas, 1.0 / 127.5, -1.0)
+        } finally {
+            canvas.release()
         }
-        canvas.release()
-        buf.rewind()
-        return buf
     }
 
     /** Detector input: letterboxed RGB -> /255 -> NCHW float32, [1,3,s,s]. */
-    fun detectorTensor(lb: Mat, size: Int): FloatBuffer {
-        val px = ByteArray(size * size * 3)
-        lb.get(0, 0, px)
-        val buf = FloatBuffer.allocate(3 * size * size)
-        val plane = size * size
-        for (y in 0 until size) {
-            for (x in 0 until size) {
-                val i = (y * size + x) * 3
-                for (c in 0 until 3) {
-                    buf.put(c * plane + y * size + x, (px[i + c].toInt() and 0xFF) / 255f)
-                }
+    fun detectorTensor(lb: Mat, size: Int): FloatBuffer = nchwTensor(lb, 1.0 / 255.0, 0.0)
+
+    /**
+     * HWC uint8 -> NCHW float32 in a direct buffer, done natively: convertTo applies
+     * `v * scale + shift`, split yields the three planes, and each plane is copied in one
+     * JNI call. Replaces a per-pixel Kotlin loop (~370k indexed puts for the detector) that
+     * dominated preprocessing on mid-range phones. A direct buffer lets ONNX Runtime read
+     * it without a second copy. convertTo computes in double, so values can differ from
+     * float arithmetic in the last ulp only.
+     */
+    private fun nchwTensor(rgb8: Mat, scale: Double, shift: Double): FloatBuffer {
+        val plane = rgb8.rows() * rgb8.cols()
+        val f = Mat()
+        val planes = ArrayList<Mat>(3)
+        try {
+            rgb8.convertTo(f, CvType.CV_32FC3, scale, shift)
+            Core.split(f, planes)
+            val buf = ByteBuffer.allocateDirect(4 * 3 * plane).order(ByteOrder.nativeOrder()).asFloatBuffer()
+            val tmp = FloatArray(plane)
+            for (p in planes) {
+                p.get(0, 0, tmp)
+                buf.put(tmp)
             }
+            buf.rewind()
+            return buf
+        } finally {
+            f.release()
+            planes.forEach { it.release() }
         }
-        buf.rewind()
-        return buf
     }
 
     /**
@@ -134,21 +139,12 @@ object Preprocess {
      */
     fun presenceTensor(rgb: Mat, size: Int): FloatBuffer {
         val r = Mat()
-        Imgproc.resize(rgb, r, Size(size.toDouble(), size.toDouble()))
-        val px = ByteArray(size * size * 3)
-        r.get(0, 0, px)
-        val buf = FloatBuffer.allocate(3 * size * size)
-        val plane = size * size
-        for (y in 0 until size) {
-            for (x in 0 until size) {
-                val i = (y * size + x) * 3
-                for (c in 0 until 3) {
-                    buf.put(c * plane + y * size + x, (px[i + c].toInt() and 0xFF).toFloat())
-                }
-            }
+        try {
+            Imgproc.resize(rgb, r, Size(size.toDouble(), size.toDouble()))
+            return nchwTensor(r, 1.0, 0.0)
+        } finally {
+            r.release()
         }
-        r.release(); buf.rewind()
-        return buf
     }
 
     /**
@@ -203,12 +199,17 @@ object Preprocess {
 
             // pts is Nx1 of CV_32SC2 with (x, y) — transpose to (y, x) so
             // minAreaRect gives the same sign as the Python reference.
-            val transposed = Mat(pts.rows(), 1, CvType.CV_32SC2)
-            val buf = IntArray(2)
-            for (i in 0 until pts.rows()) {
-                pts.get(i, 0, buf)       // buf = [x, y]
-                transposed.put(i, 0, intArrayOf(buf[1], buf[0]))  // [y, x]
+            // One bulk get/put instead of two JNI calls per point.
+            val n = pts.rows()
+            val xy = IntArray(n * 2)
+            pts.get(0, 0, xy)
+            for (i in 0 until n) {
+                val x = xy[2 * i]
+                xy[2 * i] = xy[2 * i + 1]
+                xy[2 * i + 1] = x
             }
+            val transposed = Mat(n, 1, CvType.CV_32SC2)
+            transposed.put(0, 0, xy)
             val f = Mat()
             try {
                 transposed.convertTo(f, CvType.CV_32F)
@@ -239,8 +240,25 @@ object Preprocess {
 
 /** Greedy CTC decoding. */
 object Ctc {
-    /** text, mean character confidence, and the WEAKEST character's confidence. */
-    data class Decoded(val text: String, val meanConf: Float, val minConf: Float)
+    /**
+     * text, mean character confidence, the WEAKEST character's confidence, and
+     * the confidence of every emitted character in reading order.
+     *
+     * [charConfs] is index-aligned with [text]: charConfs[i] is the model's
+     * confidence in text[i], the decimal point included, so the two always have
+     * the same length.
+     *
+     * These are the RAW per-character probabilities. The analog length penalty
+     * is applied to [meanConf] and [minConf] only, so for an analog read under
+     * 7 characters charConfs.average() will NOT equal meanConf. That is
+     * deliberate -- these are the model's own numbers, not a derived score.
+     */
+    data class Decoded(
+        val text: String,
+        val meanConf: Float,
+        val minConf: Float,
+        val charConfs: List<Float> = emptyList(),
+    )
 
     /**
      * @param logits [T, C] log-probabilities, C = alphabet + 1 for blank at 0.
@@ -251,6 +269,7 @@ object Ctc {
      */
     fun decode(logits: Array<FloatArray>): Decoded {
         val chars = StringBuilder()
+        val confs = ArrayList<Float>()
         var sum = 0f
         var min = Float.MAX_VALUE
         var count = 0
@@ -261,12 +280,13 @@ object Ctc {
             if (best != Contracts.BLANK && best != prev) {
                 chars.append(Contracts.ALPHABET[best - 1])
                 val p = Math.exp(row[best].toDouble()).toFloat()
+                confs.add(p)
                 sum += p; count++
                 if (p < min) min = p
             }
             prev = best
         }
         if (count == 0) return Decoded("", 0f, 0f)
-        return Decoded(chars.toString(), sum / count, min)
+        return Decoded(chars.toString(), sum / count, min, confs)
     }
 }

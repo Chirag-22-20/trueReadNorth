@@ -16,7 +16,9 @@ import org.junit.Test
  */
 class ContractParityTest {
 
-    private val validator = PayloadValidator(IntakeTestSupport.rules)
+    // The fixtures were made with contract v1 (DynamoDB items); the validator logic is unchanged
+    // in v2, so this keeps proving it decides exactly what the backend's script decides.
+    private val validator = PayloadValidator(IntakeTestSupport.rulesV1)
 
     @Test
     fun intakeChecksMatchTheScript() {
@@ -62,18 +64,21 @@ class ContractParityTest {
     }
 
     @Test
-    fun southOnlyRuleSendsNorthToTheFailedTable() {
-        val north = IntakeTestSupport.fixtures.getAsJsonArray("intake").map { it.asJsonObject }
+    fun northOnlyRuleAcceptsNorthPayloadsFromTheScript() {
+        // The fixtures.json (backend-generated) has a NBPDCL case ("discom_north"); the generic
+        // contract accepts it and this North build's additional gate accepts it too. South rejection
+        // by checkNorthOnly is exercised in IntakeRecordBuilderTest.discomIsUpperCasedAndSouthIsRefused.
+        val northCase = IntakeTestSupport.fixtures.getAsJsonArray("intake").map { it.asJsonObject }
             .first { it.get("name").asString == "discom_north" }
-        val p = IntakeTestSupport.unwrap(north.get("item"))
-        assertTrue(validator.checkIntake(p).ok) // the script accepts NBPDCL ...
-        assertEquals("UNKNOWN_DISCOM", validator.checkSouthOnly(p)?.code) // ... this South build does not
+        val p = IntakeTestSupport.unwrap(northCase.get("item"))
+        assertTrue(validator.checkIntake(p).ok)
+        assertEquals(null, validator.checkNorthOnly(p))
     }
 
     @Test
     fun shippedContractHasTheDecidedLatLongLimits() {
         assertEquals(9 to 6, IntakeTestSupport.rules.numericLimits["latitude"])
         assertEquals(9 to 6, IntakeTestSupport.rules.numericLimits["longitude"])
-        assertEquals(71, IntakeTestSupport.rules.fields.size)
+        assertEquals(68, IntakeTestSupport.rules.fields.size) // contract v2, 8 Nov 2026 (v1 had 71); +reader_name 4 Dec 2026
     }
 }

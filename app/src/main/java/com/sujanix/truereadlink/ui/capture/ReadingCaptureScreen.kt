@@ -6,6 +6,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import com.sujanix.truereadlink.utils.AppLog as Log
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,7 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -59,6 +59,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -70,6 +74,7 @@ import com.sujanix.truereadlink.ui.activity.MainActivity
 import com.sujanix.truereadlink.ui.kwh.KwhCaptureProcessor
 import com.sujanix.truereadlink.ui.screens.KwhCameraBottomSheet
 import kotlinx.coroutines.launch
+import java.io.File
 
 private val Background = Color(0xFFF8F7F3)
 private val Accent = Color(0xFFC65C27)
@@ -108,7 +113,16 @@ fun ReadingCaptureScreen(
         if (!state.needsReread) return@LaunchedEffect
         // Null when the saved photo is missing: the view model then opens the camera instead.
         val id = viewModel.beginReread() ?: return@LaunchedEffect
-        val uri = viewModel.state.value.imageUri ?: return@LaunchedEffect
+        val saved = viewModel.state.value
+        // The Engine cannot read a plain file path of this app: send the saved photo the same way
+        // as a new capture (a content URI the Engine may read).
+        val uri = runCatching {
+            val path = saved.imageFilePath
+            val file = if (path.startsWith("/")) File(path) else File(android.net.Uri.parse(path).path.orEmpty())
+            KwhCaptureProcessor(activity).engineReadableUri(file)
+        }.onFailure { Log.e("ReadingCapture", "KWH_REVERIFY: could not share the saved photo", it) }
+            .getOrNull() ?: saved.imageUri ?: return@LaunchedEffect
+        Log.i("ReadingCapture", "KWH_REVERIFY: sending the saved photo as $uri")
         activity.sendImageToEngine(uri.toString(), parameter.engineParameter) { result ->
             Log.d("ENGINE_RESULT", "ENGINE RETURNED (re-verify): $result")
             viewModel.onEngineResult(id, result)
@@ -126,24 +140,37 @@ fun ReadingCaptureScreen(
         viewModel.eventHandled()
     }
 
-    val canEdit = viewModel.canEdit(state)
+    // Changed to available and left without a photo: back to Status, never to Summary, because
+    // this reading is no longer captured.
+    val leave: () -> Unit = {
+        if (!viewModel.state.value.awaitingPhoto || !navController.popBackStack("status", false)) navController.popBackStack()
+    }
+    BackHandler(enabled = state.awaitingPhoto) { leave() }
+
+    val canEdit = viewModel.canEdit(state) && !state.isLocked
     var isEditMode by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(canEdit) { if (!canEdit) isEditMode = false }
 
     Scaffold(
         containerColor = Background,
         bottomBar = {
-            if (!state.isCameraOpen) {
+            if (state.isLocked) {
+                LockedActions(state.lock, onChange = viewModel::askChange, onDone = { navController.popBackStack() })
+            } else if (!state.isCameraOpen) {
                 BottomActions(
                     canEdit = canEdit,
                     nextEnabled = state.isNextEnabled && !state.isLoading,
                     onEdit = {
-                        viewModel.startEdit()
+                        // A second tap keeps what is being typed.
+                        if (!isEditMode) viewModel.startEdit()
                         isEditMode = true
                     },
                     onConfirm = {
                         if (viewModel.confirm(isEditMode = isEditMode, isOffline = context.isOffline())) {
-                            navController.popBackStack()
+                            // Analog values were removed: they must be captured from Status.
+                            if (!viewModel.removedAnalogReadings || !navController.popBackStack("status", false)) {
+                                navController.popBackStack()
+                            }
                         }
                     }
                 )
@@ -161,17 +188,25 @@ fun ReadingCaptureScreen(
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
             ) {
-                TopBar(parameter, onClose = { navController.popBackStack() })
+                TopBar(parameter, onClose = leave)
                 // Progress bar and "1 of 3" count removed from the header (29 Oct 2026).
                 Spacer(modifier = Modifier.height(14.dp))
-                MeterImage(state, onRetake = viewModel::openCamera)
-                Spacer(modifier = Modifier.height(14.dp))
-                ReadingCard(
-                    parameter = parameter,
-                    state = state,
-                    editing = isEditMode && canEdit,
-                    onManualChange = viewModel::setManualReading
-                )
+                if (state.isLocked) {
+                    LockedCard(parameter, state)
+                } else {
+                    if (state.kvaNotice) {
+                        KvaNotice(onChange = viewModel::askChange)
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                    MeterImage(state, onRetake = viewModel::openCamera)
+                    Spacer(modifier = Modifier.height(14.dp))
+                    ReadingCard(
+                        parameter = parameter,
+                        state = state,
+                        editing = isEditMode && canEdit,
+                        onManualChange = viewModel::setManualReading
+                    )
+                }
                 Spacer(modifier = Modifier.height(80.dp))
             }
 
@@ -190,8 +225,21 @@ fun ReadingCaptureScreen(
         }
     }
 
+    if (state.showChangePrompt) {
+        parameter.availability?.let { prompt ->
+            ChangeToAvailableDialog(
+                message = prompt.changeMessage,
+                onYes = {
+                    isEditMode = false
+                    viewModel.confirmChange()
+                },
+                onNo = viewModel::cancelChange
+            )
+        }
+    }
+
     // The camera waits until the availability question is answered.
-    if (state.isCameraOpen && !state.showAvailabilityPrompt) {
+    if (state.isCameraOpen && !state.isLocked && !state.showAvailabilityPrompt) {
         KwhCameraBottomSheet(
             onImageCaptured = { photoFile ->
                 viewModel.onPhotoTaken()
@@ -222,6 +270,88 @@ private fun Context.isOffline(): Boolean {
     val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
     val network = cm.activeNetwork ?: return true
     return cm.getNetworkCapabilities(network) == null
+}
+
+/** Not available / analog: the value, read-only. */
+@Composable
+internal fun LockedCard(parameter: ReadingParameter, state: ReadingCaptureState) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, Border)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            if (state.lock == ReadingLock.READER) {
+                SectionLabel(tr(parameter.availability?.notAvailableLabel.orEmpty()))
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            Text(text = state.reading, fontSize = 40.sp, color = Color(0xFF101418))
+            if (state.lock == ReadingLock.ANALOG) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(text = tr("To change it, capture the kWh reading again."), fontSize = 12.sp, color = Subtle)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun LockedActions(lock: ReadingLock, onChange: () -> Unit, onDone: () -> Unit) {
+    Surface(color = Background, shadowElevation = 8.dp) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (lock == ReadingLock.READER) {
+                Button(
+                    onClick = onChange,
+                    modifier = Modifier.weight(1.4f).height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFF8E6DD), contentColor = AccentDark),
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
+                ) { Text(text = tr("Change to available"), fontSize = 13.sp, fontWeight = FontWeight.Medium) }
+            }
+            Button(
+                onClick = onDone,
+                modifier = Modifier.weight(1f).height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF62625F), contentColor = Color.White),
+                shape = RoundedCornerShape(12.dp)
+            ) { Text(text = tr("Done"), fontWeight = FontWeight.Bold) }
+        }
+    }
+}
+
+@Composable
+internal fun KvaNotice(onChange: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = Color(0xFFFFF8F0),
+        border = BorderStroke(1.dp, Color(0xFFE8A27A))
+    ) {
+        Row(modifier = Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = tr("KVA is not available: MD is read in kW"),
+                modifier = Modifier.weight(1f),
+                fontSize = 12.sp,
+                color = Ink
+            )
+            TextButton(onClick = onChange) { Text(tr("Change")) }
+        }
+    }
+}
+
+@Composable
+internal fun ChangeToAvailableDialog(message: String, onYes: () -> Unit, onNo: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onNo,
+        title = { Text(tr("Change to available?")) },
+        text = { Text(tr(message)) },
+        confirmButton = { TextButton(onClick = onYes) { Text(tr("Yes, take photo")) } },
+        dismissButton = { TextButton(onClick = onNo) { Text(tr("No")) } }
+    )
 }
 
 @Composable
@@ -351,7 +481,7 @@ private fun ReadingCard(
     parameter: ReadingParameter,
     state: ReadingCaptureState,
     editing: Boolean,
-    onManualChange: (String) -> Unit,
+    onManualChange: (String) -> Boolean,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -365,24 +495,13 @@ private fun ReadingCard(
 
             when {
                 state.isNotFound -> NotFoundBox()
-                editing -> Column(modifier = Modifier.fillMaxWidth()) {
-                    SectionLabel(tr("EDIT READING · %1\$s", state.paramValue))
-                    Spacer(modifier = Modifier.height(10.dp))
-                    when (parameter.input) {
-                        ReadingInput.DIGIT_BOXES -> DigitBoxes(state.manualReading, onManualChange)
-                        ReadingInput.DECIMAL -> DecimalField(state.manualReading, onManualChange)
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = when (parameter.input) {
-                            ReadingInput.DIGIT_BOXES -> tr("Edit the digits to match the meter display")
-                            ReadingInput.DECIMAL -> tr("Edit the reading; use the decimal key when needed")
-                        },
-                        fontSize = 11.sp,
-                        color = Hint
-                    )
-                }
-                else -> OcrValue(state)
+                editing -> CorrectReadingField(
+                    reading = state.reading,
+                    value = state.manualReading,
+                    parameterLabel = DigitEditRule.parameterLabel(state.paramValue.ifBlank { parameter.key }),
+                    onChange = onManualChange
+                )
+                else -> OcrValue(state, DigitEditRule.parameterLabel(state.paramValue))
             }
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -423,88 +542,52 @@ private fun NotFoundBox() {
     }
 }
 
-private val editTextStyle
-    @Composable get() = LocalTextStyle.current.copy(
-        fontSize = 32.sp,
-        fontWeight = FontWeight.Medium,
-        color = Color(0xFF102331),
-        textAlign = TextAlign.Center
+/**
+ * Edit (23 Nov 2026): one outlined field with the whole reading; the detected parameter is shown
+ * at the end. [onChange] returns false to refuse a change.
+ */
+@Composable
+internal fun CorrectReadingField(
+    reading: String,
+    value: String,
+    parameterLabel: String,
+    onChange: (String) -> Boolean,
+) {
+    // Text and cursor are kept here so the cursor never jumps; the view model has the value.
+    var field by remember(reading) { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+    OutlinedTextField(
+        value = field,
+        onValueChange = { typed ->
+            val next = typed.copy(text = typed.text.replace(',', '.')) // same length: the cursor stays
+            if (next.text == field.text || onChange(next.text)) field = next
+        },
+        modifier = Modifier.fillMaxWidth(),
+        label = { Text(tr("Correct reading")) },
+        suffix = { Text(text = parameterLabel, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Ink) },
+        textStyle = LocalTextStyle.current.copy(fontSize = 24.sp, color = Color(0xFF102331)),
+        // Decimal keyboard so the reader can add or remove the decimal point.
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        singleLine = true
     )
-
-private val EditBoxModifier = Modifier
-    .height(76.dp)
-    .clip(RoundedCornerShape(10.dp))
-    .background(Color(0xFFF0F8F4))
-    .border(1.dp, Color(0xFFA9D8C1), RoundedCornerShape(10.dp))
-
-/** kWh / kVAh: one box per digit of the OCR value. */
-@Composable
-private fun DigitBoxes(value: String, onChange: (String) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        value.forEachIndexed { index, digit ->
-            Box(modifier = Modifier.weight(1f).then(EditBoxModifier), contentAlignment = Alignment.Center) {
-                BasicTextField(
-                    value = digit.takeIf { it.isDigit() }?.toString().orEmpty(),
-                    onValueChange = { newValue ->
-                        val newDigit = newValue.filter { it.isDigit() }.takeLast(1)
-                        if (newDigit.isNotEmpty() || newValue.isEmpty()) {
-                            val chars = value.toCharArray()
-                            if (index < chars.size) {
-                                chars[index] = newDigit.firstOrNull() ?: ' '
-                                onChange(String(chars))
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = editTextStyle,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    singleLine = true
-                )
-            }
-        }
-    }
-}
-
-/** MD / PF: one field, digits and a single decimal point. */
-@Composable
-private fun DecimalField(value: String, onChange: (String) -> Unit) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(EditBoxModifier)
-            .padding(horizontal = 12.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        BasicTextField(
-            value = value,
-            onValueChange = { newValue ->
-                val normalized = newValue.filter { it.isDigit() || it == '.' }
-                if (normalized.count { it == '.' } <= 1) onChange(normalized)
-            },
-            modifier = Modifier.fillMaxWidth(),
-            textStyle = editTextStyle,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            singleLine = true
-        )
-    }
 }
 
 @Composable
-private fun OcrValue(state: ReadingCaptureState) {
+private fun OcrValue(state: ReadingCaptureState, parameterLabel: String) {
     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         SectionLabel(tr("OCR READING"))
         Spacer(modifier = Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.Center) {
             Text(
                 text = state.reading,
-                fontSize = 56.sp,
+                // Smaller for a long reading, so it stays on one line.
+                fontSize = if (state.reading.length > 7) 40.sp else 56.sp,
                 fontWeight = FontWeight.Normal,
                 color = Color(0xFF101418),
                 lineHeight = 64.sp
             )
             Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = state.paramValue,
+                text = parameterLabel,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 color = Ink,

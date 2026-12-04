@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sujanix.truereadlink.utils.SavedMeterImage
 import com.sujanix.truereadlink.ui.location.LocationGate
+import com.sujanix.truereadlink.session.consumerSession
 import com.sujanix.truereadlink.ui.status.StatusRules
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -396,9 +397,20 @@ fun StatusScreen(
                     mdUnit = required.mdUnit,
                     onKwhClick = onKwhClick,
                     onMdClick = onMdClick,
-                    onPfClick = onPfClick,
+                    onPfClick = {
+                        val blocked = StatusRules.notAvailableMessage(
+                            context.consumerSession().isPfCalculated, uiState.hasPf, StatusRules.PF_CAPTURED_MESSAGE
+                        )
+                        if (blocked == null) onPfClick()
+                        else Toast.makeText(context, context.tr(blocked), Toast.LENGTH_SHORT).show()
+                    },
                     onKvahClick = {
-                        if (StatusRules.canOpenKvah(uiState.hasKwh)) {
+                        val blocked = StatusRules.notAvailableMessage(
+                            context.consumerSession().isKvahCalculated, uiState.hasKvah, StatusRules.KVAH_CAPTURED_MESSAGE
+                        )
+                        if (blocked != null) {
+                            Toast.makeText(context, context.tr(blocked), Toast.LENGTH_SHORT).show()
+                        } else if (StatusRules.canOpenKvah(uiState.hasKwh)) {
                             onKvahClick()
                         } else {
                             Toast.makeText(context, context.tr(StatusRules.KWH_FIRST_MESSAGE), Toast.LENGTH_SHORT).show()
